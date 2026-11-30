@@ -116,7 +116,6 @@ describe('lockstep: isKnownExample / findRealMatch parity on oracle inputs', () 
     'const k = "AKIAREALKEY1234567890"',                // real-looking AWS key, no allowlist marker
     '# TODO: rotate AKIAREALKEY1234567890 next sprint', // issue #50: TODO is a placeholder substring -> example
     'const k = "your_api_key_here"',                    // PLACEHOLDER_INDICATORS hit
-    '// example: AKIAREALKEY1234567890',                // comment-marker example branch
     'const real = "ghp_abcdefghijklmnopqrstuvwxyz1234567890"', // real-looking GitHub PAT
     'old="AKIAIOSFODNN7EXAMPLE"; new_="ghp_abcdefghijklmnopqrstuvwxyz1234567890"', // issue #51 shadowing
     'plain text with no credential',                    // no match at all
@@ -171,6 +170,16 @@ describe('lockstep: isKnownExample / findRealMatch parity on oracle inputs', () 
       }
     }
     expect(drift, drift.join('\n')).toEqual([]);
+  });
+
+  it('known difference: an "example" comment hides a real-format value in the package but not here', async () => {
+    // The package still treats a comment that says "example" as a placeholder
+    // marker; secretless-ai decides on the matched value only.
+    const pkg = await loadPkg();
+    const line = ['// example: ', 'AK', 'IA', 'REALKEY1234567890'].join('');
+    const m = line.match(/AKIA[0-9A-Z]{16}/)!;
+    expect(localIsKnownExample(line, m)).toBe(false);
+    expect(pkg.isKnownExample(line, m)).toBe(true);
   });
 
   it('PR 1 contract: AWS allowlist still catches AKIAIOSFODNN7EXAMPLE in package', async () => {

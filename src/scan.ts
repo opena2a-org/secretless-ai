@@ -603,16 +603,6 @@ function commentSpans(line: string): Array<[number, number]> {
 }
 
 /**
- * True when a comment on `line` says "example". Only the comment text is
- * tested: "example" in code on the same line (an `https://example.com` string,
- * an identifier) does not make a value on that line a placeholder.
- */
-function isExampleInComment(line: string): boolean {
-  if (!line.toLowerCase().includes('example')) return false;
-  return commentSpans(line).some(([start, end]) => line.slice(start, end).toLowerCase().includes('example'));
-}
-
-/**
  * Words a comment uses when it describes the shape of a credential (its
  * pattern, format or prefix) rather than holding one value.
  */
@@ -676,7 +666,9 @@ export function isKnownExample(line: string, match: RegExpMatchArray): boolean {
   // DEADBEEF…) is a placeholder; a real >=20-char secret never has so few.
   if (value.length >= 20 && new Set(value).size <= 6) return true;
   if (isLocalhostDemoConnectionString(value)) return true;
-  if (isExampleInComment(line)) return true;
+  // A comment that says "example" does not make the value a placeholder: a
+  // real-format token beside such a comment is still reported. Only the value
+  // decides, apart from a comment that describes the credential (#444).
   if (isDescribedInComment(line, match)) return true;
   return false;
 }
