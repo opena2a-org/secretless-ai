@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+**A config that names a backend this version does not implement is refused by
+every secret command, and reported by every other.** A `backend` the config
+holds that this version does not know was read as no backend, so `secret set`,
+`run`, `import`, `protect-mcp` and the rest used the default store while the
+user believed they used another (#182). A command that reads, writes, lists,
+imports, exports or runs with secrets (`secret`, `run`, `env`, `import`,
+`export`, `setup`, `scope`, `vault migrate`, `git-credential`, `backend list`,
+`backend purge`, `migrate`, `warm`, `protect-mcp`, `mcp-unprotect`, `broker
+start` with a policy file, and `secretless-mcp`, which does not start its
+server) now exits 1 with the backend's name, the installed version and the
+first version that supports it, and uses no store. A command that reports
+prints everything it can still work out and one line for what it did not read:
+`status` shows `backend: <name> (unsupported by <version>)`, `verify` lists its
+findings, names the `.secretless` entries it did not resolve and never prints
+PASS, `doctor`, `backend` and `cache` say the store was not read,
+`mcp-status` lists each wrapped entry whose binding was not read, `clean` and
+`watch` say the redacted values were not compared with the stored ones, and
+`hook --check-prompt` prints `stored values not compared: backend <name> is
+not supported by this version` where it printed nothing. Each of those but
+`watch`, which logs it, exits 1: `status`, `verify`, `doctor`, `backend`,
+`cache`, `mcp-status`, `clean` (after it redacts) and the prompt check (exit 1
+is a hook's non-blocking error, so the prompt is still sent). `backend set`
+still replaces the config. `src/unsupported-backend.test.ts` has one test for
+each caller.
+
 **A comment that says "example" no longer hides a real-format credential.**
 `scan`, `scan-staged`, the pre-commit hook and `verify` skipped a match when a
 `//`, `#`, block, HTML, docstring or JSDoc comment on its line said

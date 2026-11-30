@@ -30,12 +30,22 @@
 
 import { CREDENTIAL_PATTERNS, KNOWN_EXAMPLE_KEYS, PLACEHOLDER_INDICATORS } from './patterns';
 import { SecretStore } from './secret-store';
+import { notReadLine, UnsupportedBackendError } from './backends/config';
 import { CLI_BARE } from './commands/utils';
 
 export const CHECK_PROMPT_FLAG = '--check-prompt';
 
 /** The exit code of a refused prompt: Claude Code reads 2 from a UserPromptSubmit hook as "do not send". */
 export const PROMPT_REFUSED_EXIT = 2;
+
+/**
+ * The exit code of a prompt the check could not finish: Claude Code reads any
+ * code but 0 and 2 from a UserPromptSubmit hook as a non-blocking error, shows
+ * the user its stderr and sends the prompt. Used when the config names a
+ * backend this version does not implement, so the stored values were not
+ * compared.
+ */
+export const PROMPT_NOT_CHECKED_EXIT = 1;
 
 /**
  * A stored value shorter than this is not looked for in the prompt: a short
@@ -206,6 +216,13 @@ export interface PromptCheckRunOptions {
  * leaves the stored-value comparison out and the catalog comparison in: the
  * check still answers, and says nothing about it, because a hook's output on
  * a prompt it lets through is shown to the user or added to context.
+ *
+ * A config naming a backend this version does not implement is not that case.
+ * The store is not unreachable, it is not read at all, and every prompt would
+ * go unchecked against it for as long as the config stays. The answer says
+ * `stored values not compared: backend <name> is not supported by this
+ * version`, on stderr, and exits PROMPT_NOT_CHECKED_EXIT (or 2 when the
+ * catalog refuses the prompt, with the line added to the reason).
  */
 export async function runPromptCheck(options: PromptCheckRunOptions = {}): Promise<number> {
   const stdout = options.stdout ?? process.stdout;
@@ -214,16 +231,30 @@ export async function runPromptCheck(options: PromptCheckRunOptions = {}): Promi
   if (text === '') return 0;
 
   let stored: Record<string, string> | undefined;
+  // Set when the config names a backend this version does not implement: the
+  // stored values are not compared, and the prompt's answer says so.
+  let notCompared: string | undefined;
   try {
     stored = await (options.createStore ?? (() => new SecretStore()))().loadSecrets();
-  } catch {
+  } catch (err) {
     stored = undefined;
+    if (err instanceof UnsupportedBackendError) {
+      notCompared = `Secretless: ${notReadLine(err.info, 'stored values not compared')}. Fix: ${CLI_BARE} backend set local`;
+    }
   }
   const check = checkPromptText(text, stored);
   const reason = refusalReason(check);
-  if (reason === '') return 0;
+  if (reason === '') {
+    if (notCompared === undefined) return 0;
+    // Not a pass: exit 1 is a hook's non-blocking error, which Claude Code
+    // shows the user and goes on to send the prompt, as a prompt with nothing
+    // found is sent. The catalog comparison above ran and found nothing.
+    stderr.write(notCompared + '\n');
+    return PROMPT_NOT_CHECKED_EXIT;
+  }
 
-  stdout.write(JSON.stringify({ decision: 'block', reason }) + '\n');
-  stderr.write(reason + '\n');
+  const full = notCompared === undefined ? reason : `${reason} ${notCompared}`;
+  stdout.write(JSON.stringify({ decision: 'block', reason: full }) + '\n');
+  stderr.write(full + '\n');
   return PROMPT_REFUSED_EXIT;
 }

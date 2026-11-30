@@ -18,6 +18,7 @@
 
 import type { AnnotationMap, AnnotationUpdate, SecretAnnotation } from './secret-annotations';
 import type { SecretStore } from './secret-store';
+import { notReadLine, UnsupportedBackendError, type UnsupportedBackend } from './backends/config';
 
 export const EXPOSED_AT = 'exposedAt';
 export const EXPOSED_WHERE = 'exposedWhere';
@@ -147,6 +148,12 @@ export interface ExposureMarks {
   failed: Array<{ name: string; reason: string }>;
   /** Set when the stored values could not be read, so nothing was compared. */
   notChecked?: string;
+  /**
+   * Set when the config names a backend this version does not implement:
+   * `notChecked` is then the `stored values not compared` line, with the
+   * number of redacted values that were not compared (#182).
+   */
+  unsupported?: UnsupportedBackend;
 }
 
 /**
@@ -173,6 +180,11 @@ export async function markRedactedSecretsExposed(
     matches = storedSecretsIn(spans, await store.loadSecrets());
     annotations = matches.length > 0 ? store.listAnnotations() : new Map();
   } catch (err) {
+    if (err instanceof UnsupportedBackendError) {
+      marks.unsupported = err.info;
+      marks.notChecked = notReadLine(err.info, 'stored values not compared', spans.length);
+      return marks;
+    }
     marks.notChecked = firstLine(err);
     return marks;
   }

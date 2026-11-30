@@ -107,8 +107,10 @@ $SL status --json . | python3 -c "import sys,json; d=json.load(sys.stdin); \
   denyRuleCount, detectedTools,
   configuredTools, ignoreFileTools, secretsFound, scanIncomplete, settingsUnreadable,
   settingsAmbiguous, userSettings, transcriptProtection, exposuresOpen, gitCredentials, backend,
-  configuredBackend, gcpProject, resolved, session, broker, summary}`).
-  Exit 0; CI consumers gate on `summary.verdict`.
+  configuredBackend, unsupportedBackend, gcpProject, resolved, session, broker, summary}`).
+  Exit 0; CI consumers gate on `summary.verdict`. Exit 1 when the config
+  names a backend this version does not implement (`unsupportedBackend` is
+  then `{name, installed, firstSupportedIn}`, and null otherwise).
 - Neither may print the human banner or any ANSI color in JSON mode.
 
 ### 2b. Unknown-flag rejection (issues #62 / #74 / #81 / #83 / #126 / #137)

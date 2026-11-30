@@ -19,6 +19,7 @@ import * as path from 'path';
 import { execFileSync } from 'child_process';
 import { CREDENTIAL_PATTERNS } from './patterns';
 import { CLI } from './commands/utils';
+import type { UnsupportedBackend } from './backends/config';
 import { isSettableSecretName, notSettableReason } from './secret-store';
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -44,9 +45,13 @@ export type HealthStatus = 'healthy' | 'degraded' | 'broken' | 'empty';
 /**
  * What the secret store holds, as `secret list` counts it: the number of
  * stored names and the backend holding them, or null when the store could not
- * be read.
+ * be read. `unsupported`: the config names a backend this version does not
+ * implement, so the store was not read at all (#182).
  */
-export type StoreCount = { count: number; backend: string } | null;
+export type StoreCount =
+  | { count: number; backend: string }
+  | { unsupported: UnsupportedBackend }
+  | null;
 
 export interface DoctorFinding {
   severity: Severity;
@@ -492,7 +497,10 @@ export function noKeysFinding(store?: StoreCount): DoctorFinding {
     message: 'No API keys found in the environment or in shell profiles.',
     kind: 'no-keys',
   };
-  if (store === undefined || (store !== null && store.count === 0)) {
+  if (store !== null && store !== undefined && 'unsupported' in store) {
+    // `secret set` refuses this config, so storing a key is not the next step.
+    finding.fix = `Choose a backend this version implements: ${CLI} backend set local`;
+  } else if (store === undefined || (store !== null && store.count === 0)) {
     finding.fix = `Store one: ${CLI} secret set NAME`;
   }
   return finding;

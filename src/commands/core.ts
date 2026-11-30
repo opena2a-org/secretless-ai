@@ -12,7 +12,7 @@ import { verify, type VerifyResult } from '../verify';
 import { toolDisplayName, toolEnforcement, AIDER_IGNORE_FILE, type AITool, type Enforcement } from '../detect';
 import { doctor, quickDiagnosis, fixProfiles, noKeysFinding, type StoreCount } from '../doctor';
 import { SecretStore } from '../secret-store';
-import { readBackendConfig, resolveBackendType } from '../backends/config';
+import { describeUnsupportedBackend, notReadLine, UnsupportedBackendError, readConfiguredBackend, resolveBackendType, unsupportedBackend, type SelectableBackendType, type UnsupportedBackend } from '../backends/config';
 import { effectiveBackendName } from '../backends/factory';
 import { GCP_PROJECT_KEY, resolveGcpProject } from '../backends/gcp-project';
 import type { GcpProjectResolution } from '../backends/gcp-project';
@@ -230,7 +230,8 @@ export function runInit(projectDir: string): number {
   }
 
   // Suggest warm for backends that trigger OS auth prompts.
-  const configuredBackend = readBackendConfig();
+  const configured = readConfiguredBackend();
+  const configuredBackend = configured.kind === 'supported' ? configured.type : undefined;
   if (configuredBackend === '1password' || configuredBackend === 'keychain') {
     const backendName = configuredBackend === '1password' ? '1Password' : 'keychain';
     console.log();
@@ -1654,12 +1655,17 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
   const brokerInstalled = isDaemonInstalled();
   const tp = s.transcriptProtection;
   const user = s.userSettings;
-  const configuredBackend = readBackendConfig();
+  // The config can name a backend this version does not implement. It is
+  // shown as that, `backend: <name> (unsupported by <version>)`, and never as
+  // the default it is not (#182).
+  const unsupported = unsupportedBackend();
+  const configured = readConfiguredBackend();
+  const configuredBackend: SelectableBackendType | undefined = configured.kind === 'supported' ? configured.type : undefined;
   // Session warmth only matters for backends that trigger OS auth prompts, and
   // that is a property of the EFFECTIVE backend: `local` upgrades to the
   // platform keychain, which prompts.
-  const effectiveBackend = effectiveBackendName(resolveBackendType());
-  const sessionRelevant = effectiveBackend.startsWith('keychain') || effectiveBackend === '1password';
+  const effectiveBackend = unsupported ? describeUnsupportedBackend(unsupported) : effectiveBackendName(resolveBackendType());
+  const sessionRelevant = !unsupported && (effectiveBackend.startsWith('keychain') || effectiveBackend === '1password');
   // Which GCP project names resolve from in this directory, and why (#177).
   // File reads only: status makes no request to GCP.
   const gcpProject = effectiveBackend === 'gcp-sm' ? resolveGcpProject({ projectDir }) : undefined;
@@ -1887,6 +1893,18 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
     addRow({ glyph: '✓', label: 'No credentials detected in scanned files' });
   }
 
+  // A backend this version does not implement. Nothing here needs the store,
+  // and the observations above and below are all still read; this row says
+  // what the store would have answered and could not.
+  if (unsupported) {
+    addRow({
+      glyph: '⚠',
+      label: `backend: ${effectiveBackend}`,
+      action: 'secretless-ai backend set local',
+      detail: `${notReadLine(unsupported, 'secret store not read')}; every secret command refuses it`,
+    });
+  }
+
   // GCP project (gcp-sm only). A repository's .secretless may name its own.
   if (gcpProject?.error) {
     addRow({ glyph: '⚠', label: gcpProject.error, action: 'fix that line, then re-run: secretless-ai status' });
@@ -2039,7 +2057,10 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
       // the Verify and Fix lines `doctor` prints for each.
       gitCredentials: { ...gitCredentials, findings: gitCredentialFindings },
       backend: effectiveBackend,
-      configuredBackend: configuredBackend ?? null,
+      configuredBackend: unsupported ? unsupported.name : configuredBackend ?? null,
+      // Null unless the config names a backend this version does not
+      // implement: its name, this version and the first version that does.
+      unsupportedBackend: unsupported ? { name: unsupported.name, installed: unsupported.installed, firstSupportedIn: unsupported.firstSupportedIn ?? null } : null,
       // Null unless the backend is gcp-sm. `source` says which rule applied:
       // explicit, manifest, user-config, service-account-key,
       // adc-quota-project or none; `from` says where it was read.
@@ -2057,7 +2078,9 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
       },
       summary: { warnings: warningCount, verdict },
     }, null, 2));
-    return 0;
+    // Everything above is still read and printed; a backend this version does
+    // not implement is not a pass (#182).
+    return unsupported ? 1 : 0;
   }
 
   console.log('\n  Secretless Status\n');
@@ -2135,7 +2158,7 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
   }
 
   console.log();
-  return 0;
+  return unsupported ? 1 : 0;
 }
 
 export function runVerify(projectDir: string, showAll = false): number {
@@ -2148,6 +2171,10 @@ export function runVerify(projectDir: string, showAll = false): number {
   // never mistaken for "this project only". It reads a fixed list of files,
   // not the project's source, so the files it read are named under it.
   const result = verify(projectDir);
+  // A backend this version does not implement: every finding below is still
+  // read and listed, the store part says it was not read, and the verdict is
+  // never PASS (#182).
+  const unsupported = unsupportedBackend();
   console.log(`  ${c.dim('Scope: this project + global AI config (~/.claude) + current-shell env vars')}`);
   console.log(`  ${c.dim(`       ${describeFilesRead(result)}`)}\n`);
 
@@ -2174,7 +2201,7 @@ export function runVerify(projectDir: string, showAll = false): number {
     console.log(`  ${c.dim(`  ${unsetVars.length} known env vars not set (use --all to list)`)}`);
   }
 
-  printGcpProjectPerName(projectDir);
+  printGcpProjectPerName(projectDir, unsupported);
 
   // Show context exposure
   if (result.exposedInContext.length > 0) {
@@ -2213,6 +2240,13 @@ export function runVerify(projectDir: string, showAll = false): number {
 
   // Verdict
   console.log();
+  if (result.passed && unsupported) {
+    console.log(`  ${c.boldYellow('NOT CHECKED')} ${c.yellow(`No credentials found in AI context or transcripts, but backend ${describeUnsupportedBackend(unsupported)} was not read, so this is not a pass.`)}`);
+    console.log(divider('Next Steps'));
+    console.log(`  ${c.cyan('Fix:')} npx secretless-ai backend set local`);
+    console.log();
+    return 1;
+  }
   if (result.passed) {
     // PASS covers the files named under Scope: a key in source code is
     // `scan`'s to find.
@@ -2313,8 +2347,16 @@ function describeGcpProjectSource(project: GcpProjectResolution): string {
  * where that was decided. File reads only: no request is made and no value is
  * read. Informational: it does not change the verdict.
  */
-function printGcpProjectPerName(projectDir: string): void {
+function printGcpProjectPerName(projectDir: string, unsupported?: UnsupportedBackend): void {
   const manifest = readManifestDetailed(projectDir);
+  if (unsupported) {
+    // The config names a backend this version does not implement, so which
+    // project each name resolves from, and from which store, is not read.
+    // Said once, with the number of names it skips (#182).
+    const entries = manifest && manifest.errors.length === 0 ? manifest.entries.length : undefined;
+    console.log(`\n  ${c.yellow('!')} ${notReadLine(unsupported, 'secret store not read', entries)}`);
+    return;
+  }
   if (effectiveBackendName(resolveBackendType()) !== 'gcp-sm') {
     if (manifest?.gcpProjectId) {
       console.log(`\n  ${c.dim(`.secretless names GCP project ${manifest.gcpProjectId}; it applies only to the gcp-sm backend, and this machine uses another.`)}`);
@@ -2370,12 +2412,17 @@ function printGitCredentials(): void {
   console.log();
 }
 
-/** The count `secret list` shows, or null when the store could not be read. */
+/**
+ * The count `secret list` shows, or null when the store could not be read. A
+ * config naming a backend this version does not implement is its own answer:
+ * the store was not asked, and the line says so (#182).
+ */
 async function countStoredSecrets(): Promise<StoreCount> {
   try {
     const store = new SecretStore();
     return { count: (await store.listSecrets()).length, backend: store.backendName };
-  } catch {
+  } catch (err) {
+    if (err instanceof UnsupportedBackendError) return { unsupported: err.info };
     return null;
   }
 }
@@ -2387,6 +2434,9 @@ async function countStoredSecrets(): Promise<StoreCount> {
  */
 function noKeysVerdict(store: StoreCount, unreadProfiles: boolean): string {
   const where = unreadProfiles ? 'the profiles that were read' : 'shell profiles';
+  if (store !== null && 'unsupported' in store) {
+    return `No API keys found in the environment or in ${where}. ${notReadLine(store.unsupported, 'Stored secrets not read')}. Fix: ${CLI} backend set local`;
+  }
   if (store === null) {
     return `No API keys found in the environment or in ${where}. The secret store could not be read, so what it holds was not checked. See why: ${CLI} secret list`;
   }
@@ -2509,6 +2559,10 @@ export async function runDoctor(autoFix: boolean): Promise<number> {
     console.log(`  Not checked: ${names}. Export lines in these files were not read.`);
     console.log('  Make the file(s) readable, then run `npx secretless-ai doctor` again.\n');
   }
+
+  // A store that was not read is not "no key yet": exit 1, never the pass of
+  // an empty machine (#182).
+  if (store !== undefined && store !== null && 'unsupported' in store) return 1;
 
   // No key yet is not a fault: nothing for --fix to move, and exit 0.
   if (result.health === 'degraded' || result.health === 'broken') {

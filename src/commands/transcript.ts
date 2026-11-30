@@ -41,7 +41,7 @@ function reportExposures(marks: ExposureMarks, dryRun: boolean): void {
   if (marks.notChecked) {
     console.log('  Not checked: whether a redacted value is one of your stored secrets.');
     console.log(`  Reason:   ${marks.notChecked}`);
-    console.log(`  Verify:   ${CLI_BARE} secret list\n`);
+    console.log(`  ${marks.unsupported ? 'Fix:' : 'Verify:'}   ${marks.unsupported ? `${CLI_BARE} backend set local` : `${CLI_BARE} secret list`}\n`);
     return;
   }
   const total = marks.marked.length + marks.alreadyOpen.length + marks.failed.length;
@@ -244,6 +244,10 @@ export async function runClean(args: string[], options: RunCleanOptions = {}): P
   spans.length = 0;
   reportExposures(marks, dryRun);
   reportLinesNotRead(result);
+  // The redaction is done, and what it found is listed above. Whether a
+  // redacted value is one of the stored secrets was not read, so the run is
+  // not a clean exit: 1, as an aborted file is (#182).
+  if (marks.unsupported) return 1;
   // A file that changed while it was read, such as a session's transcript
   // that is still being written, was left as it was, so the lines written
   // meanwhile are kept. The run exits 1, so a hook records the abort.

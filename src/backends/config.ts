@@ -7,10 +7,22 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import type { BackendType } from './types';
+import { escapeForDisplay } from '../display-safe';
+import { readWrapperVersion } from '../mcp/wrapper-version';
 
 /** Writable backend types that can be selected by the user. */
 export type SelectableBackendType = 'local' | 'keychain' | '1password' | 'vault' | 'gcp-sm';
+
+/** The backends this version implements, in the order they are listed to a user. */
+export const SUPPORTED_BACKENDS: readonly SelectableBackendType[] = ['local', 'keychain', '1password', 'vault', 'gcp-sm'];
+
+/**
+ * The first version that implements a backend, for the names a version has
+ * implemented. A backend this version does not implement is looked up here
+ * for the version that adds it; one with no entry is implemented by no
+ * version known to this one.
+ */
+const FIRST_SUPPORTING_VERSION: Readonly<Record<string, string>> = {};
 
 const CONFIG_FILENAME = 'config.json';
 const DEFAULT_BACKEND: SelectableBackendType = 'local';
@@ -19,7 +31,8 @@ const DEFAULT_BACKEND: SelectableBackendType = 'local';
 export const DEFAULT_CACHE_TTL_SECONDS = 300;
 
 interface SecretlessConfig {
-  backend?: SelectableBackendType;
+  /** A backend this version implements, or a name another version wrote. */
+  backend?: SelectableBackendType | string;
   /** Cache TTL in seconds. 0 = disabled. Default: 300 (5 minutes). */
   cacheTtl?: number;
 }
@@ -38,18 +51,152 @@ export function backendConfigPath(): string {
   return configPath();
 }
 
-/** Read the current backend configuration. Returns undefined if no config file exists. */
-export function readBackendConfig(): SelectableBackendType | undefined {
+function isSelectable(value: unknown): value is SelectableBackendType {
+  return typeof value === 'string' && (SUPPORTED_BACKENDS as readonly string[]).includes(value);
+}
+
+let installed: string | undefined;
+
+/**
+ * The installed version of secretless-ai, read when first asked. Not a
+ * `require` of package.json: the standalone copy of `dist/` that protect-mcp
+ * installs has none above it and records its version in wrapper-version.json
+ * beside it (readWrapperVersion).
+ */
+export function installedVersion(): string {
+  installed ??= readWrapperVersion(path.join(__dirname, '..'));
+  return installed;
+}
+
+/**
+ * What the user's config says about the backend. `none`: no file, no
+ * `backend` key, or a file that cannot be parsed. `supported`: a backend this
+ * version implements. `unsupported`: a `backend` it does not implement, such
+ * as a name a later version wrote. That is never read as `none`: it turned a
+ * store the user chose into the local default, and a secret went where
+ * nothing reads it (#182).
+ */
+export type ConfiguredBackend =
+  | { kind: 'none' }
+  | { kind: 'supported'; type: SelectableBackendType }
+  | { kind: 'unsupported'; name: string };
+
+/** Read the backend the config file names. File reads only; never throws. */
+export function readConfiguredBackend(): ConfiguredBackend {
+  let config: SecretlessConfig;
   try {
-    const raw = fs.readFileSync(configPath(), 'utf-8');
-    const config = JSON.parse(raw) as SecretlessConfig;
-    if (config.backend === 'local' || config.backend === 'keychain' || config.backend === '1password' || config.backend === 'vault' || config.backend === 'gcp-sm') {
-      return config.backend;
-    }
-    return undefined;
+    const parsed = JSON.parse(fs.readFileSync(configPath(), 'utf-8')) as unknown;
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return { kind: 'none' };
+    config = parsed as SecretlessConfig;
   } catch {
-    return undefined;
+    return { kind: 'none' };
   }
+  const backend: unknown = config.backend;
+  // An absent key and an explicit null name no backend; any other value is a name.
+  if (backend === undefined || backend === null) return { kind: 'none' };
+  if (isSelectable(backend)) return { kind: 'supported', type: backend };
+  return { kind: 'unsupported', name: typeof backend === 'string' ? backend : JSON.stringify(backend) };
+}
+
+/** The facts every report of an unsupported backend carries. */
+export interface UnsupportedBackend {
+  /** The name the config holds, as written (not escaped). */
+  name: string;
+  /** The installed version of secretless-ai. */
+  installed: string;
+  /** The first version that implements the backend, or undefined when none known does. */
+  firstSupportedIn: string | undefined;
+}
+
+/**
+ * THE decision: is the backend the user's config names one this version
+ * implements, and when it is not, what are its name, the installed version
+ * and the first version that supports it? Every command asks this and only
+ * this; none reads the config for the answer itself. File reads only.
+ *
+ * `undefined` when the config names no backend or a supported one.
+ */
+export function unsupportedBackend(): UnsupportedBackend | undefined {
+  const configured = readConfiguredBackend();
+  if (configured.kind !== 'unsupported') return undefined;
+  return {
+    name: configured.name,
+    installed: installedVersion(),
+    firstSupportedIn: FIRST_SUPPORTING_VERSION[configured.name],
+  };
+}
+
+/** `<first version>`, or the words that say no version known to this one implements it. */
+function firstSupportingText(info: UnsupportedBackend): string {
+  return info.firstSupportedIn ?? `none known (no release up to ${info.installed} implements it)`;
+}
+
+/**
+ * `<name> (unsupported by <version>)`, the name escaped for a terminal: how
+ * `status`, `backend` and `cache` show the backend the config names.
+ */
+export function describeUnsupportedBackend(info: UnsupportedBackend): string {
+  return `${escapeForDisplay(info.name)} (unsupported by ${info.installed})`;
+}
+
+/**
+ * The one line a report command prints for the part of its answer that
+ * needs the store: what was not read, why, and how many entries it skips
+ * where it knows. `what` is the lower-case subject, such as `stored values
+ * not compared`.
+ */
+export function notReadLine(info: UnsupportedBackend, what: string, entries?: number): string {
+  const count = entries === undefined ? '' : ` (${entries} ${entries === 1 ? 'entry' : 'entries'})`;
+  return `${what}: backend ${escapeForDisplay(info.name)} is not supported by this version${count}`;
+}
+
+/** The config file as `~/...` when it is under the home directory. */
+function shownConfigPath(): string {
+  const home = process.env.HOME ?? process.env.USERPROFILE ?? '/tmp';
+  const fp = configPath();
+  return fp.startsWith(home + path.sep) ? `~${fp.slice(home.length)}` : fp;
+}
+
+/**
+ * The config names a backend this version does not implement. Every command
+ * that reads, writes, lists, imports, exports or runs with secrets refuses
+ * with it, and never uses another store in its place. A report command
+ * catches it, or asks `unsupportedBackend()` first, and prints its
+ * `notReadLine` instead.
+ */
+export class UnsupportedBackendError extends Error {
+  readonly info: UnsupportedBackend;
+
+  constructor(info: UnsupportedBackend) {
+    const shown = escapeForDisplay(info.name);
+    super([
+      `Backend "${shown}" is not supported by secretless-ai ${info.installed}.`,
+      '',
+      `  Backend:        ${shown}`,
+      `  Installed:      ${info.installed}`,
+      `  First version that supports it: ${firstSupportingText(info)}`,
+      '',
+      `  ${escapeForDisplay(shownConfigPath())} names it. Nothing was read from or written to any`,
+      '  store: secretless-ai will not use a different one in its place, because a',
+      '  secret written to the wrong store looks like success and is found by nothing.',
+      '',
+      '  Fix:     secretless-ai backend set local',
+      '  A newer version may have written this config; install it instead with: npm install -g secretless-ai@latest',
+    ].join('\n'));
+    this.name = 'UnsupportedBackendError';
+    this.info = info;
+  }
+}
+
+/**
+ * Read the current backend configuration. Returns undefined if no config file
+ * exists or it names no backend. A config naming a backend this version does
+ * not implement throws `UnsupportedBackendError`.
+ */
+export function readBackendConfig(): SelectableBackendType | undefined {
+  const configured = readConfiguredBackend();
+  if (configured.kind === 'unsupported') throw new UnsupportedBackendError(unsupportedBackend()!);
+  return configured.kind === 'supported' ? configured.type : undefined;
 }
 
 /**
@@ -116,10 +263,12 @@ export function writeBackendConfig(backend: SelectableBackendType): void {
 /**
  * Resolve which backend type to use.
  *
- * Priority: explicit flag > config file > default ('local').
+ * Priority: explicit flag > config file > default ('local'). A config naming
+ * a backend this version does not implement throws `UnsupportedBackendError`
+ * unless a flag names one it does: there is no default to fall back to.
  */
 export function resolveBackendType(explicitFlag?: string): SelectableBackendType {
-  if (explicitFlag === 'local' || explicitFlag === 'keychain' || explicitFlag === '1password' || explicitFlag === 'vault' || explicitFlag === 'gcp-sm') {
+  if (isSelectable(explicitFlag)) {
     return explicitFlag;
   }
   return readBackendConfig() ?? DEFAULT_BACKEND;
