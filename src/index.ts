@@ -35,11 +35,11 @@ export {
 // Backend management
 export {
   createBackend, isKeychainAvailable, isKeychainLikely, isOnePasswordAvailable, isOnePasswordLikely,
-  resolveBackendType, readBackendConfig, writeBackendConfig,
+  resolveBackendType, readBackendConfig, readConfiguredBackend, UnsupportedBackendError, writeBackendConfig,
   migrateSecrets,
   LocalBackend, MacOSKeychainBackend, LinuxKeychainBackend, VaultBackend,
   type SecretBackend, type WritableSecretBackend, type BackendHealth,
-  type BackendType, type SelectableBackendType, type VaultBackendConfig,
+  type BackendType, type SelectableBackendType, type ConfiguredBackend, type VaultBackendConfig,
   type MigrateOptions, type MigrateResult,
 } from './backends';
 

@@ -12,7 +12,7 @@ import { verify, type VerifyResult } from '../verify';
 import { toolDisplayName, toolEnforcement, AIDER_IGNORE_FILE, type AITool, type Enforcement } from '../detect';
 import { doctor, quickDiagnosis, fixProfiles, noKeysFinding, type StoreCount } from '../doctor';
 import { SecretStore } from '../secret-store';
-import { readBackendConfig, resolveBackendType } from '../backends/config';
+import { readConfiguredBackend, resolveBackendType, describeUnsupportedBackend, SUPPORTED_BACKENDS } from '../backends/config';
 import { effectiveBackendName } from '../backends/factory';
 import { GCP_PROJECT_KEY, resolveGcpProject } from '../backends/gcp-project';
 import type { GcpProjectResolution } from '../backends/gcp-project';
@@ -230,7 +230,8 @@ export function runInit(projectDir: string): number {
   }
 
   // Suggest warm for backends that trigger OS auth prompts.
-  const configuredBackend = readBackendConfig();
+  const configured = readConfiguredBackend();
+  const configuredBackend = configured.kind === 'supported' ? configured.type : undefined;
   if (configuredBackend === '1password' || configuredBackend === 'keychain') {
     const backendName = configuredBackend === '1password' ? '1Password' : 'keychain';
     console.log();
@@ -1654,12 +1655,19 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
   const brokerInstalled = isDaemonInstalled();
   const tp = s.transcriptProtection;
   const user = s.userSettings;
-  const configuredBackend = readBackendConfig();
+  const configured = readConfiguredBackend();
+  // A backend the config names that this version does not implement: every
+  // secret command refuses it, and status names it as that rather than as
+  // the default it is not (#182).
+  const unsupportedBackend = configured.kind === 'unsupported' ? configured.name : undefined;
+  const configuredBackend = configured.kind === 'supported' ? configured.type : unsupportedBackend;
   // Session warmth only matters for backends that trigger OS auth prompts, and
   // that is a property of the EFFECTIVE backend: `local` upgrades to the
-  // platform keychain, which prompts.
-  const effectiveBackend = effectiveBackendName(resolveBackendType());
-  const sessionRelevant = effectiveBackend.startsWith('keychain') || effectiveBackend === '1password';
+  // platform keychain, which prompts. For an unsupported backend it is not
+  // known, and the session row says it was not checked.
+  const effectiveBackend = unsupportedBackend ?? effectiveBackendName(resolveBackendType());
+  const sessionRelevant = unsupportedBackend === undefined
+    && (effectiveBackend.startsWith('keychain') || effectiveBackend === '1password');
   // Which GCP project names resolve from in this directory, and why (#177).
   // File reads only: status makes no request to GCP.
   const gcpProject = effectiveBackend === 'gcp-sm' ? resolveGcpProject({ projectDir }) : undefined;
@@ -1909,8 +1917,27 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
     addRow({ glyph: '⚠', label: finding.summary, action: 'secretless-ai doctor' });
   }
 
+  // A configured backend this version does not implement. Each secret command
+  // refuses it; the fix is to name one it does.
+  const backendSetFix = `secretless-ai backend set <${SUPPORTED_BACKENDS.join('|')}>`;
+  if (unsupportedBackend !== undefined) {
+    addRow({
+      glyph: '⚠',
+      label: `Backend ${describeUnsupportedBackend(unsupportedBackend)}: every secret command refuses`,
+      action: backendSetFix,
+    });
+  }
+
   // Session warmth (only relevant when a backend that prompts is configured).
-  if (sessionRelevant) {
+  // Whether an unsupported backend prompts is not known, so its row says the
+  // session was not checked, where the row was left out.
+  if (unsupportedBackend !== undefined) {
+    addRow({
+      glyph: '⚠',
+      label: `Biometric session not checked: backend ${describeUnsupportedBackend(unsupportedBackend)}`,
+      action: backendSetFix,
+    });
+  } else if (sessionRelevant) {
     if (session.warm) {
       addRow({ glyph: '✓', label: `Biometric session warm (expires ${formatRemainingTime(session.remainingSeconds)})` });
     } else if (session.authenticatedAt) {
@@ -2040,6 +2067,9 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
       gitCredentials: { ...gitCredentials, findings: gitCredentialFindings },
       backend: effectiveBackend,
       configuredBackend: configuredBackend ?? null,
+      // False when the config names a backend this version does not
+      // implement; `backend` and `configuredBackend` are then that name.
+      backendSupported: unsupportedBackend === undefined,
       // Null unless the backend is gcp-sm. `source` says which rule applied:
       // explicit, manifest, user-config, service-account-key,
       // adc-quota-project or none; `from` says where it was read.
@@ -2048,7 +2078,8 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
       // a `value`, a `source` (flag, env, manifest, user-config or default)
       // and, where there is one, `from`. Names only, never a value.
       resolved,
-      session: { relevant: sessionRelevant, warm: session.warm },
+      // `relevant` is null when the backend is unsupported: not checked.
+      session: { relevant: unsupportedBackend === undefined ? sessionRelevant : null, warm: session.warm },
       broker: {
         installed: brokerInstalled,
         running: !!brokerStatus,
@@ -2315,6 +2346,14 @@ function describeGcpProjectSource(project: GcpProjectResolution): string {
  */
 function printGcpProjectPerName(projectDir: string): void {
   const manifest = readManifestDetailed(projectDir);
+  const configured = readConfiguredBackend();
+  if (configured.kind === 'unsupported') {
+    // The Resolved lines above name the backend as unsupported.
+    if (manifest?.gcpProjectId) {
+      console.log(`\n  ${c.dim(`.secretless names GCP project ${manifest.gcpProjectId}; it was not resolved, because the configured backend is ${describeUnsupportedBackend(configured.name)}.`)}`);
+    }
+    return;
+  }
   if (effectiveBackendName(resolveBackendType()) !== 'gcp-sm') {
     if (manifest?.gcpProjectId) {
       console.log(`\n  ${c.dim(`.secretless names GCP project ${manifest.gcpProjectId}; it applies only to the gcp-sm backend, and this machine uses another.`)}`);

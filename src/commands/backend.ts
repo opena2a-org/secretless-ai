@@ -1,7 +1,7 @@
 import * as path from 'path';
 import { isKeychainAvailable, isKeychainLikely, isOnePasswordAvailable, isOnePasswordLikely, createBackend, effectiveBackendName } from '../backends/factory';
 import { isGCPAvailable } from '../backends/gcp-sm';
-import { readBackendConfig, writeBackendConfig, resolveBackendType, readCacheTtl, writeCacheTtl, parseDuration, formatTtl } from '../backends/config';
+import { readConfiguredBackend, writeBackendConfig, resolveBackendType, readCacheTtl, writeCacheTtl, parseDuration, formatTtl, describeUnsupportedBackend, unsupportedByLabel } from '../backends/config';
 import { clearCacheFile } from '../backends/cache';
 import { migrateSecrets } from '../backends/migrate';
 import type { MigrateResult } from '../backends/migrate';
@@ -223,8 +223,13 @@ export async function runBackend(args: string[]): Promise<number> {
     // The store secrets were kept in until now, as `migrate --from` names it:
     // the configured backend or, with none configured, the platform keychain
     // the default upgrades to (#34) or the local file. Read before the write.
-    const configured = readBackendConfig();
-    const previous: SelectableBackendType = configured ?? (effectiveBackendName('local') === 'local' ? 'local' : 'keychain');
+    // A backend this version does not implement is replaced here: it is the
+    // way out of the refusal every secret command gives for it. Its store is
+    // not one this version can read, so no migration from it is offered.
+    const configured = readConfiguredBackend();
+    const previous: SelectableBackendType | undefined = configured.kind === 'supported'
+      ? configured.type
+      : configured.kind === 'none' ? (effectiveBackendName('local') === 'local' ? 'local' : 'keychain') : undefined;
     writeBackendConfig(type);
     // The value cache is one file keyed by entry name alone, holding what was
     // read from the backend configured until now. Left in place, a read
@@ -234,6 +239,11 @@ export async function runBackend(args: string[]): Promise<number> {
     clearCacheFile();
     console.log(`\n  Backend set to: ${type}\n`);
     console.log('  Run `npx secretless-ai protect-mcp` to re-protect MCP servers with the new backend.');
+    if (configured.kind === 'unsupported') {
+      console.log(`  It replaces ${describeUnsupportedBackend(configured.name)}. Nothing was read from that`);
+      console.log('  backend; a secret kept there is copied only by a version that supports it.\n');
+      return 0;
+    }
     // Both names given: bare `migrate` prints only its usage line. Not offered
     // when the store is the one used until now, which `migrate` refuses.
     if (previous !== type) {
@@ -253,8 +263,7 @@ export async function runBackend(args: string[]): Promise<number> {
   // never triggers Touch ID or a "1Password Access Requested" dialog. Run
   // `npx secretless-ai backend set <type>` to invoke the active probe when
   // the user actually wants to switch.
-  const current = resolveBackendType();
-  const configFile = readBackendConfig();
+  const configured = readConfiguredBackend();
   const kc = isKeychainLikely();
   const op = isOnePasswordLikely();
 
@@ -265,15 +274,26 @@ export async function runBackend(args: string[]): Promise<number> {
   // authorization, the local encrypted file does neither (#111). Only the
   // unconfigured default is upgraded; `backend set local` is honoured (#327),
   // so this line names the command that selects the file.
-  const effective = effectiveBackendName(current);
-
+  //
+  // A configured backend this version does not implement is shown as that,
+  // never as the default it is not: every secret command refuses it (#182).
   console.log('\n  Secretless Backend\n');
-  if (effective !== current) {
-    console.log(`  Current:      ${effective}  (default, because a platform keychain is available; \`${CLI_BARE} backend set local\` selects the encrypted file)`);
+  if (configured.kind === 'unsupported') {
+    const shown = describeUnsupportedBackend(configured.name);
+    console.log(`  Current:      ${shown}`);
+    console.log(`  Config file:  ${shown}`);
+    console.log(`                Secret commands refuse until \`${CLI_BARE} backend set <type>\` names a backend this version supports.`);
   } else {
-    console.log(`  Current:      ${effective}${configFile ? '' : ' (default)'}`);
+    const current = resolveBackendType();
+    const configFile = configured.kind === 'supported' ? configured.type : undefined;
+    const effective = effectiveBackendName(current);
+    if (effective !== current) {
+      console.log(`  Current:      ${effective}  (default, because a platform keychain is available; \`${CLI_BARE} backend set local\` selects the encrypted file)`);
+    } else {
+      console.log(`  Current:      ${effective}${configFile ? '' : ' (default)'}`);
+    }
+    console.log(`  Config file:  ${configFile ?? '(not set)'}`);
   }
-  console.log(`  Config file:  ${configFile ?? '(not set)'}`);
   console.log(`  Keychain:     ${kc.available ? 'likely available' : 'unavailable'} (${kc.message})`);
   console.log(`  1Password:    ${op.available ? 'likely available' : 'unavailable'} (${op.message})`);
   const vaultAddr = process.env.VAULT_ADDR;
@@ -506,14 +526,20 @@ export function runCache(args: string[]): number {
   // platform keychain, which DOES prompt. Keying this off the configured value
   // printed "Not needed (local backend has no auth prompts)" on a machine whose
   // secrets were going to the keychain — advice that was exactly backwards.
-  const backendType = effectiveBackendName(resolveBackendType());
+  // A configured backend this version does not implement is named as that;
+  // whether it would need the cache is not known here (#182).
+  const configured = readConfiguredBackend();
+  const unsupported = configured.kind === 'unsupported';
+  const backendType = unsupported ? describeUnsupportedBackend(configured.name) : effectiveBackendName(resolveBackendType());
   const needsCache = backendType.startsWith('keychain') || backendType === '1password';
 
   console.log('\n  Secret Cache\n');
   console.log(`  Backend:  ${backendType}`);
   console.log(`  TTL:      ${formatTtl(ttl)}${ttl <= 0 ? ' (disabled)' : ''}`);
 
-  if (!needsCache) {
+  if (unsupported) {
+    console.log(`  Status:   Not known (the configured backend is ${unsupportedByLabel()}; nothing is read through the cache)`);
+  } else if (!needsCache) {
     console.log(`  Status:   Not needed (${backendType} backend has no auth prompts)`);
   } else if (ttl <= 0) {
     console.log('  Status:   Disabled');

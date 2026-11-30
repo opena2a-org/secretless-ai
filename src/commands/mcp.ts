@@ -37,7 +37,7 @@ import type { McpBinding } from '../mcp/vault';
 import { checkStart } from '../mcp/start-check';
 import type { McpStartVerdict } from '../mcp/start-check';
 import { isVersion, packageVersionAbove } from '../mcp/wrapper-version';
-import { resolveBackendType } from '../backends/config';
+import { describeUnsupportedBackend, readConfiguredBackend, resolveBackendType, SUPPORTED_BACKENDS, UnsupportedBackendError } from '../backends/config';
 import { effectiveBackendName } from '../backends/factory';
 import { KeychainNoAnswerError, UNATTENDED_FIRST_CALL_TIMEOUT_MS } from '../backends/bounded-child';
 import type { KeychainFirstCall } from '../backends/bounded-child';
@@ -607,7 +607,10 @@ function wrapperRead(entry: McpServerEntry, vaults: Map<string, McpVault>): Wrap
  * read once, or undefined where it holds none that can be read). `backend`
  * is the backend of the store the wrapper reads, where it reads one.
  */
-type WrappedStatus = { error: string } | { state: McpBindingState; start?: McpStartVerdict; owned: boolean; backend?: string };
+type WrappedStatus =
+  | { error: string }
+  | { unsupported: string }
+  | { state: McpBindingState; start?: McpStartVerdict; owned: boolean; backend?: string };
 
 async function wrappedStatus(
   config: McpConfigFile,
@@ -615,7 +618,16 @@ async function wrappedStatus(
   vaults: Map<string, McpVault>,
   homeId: string | undefined,
 ): Promise<WrappedStatus> {
-  const reads = wrapperRead(entry, vaults);
+  let reads: WrapperRead | undefined;
+  try {
+    reads = wrapperRead(entry, vaults);
+  } catch (err) {
+    // An entry without --backend reads the configured backend, and one this
+    // version does not implement is refused by the wrapper as here: its
+    // binding is not read (#182). `unsupported` is that backend's name.
+    if (err instanceof UnsupportedBackendError) return { unsupported: err.backendName };
+    throw err;
+  }
   if (!reads?.read.child) return { state: bindingState(undefined, config, entry), owned: true };
   try {
     const record = await reads.vault.getBinding(reads.client, reads.server);
@@ -872,7 +884,12 @@ export async function runMcpStatus(): Promise<number> {
   console.log('\n  Secretless MCP Status\n');
 
   // Report where secrets actually go, matching `backend` and `secret list`.
-  const backend = effectiveBackendName(resolveBackendType());
+  // A configured backend this version does not implement is named as that:
+  // the wrapper refuses to start an entry that reads it (#182).
+  const configured = readConfiguredBackend();
+  const backend = configured.kind === 'unsupported'
+    ? describeUnsupportedBackend(configured.name)
+    : effectiveBackendName(resolveBackendType());
   console.log(`  Backend: ${backend}\n`);
 
   const discovery = discoverMcpConfigsDetailed();
@@ -894,6 +911,9 @@ export async function runMcpStatus(): Promise<number> {
   // config protect-mcp does not rewrite; and those it starts with another
   // entry's secrets.
   let notBoundCount = 0;
+  // Wrapped entries that read the configured backend this version does not
+  // implement: their binding was not read, and the wrapper does not start them.
+  let unsupportedCount = 0;
   let otherEntryCount = 0;
   let projectLevelCount = 0;
   const projectLevelFiles = new Set<string>();
@@ -976,7 +996,13 @@ export async function runMcpStatus(): Promise<number> {
           // wrapper starts the entry comes from checkStart, the function the
           // wrapper runs, so the two never disagree on it.
           const status = await wrappedStatus(config, server, vaults, homeId);
-          if ('error' in status) {
+          if ('unsupported' in status) {
+            console.log(
+              `    ? ${name}: protected, but its binding was not read: it reads the configured backend ${describeUnsupportedBackend(status.unsupported)}, so the wrapper does not start it`,
+            );
+            unsupportedCount++;
+            notStartedHere();
+          } else if ('error' in status) {
             console.log(
               `    ? ${name}: protected, but its binding could not be read (${escapeForDisplay(status.error)}), so the wrapper does not start it`,
             );
@@ -1045,8 +1071,16 @@ export async function runMcpStatus(): Promise<number> {
 
   if (exposedCount > 0) {
     console.log(`  Run \`${cliCommand('protect-mcp')}\` to encrypt exposed secrets.\n`);
-  } else if (protectedCount > 0) {
+  } else if (protectedCount > 0 && unsupportedCount === 0) {
     console.log(`  All protected servers use the ${backend} backend for secret storage.\n`);
+  }
+  if (unsupportedCount > 0) {
+    // In place of the line above, which named the backend they use: one
+    // this version cannot read.
+    console.log(
+      `  ${unsupportedCount} protected server(s) read the configured backend ${backend}: their bindings were not read, and the wrapper does not start them.`,
+    );
+    console.log(`  Fix:     ${cliCommand(`backend set <${SUPPORTED_BACKENDS.join('|')}>`)}, or install a secretless-ai version that supports that backend.\n`);
   }
   if (notBoundCount > 0) {
     console.log(`  ${notBoundCount} protected server(s) are not bound, so the wrapper does not start them.`);

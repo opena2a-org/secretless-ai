@@ -13,7 +13,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { backendConfigPath, readBackendConfig, resolveBackendType, type SelectableBackendType } from './backends/config';
+import { backendConfigPath, describeUnsupportedBackend, readConfiguredBackend, resolveBackendType, SUPPORTED_BACKENDS, unsupportedByLabel, type SelectableBackendType } from './backends/config';
 import { effectiveBackendName } from './backends/factory';
 import { resolveGcpProject, type GcpProjectResolution } from './backends/gcp-project';
 
@@ -48,7 +48,8 @@ function homeForm(p: string): string {
 function resolveBackend(type: SelectableBackendType, explicitFlag?: string): ResolvedSetting {
   const effective = effectiveBackendName(type);
   if (explicitFlag === type) return { value: effective, source: 'flag', from: '--backend' };
-  if (readBackendConfig() === type) return { value: effective, source: 'user-config', from: homeForm(backendConfigPath()) };
+  const configured = readConfiguredBackend();
+  if (configured.kind === 'supported' && configured.type === type) return { value: effective, source: 'user-config', from: homeForm(backendConfigPath()) };
   return effective === type
     ? { value: effective, source: 'default' }
     : { value: effective, source: 'default', from: `${type}, upgraded to the OS keychain while no backend is set` };
@@ -133,6 +134,20 @@ function resolveIdentity(type: SelectableBackendType): ResolvedSetting {
  * yet, so the profile is `none` from `default`.
  */
 export function resolveSettings(projectDir: string, options: { backendFlag?: string } = {}): ResolvedSettings {
+  const configured = readConfiguredBackend();
+  const flagged = (SUPPORTED_BACKENDS as readonly (string | undefined)[]).includes(options.backendFlag);
+  if (configured.kind === 'unsupported' && !flagged) {
+    // The config names a backend this version does not implement, and every
+    // secret command refuses it (#182). It is shown as that, never as the
+    // default it is not; no project or identity is read for it.
+    const notRead = `not read, the backend is ${unsupportedByLabel()}`;
+    return {
+      profile: { value: 'none', source: 'default' },
+      backend: { value: describeUnsupportedBackend(configured.name), source: 'user-config', from: homeForm(backendConfigPath()) },
+      project: { value: notRead, source: 'default' },
+      identity: { value: notRead, source: 'default' },
+    };
+  }
   const type = resolveBackendType(options.backendFlag);
   return {
     profile: { value: 'none', source: 'default' },

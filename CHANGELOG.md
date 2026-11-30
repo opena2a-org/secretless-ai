@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+**A config that names a backend this version does not implement is refused,
+not read as the default (#182).** With `"backend": "aws-sm"` in
+`~/.secretless-ai/config.json`, `secret set` wrote to the default store (the
+local file, or the OS keychain it upgrades to) and printed `Stored:`,
+`secret list` and `run` read that store, and `status` showed the default as
+the backend. Every command that reads
+or writes a secret (`secret`, `run`, `env`, `import`, `backend list`,
+`backend purge`, `warm`, `protect-mcp`, and the `secretless-mcp` wrapper for an
+entry without `--backend`) now exits 1 with the backend's name, the installed
+version and the first version that supports it (none up to this one), reads
+and writes no store, and gives `backend set` as the fix; `--backend` naming a
+supported backend still applies. `status`, `verify`, `backend` and `cache` show
+`aws-sm (unsupported by secretless-ai <version>)`, and the status project and
+identity lines say they were not read. In `status`, a ⚠ row names the
+backend. The biometric session row says the session was not checked, where
+before it was reported against the default. `status --json` adds
+`backendSupported` and gives `session.relevant` as null. `mcp-status` says of
+each wrapped entry that reads the configured backend that its binding was not
+read and the wrapper does not start it, and counts those entries; an entry
+with `--backend` is read as before. `backend set` replaces the name and offers
+no migration from it. `src/unsupported-backend.test.ts` runs the built CLI and
+wrapper against such a config.
+
 **A comment that says "example" no longer hides a real-format credential.**
 `scan`, `scan-staged`, the pre-commit hook and `verify` skipped a match when a
 `//`, `#`, block, HTML, docstring or JSDoc comment on its line said

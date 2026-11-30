@@ -48,6 +48,12 @@ export async function warm(
 ): Promise<WarmResult> {
   const ttl = ttlSeconds ?? 300;
 
+  // A config naming a backend this version does not implement is refused
+  // before anything is authenticated or preloaded (#182). The preload below
+  // swallows its errors, so without this the session was reported warm for
+  // a backend nothing could read.
+  resolveBackendType();
+
   const result: WarmResult = {
     sessionWarm: false,
     session: getSessionStatus(),

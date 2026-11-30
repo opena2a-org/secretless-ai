@@ -16,7 +16,7 @@ import { OnePasswordBackend } from './onepassword';
 import { VaultBackend } from './vault';
 import { GCPSecretManagerBackend, isGCPAvailable } from './gcp-sm';
 import { CachedBackend, cacheScope } from './cache';
-import { readBackendConfig, readCacheTtl } from './config';
+import { readConfiguredBackend, readCacheTtl } from './config';
 import type { WritableSecretBackend } from './types';
 import type { SelectableBackendType } from './config';
 
@@ -474,7 +474,9 @@ export function isOnePasswordAvailable(
  * builds the file for it without asking this (#365).
  */
 function upgradesToKeychain(type: SelectableBackendType, config?: Record<string, unknown>): boolean {
-  return type === 'local' && !config?.key && readBackendConfig() === undefined;
+  // A config naming a backend this version does not implement names a choice
+  // too: `local` given by a flag beside it is the file, not the keychain.
+  return type === 'local' && !config?.key && readConfiguredBackend().kind === 'none';
 }
 
 /**
@@ -489,8 +491,10 @@ function upgradesToKeychain(type: SelectableBackendType, config?: Record<string,
  * reference naming a second store did the same on each read (#369).
  */
 function isConfiguredStore(type: SelectableBackendType): boolean {
-  const configured = readBackendConfig();
-  if (configured !== undefined) return type === configured;
+  const configured = readConfiguredBackend();
+  if (configured.kind === 'supported') return type === configured.type;
+  // A backend this version does not implement is no store any type names here.
+  if (configured.kind === 'unsupported') return false;
   return type === 'keychain' && isKeychainLikely().available;
 }
 

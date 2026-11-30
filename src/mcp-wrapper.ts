@@ -26,7 +26,7 @@ import * as os from "os";
 
 import { McpVault, boundEntryName } from "./mcp/vault";
 import type { McpLaunchVerdict } from "./mcp/vault";
-import { resolveBackendType } from "./backends/config";
+import { resolveBackendType, UnsupportedBackendError } from "./backends/config";
 import { EXIT_USAGE, MCP_WRAPPER, prepareBinArgv, readWrapperArgv, wrapperFlag } from "./argv";
 import { readWrapperVersion } from "./mcp/wrapper-version";
 import { printedCommand } from "./printed-command";
@@ -341,7 +341,20 @@ async function main(): Promise<void> {
   // Resolve backend: explicit --backend flag > config file > default ('local').
   // This ensures that switching backends via `backend set 1password` applies
   // to existing MCP configs that were written without a --backend flag.
-  const backendType = args.backend || resolveBackendType();
+  //
+  // A config naming a backend this version does not implement is refused,
+  // never read as the default (#182): the server is not started.
+  let backendType: string;
+  try {
+    backendType = args.backend || resolveBackendType();
+  } catch (err) {
+    if (!(err instanceof UnsupportedBackendError)) throw err;
+    for (const line of err.message.split("\n")) {
+      process.stderr.write(line.trim() === "" ? "secretless-mcp:\n" : `secretless-mcp: ${line}\n`);
+    }
+    process.stderr.write("secretless-mcp: The server was not started.\n");
+    process.exit(1);
+  }
 
   // Validate vault directory exists (only needed for local backend)
   if (backendType === "local") {
