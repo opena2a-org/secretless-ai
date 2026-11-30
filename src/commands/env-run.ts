@@ -4,7 +4,7 @@ import { importEnvFile, detectEnvFiles } from '../env-import';
 import { runSetup } from '../setup';
 import { printCommandHelp } from '../command-help';
 import { generateEnvExports, detectAgentRuntime } from '../env';
-import { formatCommandError } from './utils';
+import { formatCommandError, CLI } from './utils';
 import { isBundleFile } from '../bundle';
 import { EXIT_USAGE } from '../argv';
 import { escapeForDisplay } from '../display-safe';
@@ -145,19 +145,38 @@ export async function runImport(args: string[], deps?: BundleCommandDeps): Promi
       projectNamed = true;
       console.log(`  ${projectNote}\n`);
     };
+    // The files an entry was stored from: each still holds it in plaintext.
+    const storedFrom: string[] = [];
+    let placeholderSkipped = false;
     for (const file of files) {
       try {
-        const result = await importEnvFile(file, { beforeWrite });
+        // A placeholder (`your_key_here`, `change_me`…) is not a secret, and
+        // storing it would shadow the real value set later (#410).
+        const result = await importEnvFile(file, { beforeWrite, skipPlaceholders: true });
         console.log(`  ${path.basename(file)}: ${result.imported} imported`);
         if (result.skipped > 0) {
           console.log(`    (${result.skipped} skipped — invalid names)`);
         }
+        if (result.placeholders.length > 0) {
+          placeholderSkipped = true;
+          console.log(`    (${result.placeholders.length} skipped — placeholder values: ${result.placeholders.map(escapeForDisplay).join(', ')})`);
+        }
+        if (result.imported > 0) storedFrom.push(path.basename(file));
         totalImported += result.imported;
       } catch (err) {
         console.error(`  Error importing ${file}: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
     console.log(`\n  Total: ${totalImported} secret(s) imported.\n`);
+    if (placeholderSkipped) {
+      console.log(`  A skipped name that holds a real secret:  ${CLI} secret set NAME\n`);
+    }
+    if (storedFrom.length > 0) {
+      // The import copies the values; it leaves the files as they were (#410).
+      console.log(`  Next: the imported values are still in plaintext in ${storedFrom.join(', ')}.`);
+      console.log('  Delete those lines, or the file, and start the app with');
+      console.log(`  ${CLI} run -- <command>, which injects them from the store.\n`);
+    }
     return 0;
   }
 

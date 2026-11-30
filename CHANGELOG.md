@@ -4720,6 +4720,18 @@ still reads `advisory`, and the human verdict line still reads
 `Advisory only: ...`. A guard hook or deny patterns that apply, from the
 project or from user-level settings, still make the project protected.
 
+**`import --detect` skips a placeholder value and says the `.env` files
+still hold the imported values in plaintext (#410).** A fresh project's `.env`
+with `PLACEHOLDER_KEY=placeholder` had that name stored, and the command ended
+at its total, with no word about the files it read. An entry whose value is a
+placeholder by the scanner's value rules (`your_`, `placeholder`, `change_me`,
+a published example key, a long run of few characters) is now left out and
+named on the file's line, with `secret set NAME` for a name that holds a real
+secret. When anything was stored, the output ends with a next step that names
+the files it came from, which still hold the values, and says to delete those
+lines and start the app with `run -- <command>`. `import <file>` stores every
+entry as before.
+
 ### Security
 
 - On the gcp-sm backend a read for one MCP server returns only that server's
