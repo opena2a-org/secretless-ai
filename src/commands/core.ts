@@ -1369,6 +1369,19 @@ function verifyCommand(finding: ScanFinding, verifyOperand: (file: string) => st
     : `npx secretless-ai scan ${verifyOperand(scoredPathOf(finding) ?? finding.file)}`;
 }
 
+/**
+ * The line above the findings. It counts every finding, so it agrees with the
+ * total the findings list and summary give: with 3 critical of 7 it said
+ * `3 critical credentials exposed` over 7 findings (#410). When only some are
+ * critical, the critical count follows the total and is labelled as such.
+ */
+export function headlineText(total: number, critical: number): string {
+  const credentials = `credential${total === 1 ? '' : 's'}`;
+  if (critical > 0 && critical === total) return `${total} critical ${credentials} exposed`;
+  if (critical > 0) return `${total} ${credentials} found, ${critical} critical`;
+  return `${total} ${credentials} found`;
+}
+
 function printFindings(
   findings: ReturnType<typeof scan>,
   initNext: boolean,
@@ -1378,11 +1391,8 @@ function printFindings(
   const critCount = findings.filter(f => f.severity === 'critical').length;
   const highCount = findings.length - critCount;
 
-  if (critCount > 0) {
-    console.log(`  ${c.boldRed(`${critCount} critical credential${critCount > 1 ? 's' : ''} exposed`)}`);
-  } else {
-    console.log(`  ${c.boldYellow(`${findings.length} credential${findings.length > 1 ? 's' : ''} found`)}`);
-  }
+  const headline = headlineText(findings.length, critCount);
+  console.log(`  ${critCount > 0 ? c.boldRed(headline) : c.boldYellow(headline)}`);
 
   console.log(divider('Findings'));
 

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+**The `scan` headline counts every finding.** With some findings critical and
+some high, the line above the findings counted only the critical ones, so a
+scan of 7 findings, 3 of them critical, opened with `3 critical credentials
+exposed` (#410). It now leads with the total and labels the critical part:
+`7 credentials found, 3 critical`. When every finding is critical it still
+reads `4 critical credentials exposed`, and with none `7 credentials found`.
+`src/scan-headline-count.test.ts` runs the built CLI on a mixed tree.
+
 **A config that names a backend this version does not implement is refused by
 every secret command, and reported by every other.** A `backend` the config
 holds that this version does not know was read as no backend, so `secret set`,
