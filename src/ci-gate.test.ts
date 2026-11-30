@@ -271,6 +271,18 @@ describe('the gate cannot silently skip the suite on a code change', () => {
     expect(run.outputs.reason).toBe('code-paths-changed');
   });
 
+  it('a change to the test compiler settings, the vitest configuration or the lockfile runs the suite', () => {
+    for (const file of ['tsconfig.test.json', 'vitest.config.ts', 'package-lock.json']) {
+      const run = classify([file]);
+      expect(run.status).toBe(0);
+      expect(run.outputs.code, `${file} must classify as code`).toBe('true');
+      expect(run.outputs.reason).toBe('code-paths-changed');
+    }
+
+    // Anchored at the root, like package.json: a nested copy is not the suite's.
+    expect(classify(['examples/package-lock.json']).outputs.code).toBe('false');
+  });
+
   it('SLS-01.AC2 the classifier covers every glob the removed trigger filter used, plus the gate itself', () => {
     const cases: Array<[string, string]> = [
       ['src/index.ts', 'the old src/** glob'],
