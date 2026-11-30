@@ -122,7 +122,10 @@ except Exception:
 WORD = r"(?:\x27[^\x27]*\x27|[A-Za-z0-9_%+,./:=@~-])+"
 TOKEN = re.compile(r"[ \t]+|>>?|" + WORD)
 PLAIN = re.compile(r"[A-Za-z0-9_%+,./:=@~-]+\Z")
-SECRET = re.compile(r"\.(env|key|pem|p12|pfx|crt)([^A-Za-z0-9]|\Z)", re.I)
+SECRET = re.compile(r"\.(env|key|pem|p12|pfx|crt)([^A-Za-z0-9]|\Z)|\.(tfstate|tfvars)\Z"
+    r"|(\A|/)\.(envrc|npmrc|pypirc|git-credentials|netrc)\Z"
+    r"|credentials/|\.aws/credentials|\.ssh/|\.docker/config\.json|secrets/"
+    r"|\.opena2a/secretless-ai/|\.secretless-ai/", re.I)
 HEREDOC = re.compile(r"([^<]*)<<[ \t]*\x27([A-Za-z0-9_.-]+)\x27([^<]*)\Z")
 def words(s):
     out, i = [], 0
@@ -396,12 +399,27 @@ sys.stdout.write(json.dumps({"tool_name": "Bash", "tool_input": {"command": join
     # analyzer that runs is always this text, never a value from the environment.
     GUARD_ANALYZER='import json, re, sys
 
-SAFE = {"grep", "egrep", "fgrep", "cat", "head", "tail", "wc", "cut", "tr",
-        "tee", "sort", "uniq", "mkdir", "ls", "echo", "printf", "git", "gh"}
-GREPS = {"grep", "egrep", "fgrep"}
+SAFE = {"grep", "egrep", "fgrep", "ggrep", "ugrep", "pcregrep", "pcre2grep", "cat",
+        "head", "tail", "wc", "cut", "tr", "tee", "sort", "uniq", "mkdir", "ls",
+        "echo", "printf", "git", "gh"}
+GREPS = {"grep", "egrep", "fgrep", "ggrep", "ugrep", "pcregrep", "pcre2grep"}
+# GNU grep under its Homebrew name parses options as grep does. ugrep and the
+# PCRE greps do not: ugrep reads an argument attached to -Z, and pcre2grep one
+# attached to -o, so only the flags all of them read alone are taken there,
+# and no long option.
+GNU_GREPS = {"grep", "egrep", "fgrep", "ggrep"}
+PORTABLE_NOARG = set("cHhiLlnqrsvwx")
 PRINTS = {"echo", "printf"}
 TEMPLATE_SUFFIXES = (".example", ".sample", ".template", ".dist")
-SECRET_NAME = re.compile(r"\.(env|key|pem|p12|pfx|crt)([^A-Za-z0-9]|\Z)", re.I)
+# A write target the file-path guard refuses to open (classify_path in the
+# hook): a secret-file extension, a .env, .envrc or registry credential
+# dotfile, or a path under a credential directory. Text echo or printf writes
+# there stays in the text the arms match, as in the inert-write scan.
+GUARDED_TARGET = re.compile(
+    r"\.(env|key|pem|p12|pfx|crt)([^A-Za-z0-9]|\Z)|\.(tfstate|tfvars)\Z"
+    r"|(\A|/)\.(envrc|npmrc|pypirc|git-credentials|netrc)\Z"
+    r"|credentials/|\.aws/credentials|\.ssh/|\.docker/config\.json|secrets/"
+    r"|\.opena2a/secretless-ai/|\.secretless-ai/", re.I)
 GIT_MESSAGE = ({"-m", "-am", "--message"}, ("--message=",))
 GH_MESSAGE = ({"-t", "-b", "--title", "--body"}, ("--title=", "--body="))
 NOARG = set("abcEFGHhIiLlnoqRrsUvwxZz")
@@ -568,7 +586,8 @@ def tokenize(cmd):
     return commands, bodies
 
 
-def grep_patterns(args):
+def grep_patterns(args, gnu=True):
+    noarg = NOARG if gnu else PORTABLE_NOARG
     patterns, positional, explicit, end_opts, k = [], [], False, False, 0
     while k < len(args):
         w = args[k]
@@ -587,6 +606,8 @@ def grep_patterns(args):
             raise Bail
         nxt = args[k + 1] if k + 1 < len(args) else None
         if v.startswith("--"):
+            if not gnu:
+                raise Bail
             if v.startswith(LONG_GLOB):
                 k += 1
                 continue
@@ -624,7 +645,7 @@ def grep_patterns(args):
         step = 1
         for idx, ch in enumerate(body):
             rest = body[idx + 1:]
-            if ch in NOARG:
+            if ch in noarg:
                 continue
             if ch in "ABCm":
                 if rest:
@@ -695,7 +716,7 @@ def reducible_spans(cmd):
                 if tokens[k][2] not in ("<<", "<<-"):
                     if is_template(target):
                         spans[target.start] = (target.start, target.end, SQ + SQ)
-                    elif SECRET_NAME.search(target.value):
+                    elif GUARDED_TARGET.search(target.value):
                         secret_target = True
                 k += 2
                 continue
@@ -725,7 +746,7 @@ def reducible_spans(cmd):
             args = words[3:]
             removed = message_spans(args, GH_MESSAGE)
         elif name.value in GREPS:
-            removed = grep_patterns(args)
+            removed = grep_patterns(args, name.value in GNU_GREPS)
         elif name.value in PRINTS:
             # As in the inert-write scan, text written into a file with a
             # secret-file name stays in the text the arms match.
@@ -2122,7 +2143,7 @@ main()
   # under pipefail the test failed.
   secret_read_lines() {
     echo "$1" | grep -iE '\.(env|key|pem|p12|pfx|crt)([^A-Za-z0-9}]|[}]([^}]|$)|$)' \
-      | grep -iE '(^|[^A-Za-z0-9_.-]|\\[nt])((g|gz|z|bz|xz|lz4?|zstd)?(cat|less|more|[acefhrsuv]?grep)|(pcre2?|zip|pdf)grep|(lol|c|md|so|net)cat|(md|j)less|(g|multi|color|log|x)?tail|g?head|[gmn]?awk|g?sed|g?strings|xxd|type)(\s|\\+t)+.*\.(env|key|pem|p12|pfx|crt)([^A-Za-z0-9}]|[}]([^}]|$)|$)' || true
+      | grep -iE '(^|[^A-Za-z0-9_.-]|\\[nt])((g|gz|z|bz|xz|lz4?|zstd)?(cat|less|more|[acefhrsuv]?grep)|(pcre2?|zip|pdf)grep|(lol|c|md|so|net|n|bat)cat|bat|(md|j)less|(g|multi|color|log|x)?tail|g?head|[gmn]?awk|g?sed|g?strings|xxd|type)(\s|\\+t)+.*\.(env|key|pem|p12|pfx|crt)([^A-Za-z0-9}]|[}]([^}]|$)|$)' || true
   }
   FILE_READ_MATCH=$(secret_read_lines "$FILE_READ_SCAN")
   COMMAND_READ_MATCH=$FILE_READ_MATCH
@@ -2138,10 +2159,10 @@ main()
     # is .env, the file the analyzer left in place, not the template. When the
     # reduced text matched the same lines, the quote already taken is reused,
     # so a long command is not read again.
-    FILE_READ_QUOTE=$(matched_text '(^|[^A-Za-z0-9_.-]|\\[nt])' '((g|gz|z|bz|xz|lz4?|zstd)?(cat|less|more|[acefhrsuv]?grep)|(pcre2?|zip|pdf)grep|(lol|c|md|so|net)cat|(md|j)less|(g|multi|color|log|x)?tail|g?head|[gmn]?awk|g?sed|g?strings|xxd|type)(\s|\\+t)+.*\.(env|key|pem|p12|pfx|crt)([^A-Za-z0-9}]|[}]([^}]|$)|$)' "$FILE_READ_MATCH")
+    FILE_READ_QUOTE=$(matched_text '(^|[^A-Za-z0-9_.-]|\\[nt])' '((g|gz|z|bz|xz|lz4?|zstd)?(cat|less|more|[acefhrsuv]?grep)|(pcre2?|zip|pdf)grep|(lol|c|md|so|net|n|bat)cat|bat|(md|j)less|(g|multi|color|log|x)?tail|g?head|[gmn]?awk|g?sed|g?strings|xxd|type)(\s|\\+t)+.*\.(env|key|pem|p12|pfx|crt)([^A-Za-z0-9}]|[}]([^}]|$)|$)' "$FILE_READ_MATCH")
     FILE_READ_TOKEN=$FILE_READ_QUOTE
     if [ "$SCAN_READ_MATCH" != "$FILE_READ_MATCH" ]; then
-      FILE_READ_TOKEN=$(matched_text '(^|[^A-Za-z0-9_.-]|\\[nt])' '((g|gz|z|bz|xz|lz4?|zstd)?(cat|less|more|[acefhrsuv]?grep)|(pcre2?|zip|pdf)grep|(lol|c|md|so|net)cat|(md|j)less|(g|multi|color|log|x)?tail|g?head|[gmn]?awk|g?sed|g?strings|xxd|type)(\s|\\+t)+.*\.(env|key|pem|p12|pfx|crt)([^A-Za-z0-9}]|[}]([^}]|$)|$)' "$SCAN_READ_MATCH")
+      FILE_READ_TOKEN=$(matched_text '(^|[^A-Za-z0-9_.-]|\\[nt])' '((g|gz|z|bz|xz|lz4?|zstd)?(cat|less|more|[acefhrsuv]?grep)|(pcre2?|zip|pdf)grep|(lol|c|md|so|net|n|bat)cat|bat|(md|j)less|(g|multi|color|log|x)?tail|g?head|[gmn]?awk|g?sed|g?strings|xxd|type)(\s|\\+t)+.*\.(env|key|pem|p12|pfx|crt)([^A-Za-z0-9}]|[}]([^}]|$)|$)' "$SCAN_READ_MATCH")
     fi
     FILE_READ_TOKEN=$(printf '%s\n' "$FILE_READ_TOKEN" | grep -oE '[^[:space:]]+' | grep -iE '\.(env|key|pem|p12|pfx|crt)([^A-Za-z0-9}]|[}]([^}]|$)|$)' | sed -n '$p' || true)
     FILE_READ_TOKEN=${FILE_READ_TOKEN:-?}

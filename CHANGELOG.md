@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+**The items carried from round 3 of #265, measured again on the guard hook.**
+`ncat .env`, `batcat .env` and `bat .env` were admitted: the secret-file rule
+now names ncat, and bat under both its names. A pattern naming `.env` given
+to `ggrep`, `ugrep` or `pcre2grep` was refused where the same `grep` was
+admitted: under python3 the analyzer now reads their pattern as it reads
+grep's, taking for ugrep and the PCRE greps only the flags every one of them
+reads alone. A note naming `.env` that echo or printf wrote into a file the
+file-path guard protects by any rule other than a secret-file extension, such as
+`.envrc`, `.npmrc`, `.netrc`, a `.tfvars` file or a path under `.ssh/`, was
+admitted, and now stays scanned. The `verify` sample in Step 2 of
+`secure-mcp-configs.md` showed lines no build prints and is replaced by what
+`verify` checks; the Step 3 sample is compared with the build by
+`src/docs-sample-output.test.ts`. A payload with a space after each JSON
+colon was already decided without python3, and a test now holds that.
+Accepted as they are: a command of 4 MB on one line that names a reader verb
+and then `.env` takes the secret-file rule about 48 seconds with python3 and
+74 without on macOS, where grep matches the `.*` between the verb and the name
+slowly, and a command the analyzer does not read in full, or any command when
+python3 is missing, is still refused when its prose names a reader verb before
+a secret-file name, since the guard cannot tell that prose from a read.
+`src/followups-265.test.ts` runs the built hook on each fixed case.
+
 **The `scan` headline counts every finding.** With some findings critical and
 some high, the line above the findings counted only the critical ones, so a
 scan of 7 findings, 3 of them critical, opened with `3 critical credentials
