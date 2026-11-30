@@ -23,11 +23,11 @@ describe('isKnownExample (issue #50 — comment-marker precedence)', () => {
     expect(isKnownExample(line, match)).toBe(false);
   });
 
-  it('DOES treat a line with "example //" as a known example', () => {
+  it('does NOT treat a line with "example //" as a known example: only the value decides', () => {
     const line = 'const key = "AKIASOMEOTHERKEY12345"; // example placeholder';
     const match = line.match(/AKIA[0-9A-Z]{16}/)!;
     expect(match).not.toBeNull();
-    expect(isKnownExample(line, match)).toBe(true);
+    expect(isKnownExample(line, match)).toBe(false);
   });
 
   it('treats the AKIAIOSFODNN7EXAMPLE public example as a known example', () => {
@@ -37,8 +37,10 @@ describe('isKnownExample (issue #50 — comment-marker precedence)', () => {
   });
 });
 
-describe('isKnownExample (#411: "example" counts only inside a comment)', () => {
+describe('isKnownExample: a comment that says "example" does not hide a value', () => {
   const PAT = ['gh', 'p_', 'R1T2Y3U4I5O6P7A8S9D0F1G2H3J4K5L6Z7X8'].join('');
+  // The same shape with a placeholder word in the value itself.
+  const PLACEHOLDER = ['gh', 'p_', 'EXAMPLE', 'R1T2Y3U4I5O6P7A8S9D0F1G2H3J4K'].join('');
   const gh = patternByName('GitHub Token');
   const hidden = (line: string) => {
     const m = findRealMatch(line, gh, { includeExamples: true });
@@ -55,7 +57,7 @@ describe('isKnownExample (#411: "example" counts only inside a comment)', () => 
     ['a # fragment after the word example', `fetch("https://example.com/#top", { auth: "${PAT}" });`],
     ['a closed HTML comment followed by text that says example', `<!-- rotate --> example ${PAT}`],
     ['a closed docstring followed by code that says example', `"""rotate""" example = "${PAT}"`],
-  ])('reports the value when "example" is only in code: %s', (_label, line) => {
+  ])('reports the value when "example" is in code: %s', (_label, line) => {
     expect(hidden(line)).toBe(false);
   });
 
@@ -71,11 +73,13 @@ describe('isKnownExample (#411: "example" counts only inside a comment)', () => 
     ["a ''' docstring", `'''example ${PAT}'''`],
     ['the closing line of a docstring', `example: ${PAT} """`],
     ['a JSDoc continuation line', ` * example: ${PAT}`],
-  ])('still hides the value when a comment says example: %s', (_label, line) => {
-    expect(hidden(line)).toBe(true);
+  ])('reports a real-format value when a comment says example: %s', (_label, line) => {
+    expect(hidden(line)).toBe(false);
+    // A placeholder value on the same line is still hidden, by its value.
+    expect(hidden(line.split(PAT).join(PLACEHOLDER))).toBe(true);
   });
 
-  it('counts each value hidden by a comment and reports the rest (13 lines differing only after the value)', () => {
+  it('reports every value whatever its line says after it (13 lines differing only after the value)', () => {
     const trailers = [
       '// https://example.com',
       '// Example',
@@ -101,8 +105,22 @@ describe('isKnownExample (#411: "example" counts only inside a comment)', () => 
 
       const stats: ScanStats = { placeholdersSuppressed: 0, truncated: false };
       const reported = scan(dir, { scanGlobal: false }, stats);
-      expect(reported.map(f => path.basename(f.file)).sort()).toEqual(['t08.ts', 't09.ts', 't10.ts', 't11.ts', 't12.ts', 't13.ts']);
-      expect(stats.placeholdersSuppressed).toBe(7);
+      expect(reported.length).toBe(13);
+      expect(stats.placeholdersSuppressed).toBe(0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('scan hides a placeholder value beside an example comment and reports a real-format one', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-example-comment-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'real.ts'), `const token = "${PAT}"; // example\n`);
+      fs.writeFileSync(path.join(dir, 'fake.ts'), `const token = "${PLACEHOLDER}"; // example\n`);
+      const stats: ScanStats = { placeholdersSuppressed: 0, truncated: false };
+      const reported = scan(dir, { scanGlobal: false }, stats);
+      expect(reported.map(f => path.basename(f.file))).toEqual(['real.ts']);
+      expect(stats.placeholdersSuppressed).toBe(1);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

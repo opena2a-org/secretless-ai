@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+**A comment that says "example" no longer hides a real-format credential.**
+`scan`, `scan-staged`, the pre-commit hook and `verify` skipped a match when a
+`//`, `#`, block, HTML, docstring or JSDoc comment on its line said
+"example", so `const token = "ghp_…"; // example` passed with a live token in
+it. Whether a match is a placeholder now rests on the matched value only: a
+known example key, a placeholder word in the value (`EXAMPLE`, `your_`,
+`FAKE`), low-variety filler or a localhost demo connection string. Such a
+token is reported, `scan` exits 1 and `scan-staged` refuses the commit. A
+comment that describes a credential's format or prefix (#444) is unchanged.
+`src/scan-example-comment.test.ts` runs the built CLI on both cases.
+
 **A `secretless-mcp` refusal names the store a version before 0.12.3
 wrote.** Those versions stored `local` secrets in the encrypted file under
 `~/.secretless-ai/mcp-vault`, and the wrapper, given neither `--vault-dir`

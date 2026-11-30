@@ -221,6 +221,8 @@ describe('runScanStaged outside a git repository', () => {
 // them; the pre-commit path hid the same values with no count at all.
 describe('scan-staged placeholder disclosure (#411)', () => {
   const PAT = ['gh', 'p_', 'R1T2Y3U4I5O6P7A8S9D0F1G2H3J4K5L6Z7X8'].join('');
+  // The same shape with a placeholder word in the value itself.
+  const PLACEHOLDER = ['gh', 'p_', 'EXAMPLE', 'R1T2Y3U4I5O6P7A8S9D0F1G2H3J4K'].join('');
   // The AWS docs access key id, hidden as a known example whatever its line
   // says. Taken from the set the scanner checks, so no key shape is spelled
   // out in this file.
@@ -250,7 +252,7 @@ describe('scan-staged placeholder disclosure (#411)', () => {
 
   it('counts the matches it hid as placeholders', () => {
     stage({
-      'a.js': `const token = "${PAT}"; // example\n`,
+      'a.js': `const token = "${PLACEHOLDER}"; // example\n`,
       'b.js': `const token = "${PAT}";\n`,
       'c.js': `const k = "${AWS_EXAMPLE_KEY}";\n`,
     });
@@ -265,7 +267,7 @@ describe('scan-staged placeholder disclosure (#411)', () => {
   });
 
   it('prints the hidden count and the --show-placeholders pointer on a clean pass', () => {
-    stage({ 'a.js': `const token = "${PAT}"; // example\n` });
+    stage({ 'a.js': `const token = "${PLACEHOLDER}"; // example\n` });
     const { code, err } = captureStderr(() => runScanStaged(['--no-ignore']));
     expect(code).toBe(0);
     expect(err).toContain('1 value looked like a placeholder and was hidden.');
@@ -274,7 +276,7 @@ describe('scan-staged placeholder disclosure (#411)', () => {
 
   it('prints the hidden count beside the findings on a blocked commit', () => {
     stage({
-      'a.js': `const token = "${PAT}"; // example\n`,
+      'a.js': `const token = "${PLACEHOLDER}"; // example\n`,
       'c.js': `const k = "${AWS_EXAMPLE_KEY}";\n`,
       'b.js': `const token = "${PAT}";\n`,
     });
@@ -283,6 +285,15 @@ describe('scan-staged placeholder disclosure (#411)', () => {
     expect(err).toContain('GitHub Token in b.js:1');
     expect(err).toContain('2 values looked like a placeholder and were hidden.');
     expect(err).toContain('npx secretless-ai scan --show-placeholders');
+  });
+
+  it('refuses a real-format token whose line has an example comment', () => {
+    stage({ 'a.js': `const token = "${PAT}"; // example\n` });
+    expect(scanStagedFiles({ noIgnore: true }).findings.map(f => f.file)).toEqual(['a.js']);
+    const { code, err } = captureStderr(() => runScanStaged(['--no-ignore']));
+    expect(code).toBe(1);
+    expect(err).toContain('GitHub Token in a.js:1');
+    expect(err).not.toContain('looked like a placeholder');
   });
 
   it('prints no placeholder line when nothing was hidden', () => {
