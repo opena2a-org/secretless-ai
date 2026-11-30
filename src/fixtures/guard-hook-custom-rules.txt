@@ -257,13 +257,17 @@ sys.stdout.write(json.dumps({"tool_name": "Bash", "tool_input": {"command": join
   # what tripped it: the first span of $3 that the boundary $1 followed by the
   # rule $2 matches, run on to the end of its word, cut to 160 characters, and
   # starting where $2 starts. The boundary is up to two characters (a `\n`
-  # escape), and the fewest are dropped, so `\tail .env` keeps its verb. Every
+  # escape), and the fewest are dropped, so `\tail .env` keeps its verb. A
+  # `\n` escape is dropped first, since ncat is a verb too and `\ncat .env`
+  # is a line break, then `cat .env`. Every
   # character JSON cannot carry raw becomes ?, and quotes and backslashes are
   # escaped, so the reason stays one JSON document whatever the command holds.
   matched_text() {
-    local m c
+    local m c first
     m=$(printf '%s\n' "$3" | grep -oiE "$1$2[^[:space:]]*" | head -1 || true)
-    for c in "$m" "${m:1}" "${m:2}"; do
+    first=$m
+    case "$m" in '\n'*) first=${m:2} ;; esac
+    for c in "$first" "$m" "${m:1}" "${m:2}"; do
       if printf '%s\n' "$c" | grep -qiE "^$2"; then m=$c; break; fi
     done
     printf '%s\n' "$m" \
