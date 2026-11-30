@@ -81,18 +81,7 @@ Non-secret environment variables (URLs, project IDs, region identifiers) are lef
 npx secretless-ai verify
 ```
 
-Expected output includes MCP-specific entries:
-
-```
-  Checking protections...
-
-  MCP: claude-desktop/browserbase
-    BROWSERBASE_API_KEY        encrypted, stored in local backend
-  MCP: claude-desktop/github
-    GITHUB_PERSONAL_ACCESS_TOKEN  encrypted, stored in local backend
-
-  All secrets protected.
-```
+`verify` reads the project-level MCP configs among the files it checks, and fails while one of them holds a credential value. It does not list MCP servers, and it does not read the Claude Desktop config in your home directory: Step 3 does. Its output is shown in [Protect my credentials](protect-my-credentials.md#step-2-verify-protection).
 
 ## Step 3: Check MCP status
 
