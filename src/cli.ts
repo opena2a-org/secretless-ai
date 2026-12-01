@@ -32,6 +32,7 @@ import { runDiff } from './commands/diff';
 import { runGitCredential } from './commands/git-credential';
 import { GIT_PROTOCOL_ACTIONS } from './git-credential';
 import { printHelp, OWN_HELP } from './commands/help';
+import { setProfileFlag, trustRepository } from './backends/profiles';
 import { printCommandHelp } from './command-help';
 import { prepareArgv, supportedFlags, VERBS, EXIT_USAGE, type FormFlags, type PreparedArgv } from './argv';
 import { nearestMatch } from './near-miss';
@@ -130,7 +131,19 @@ async function main(): Promise<number> {
   // src/argv.ts for why this is not an `=` branch inside each parser.
   // Under `scan --history` a did-you-mean is chosen from the flags it takes (#468).
   const prepared = prepareArgv(command, rawArgs, (normalised) => formFlagsFor(command, normalised));
-  const args = prepared.args;
+  let args = prepared.args;
+
+  // `--profile NAME` selects the profile a command that uses secrets reads
+  // and writes (#181). Taken out here, before the command parses its own
+  // flags; for `run`, only before `--`, where the child's own tokens begin.
+  if (command === 'run' || command === 'env' || command === 'secret') {
+    const end = command === 'run' && args.includes('--') ? args.indexOf('--') : args.length;
+    const at = args.slice(0, end).indexOf('--profile');
+    if (at !== -1) {
+      setProfileFlag(args[at + 1]);
+      args = [...args.slice(0, at), ...args.slice(at + 2)];
+    }
+  }
 
   // Tier-1 anonymous usage telemetry — default ON; opt-out via OPENA2A_TELEMETRY=off
   // or `secretless-ai telemetry off`. See README §Telemetry. Disclosure surfaces:
@@ -741,6 +754,8 @@ async function dispatch(args: string[], command: string | undefined, prepared: P
       // runIgnore itself returns 1 for its usage.
       return ignoreGivenNoPattern(args.slice(1)) ? EXIT_USAGE : code;
     }
+    case 'trust':
+      return runTrust();
     case 'diff':
       // Positionals, not `args.slice(1)`: an unknown flag is warned about as
       // ignored, and it is still in `args`, where `diff` read it as the ref.
@@ -763,6 +778,22 @@ async function dispatch(args: string[], command: string | undefined, prepared: P
       console.error(`Run \`${CLI_BARE} --help\` for the list of commands.`);
       return EXIT_USAGE;
     }
+  }
+}
+
+/**
+ * `trust`: record the nearest `.secretless` and the sha256 of its bytes in the
+ * user's config, so its `profile:` line is followed (#181).
+ */
+function runTrust(): number {
+  try {
+    const trusted = trustRepository();
+    console.log(`\n  Trusted ${escapePathForDisplay(trusted.file)} (sha256 ${trusted.sha256.slice(0, 16)}...).`);
+    console.log('  Its profile: line is now followed. A change to the file untrusts it again.\n');
+    return 0;
+  } catch (err) {
+    console.error(`\n  ${escapeForDisplay(err instanceof Error ? err.message : String(err))}\n`);
+    return 1;
   }
 }
 

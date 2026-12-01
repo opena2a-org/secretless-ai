@@ -231,12 +231,12 @@ export const VERBS: Readonly<Record<string, VerbSpec>> = {
     unknownFlags: 'reject',
   },
   run: {
-    flags: { '--only': true, '--allow-argv': false },
+    flags: { '--only': true, '--allow-argv': false, '--profile': true },
     unknownFlags: 'reject',
     passthrough: true,
   },
   env: {
-    flags: { '--only': true },
+    flags: { '--only': true, '--profile': true },
     unknownFlags: 'reject',
   },
   // `--no-watch`: leave the transcript watcher as it is, and do not ask (#237).
@@ -273,11 +273,14 @@ export const VERBS: Readonly<Record<string, VerbSpec>> = {
       '--to': true,
       '--vault': true,
       '--as': true,
+      '--profile': true,
     },
     unknownFlags: 'reject',
     honorsJson: true,
     repeatable: ['--meta'],
   },
+  // Trust the repository's `.secretless`, so its `profile:` line is followed (#181).
+  trust: { flags: {}, unknownFlags: 'reject' },
   // `--dir` is read once per occurrence by `watch start` and `watch install`
   // (commands/transcript.ts), each adding a directory to watch (#237).
   watch: { flags: { '--dir': true }, unknownFlags: 'reject', repeatable: ['--dir'] },

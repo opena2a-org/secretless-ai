@@ -253,6 +253,12 @@ export interface GCPSecretManagerConfig {
    * working directory, so commands run inside a repository use its project.
    */
   projectDir?: string;
+  /**
+   * The account the Application Default Credentials must be signed in as,
+   * from a profile's `identity.adcAccount` (#181). Set, the backend reads
+   * with ADC only, and refuses when ADC is signed in as another account.
+   */
+  adcAccount?: string;
 }
 
 interface ServiceAccountKey {
@@ -303,6 +309,7 @@ export class GCPSecretManagerBackend implements WritableSecretBackend {
   private projectId: string | undefined;
   private keyFilePath: string | undefined;
   private projectDir: string | undefined;
+  private adcAccount: string | undefined;
   private resolution: GcpProjectResolution | undefined;
 
   // Token cache
@@ -316,6 +323,7 @@ export class GCPSecretManagerBackend implements WritableSecretBackend {
     this.projectId = c.projectId;
     this.keyFilePath = c.keyFilePath;
     this.projectDir = c.projectDir;
+    this.adcAccount = c.adcAccount;
   }
 
   /**
@@ -600,7 +608,7 @@ export class GCPSecretManagerBackend implements WritableSecretBackend {
       return this.accessToken;
     }
 
-    const keyPath = this.keyFilePath ?? process.env.GOOGLE_APPLICATION_CREDENTIALS;
+    const keyPath = this.keyFilePath ?? (this.adcAccount ? undefined : process.env.GOOGLE_APPLICATION_CREDENTIALS);
 
     if (keyPath && fs.existsSync(keyPath)) {
       // Service account key -- use JWT exchange
@@ -621,7 +629,15 @@ export class GCPSecretManagerBackend implements WritableSecretBackend {
     const adcPath = path.join(os.homedir(), '.config', 'gcloud', 'application_default_credentials.json');
     if (fs.existsSync(adcPath)) {
       const raw = fs.readFileSync(adcPath, 'utf-8');
-      const adc = JSON.parse(raw) as ADCCredentials;
+      const adc = JSON.parse(raw) as ADCCredentials & { account?: string };
+
+      if (this.adcAccount && adc.account !== this.adcAccount) {
+        throw new Error(
+          `GCP Application Default Credentials are signed in as ${escapeForDisplay(adc.account || 'an account the file does not name')}, `
+          + `and this profile reads as ${escapeForDisplay(this.adcAccount)}. Nothing was read. `
+          + `Fix: gcloud auth application-default login --account ${escapeForDisplay(this.adcAccount)}`,
+        );
+      }
 
       if (adc.type === 'authorized_user' && adc.refresh_token) {
         const token = await this.refreshADCToken(adc);

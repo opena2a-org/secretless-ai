@@ -11,7 +11,8 @@ import { spawn } from 'child_process';
 import { scanTranscriptFile, atomicWrite, defaultTranscriptDir } from './transcript';
 import type { TranscriptFinding } from './transcript';
 import { SecretStore, isSettableSecretName, notSettableReason } from './secret-store';
-import { markRedactedSecretsExposed } from './secret-exposure';
+import { markRedactedSecretsExposed, markRedactedSecretsExposedIn } from './secret-exposure';
+import { detectionSources, type OpenDetectionStore } from './detection-stores';
 import type { ExposureMarks, RedactedSpan } from './secret-exposure';
 import { SECRETLESS_DIR, PID_FILE, LOG_FILE, readPidFile, isWatchRunning, watchStatus } from './watch-state';
 import type { WatchStatus } from './watch-state';
@@ -194,8 +195,9 @@ export function startWatch(options: StartWatchOptions = {}): boolean {
 export async function processFile(
   filePath: string,
   logPath: string,
-  createStore: () => SecretStore = () => new SecretStore(),
+  createStore?: () => SecretStore,
   notify: Notifier = () => {},
+  openDetectionStore?: OpenDetectionStore,
 ): Promise<void> {
   // Held in memory for the stored-secret comparison below, then dropped.
   const spans: RedactedSpan[] = [];
@@ -212,7 +214,12 @@ export async function processFile(
       for (const f of findings) {
         log(logPath, `  ${f.jsonPath} → [REDACTED:${f.patternId}]`);
       }
-      const marks = await markRedactedSecretsExposed(spans, createStore, { foundBy: 'watch' });
+      // With profiles defined, every profile's store is compared, whatever
+      // is selected (#181), and one that cannot be read is named.
+      const sources = createStore ? undefined : detectionSources(openDetectionStore);
+      const marks = sources
+        ? await markRedactedSecretsExposedIn(spans, sources, { foundBy: 'watch' })
+        : await markRedactedSecretsExposed(spans, createStore ?? (() => new SecretStore({ profile: false })), { foundBy: 'watch' });
       if (marks.notChecked) log(logPath, `Not checked whether a redacted value is a stored secret: ${marks.notChecked}`);
       for (const m of marks.marked) {
         // The store holds names `secret set` refuses, ones that start with a
@@ -255,6 +262,9 @@ export function watchNotification(
   const exposed = marks ? [...marks.marked, ...marks.alreadyOpen].map((m) => m.name) : [];
   if (exposed.length > 0) {
     body += ` Stored secret${exposed.length === 1 ? '' : 's'} ${exposed.join(', ')} exposed: rotate at the provider, then secret set.`;
+  }
+  if (marks?.unread) {
+    body += ` Not compared with ${marks.unread.map((u) => u.replace(/ \(.*$/, '')).join(', ')}: that store could not be read.`;
   }
   return { title: 'Secretless', body };
 }

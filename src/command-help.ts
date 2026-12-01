@@ -238,6 +238,16 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
     summary: 'Star, file an issue, or join the discussion.',
     usage: [''],
   },
+  trust: {
+    summary: 'Trust this repository\'s .secretless, so its profile: line is followed.',
+    usage: [''],
+    notes: [
+      'Records the path of the nearest .secretless and the sha256 of its bytes in',
+      '~/.secretless-ai/trusted-repositories.json. A file whose bytes change is',
+      'untrusted again. The checks that look for stored values in text compare',
+      'with every profile, trusted or not.',
+    ],
+  },
   diff: {
     summary: 'Show how secretless-managed files have changed vs a git ref (default HEAD).',
     usage: ['[<ref>]'],
@@ -273,6 +283,7 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
     flags: {
       '--only': ['KEY1,KEY2', 'Inject only the named secrets'],
       '--allow-argv': 'Start the command even when a secret value is on its command line',
+      '--profile': ['<name>', 'Read the secrets of this profile'],
     },
     notes: [
       'A secret value on the command line is visible in process listings (ps), so',
@@ -284,7 +295,10 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
   env: {
     summary: 'Output export statements for the shell.',
     usage: ['[--only KEY1,KEY2]'],
-    flags: { '--only': ['KEY1,KEY2', 'Export only the named secrets'] },
+    flags: {
+      '--only': ['KEY1,KEY2', 'Export only the named secrets'],
+      '--profile': ['<name>', 'Export the secrets of this profile'],
+    },
     notes: [
       'Prints an export line for each stored secret, for a shell profile to read',
       `with eval: eval "$(${CLI_BARE} env)".`,
@@ -388,6 +402,7 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
       '--to': ['<target>', 'push: cloud store to write to (azure-kv, vault, gcp-sm)'],
       '--vault': ['<name>', 'push: the Azure Key Vault to write to (--to azure-kv)'],
       '--as': ['<names>', 'push: the names to use in the target, one per secret, in order'],
+      '--profile': ['<name>', 'Use the store of this profile'],
     },
     notes: [
       'To store a key copied from a web page, use `set NAME --from-clipboard`: the value',

@@ -84,14 +84,17 @@ export function createBackend(
 ): WritableSecretBackend {
   let backend: WritableSecretBackend;
   const role: BackendRole = options?.role ?? 'configured';
-  const uncached = role === 'source' || role === 'destination' || (role === 'named' && !isConfiguredStore(type));
+  // A profile's store is read without the value cache (#181): the cache file
+  // holds the configured backend's values, and nothing of a second store
+  // is added to it or served from it.
+  const uncached = role === 'source' || role === 'destination' || role === 'profile' || (role === 'named' && !isConfiguredStore(type));
   const cacheTtl = (): number => (uncached ? 0 : readCacheTtl());
 
   // When callers request the default 'local', prefer keychain if the platform
   // supports it. Use the prompt-free Likely check here — this path runs from
   // MCP wrappers, brokers, and resolvers that must not trigger Touch ID. Real
   // auth happens lazily on the first secret read/write.
-  if (role !== 'named' && role !== 'destination' && upgradesToKeychain(type, config)) {
+  if (role !== 'named' && role !== 'destination' && role !== 'profile' && upgradesToKeychain(type, config)) {
     const keychainStatus = isKeychainLikely();
     if (keychainStatus.available) {
       try {
@@ -142,7 +145,12 @@ export function createBackend(
     }
 
     case 'gcp-sm': {
-      const gcp = isGCPAvailable();
+      // A profile's service account key is its credential, as the
+      // environment variable's is for the configured backend.
+      const keyFile = typeof config?.keyFilePath === 'string' ? config.keyFilePath : undefined;
+      const gcp = keyFile && fs.existsSync(keyFile)
+        ? { available: true, message: 'Service account key found' }
+        : isGCPAvailable();
       if (!gcp.available) {
         if (strict) {
           throw unavailableBackendError('gcp-sm', gcp.message, [
@@ -184,7 +192,7 @@ export function createBackend(
  * Whether a backend is this machine's configured store, one read alongside it,
  * one named for a single run in its place, or the one `migrate` copies into.
  */
-export type BackendRole = 'configured' | 'source' | 'named' | 'destination';
+export type BackendRole = 'configured' | 'source' | 'named' | 'destination' | 'profile';
 
 /**
  * The error `unavailableBackendError` builds. `reason` is why the backend could
@@ -230,12 +238,14 @@ export function unavailableBackendError(
     destination: `Destination backend "${type}" is not reachable: ${reason}`,
     named: `Backend "${type}", named with --backend, is not reachable: ${reason}`,
     configured: `Configured backend "${type}" is not reachable: ${reason}`,
+    profile: `Backend "${type}" of the profile is not reachable: ${reason}`,
   }[role];
   const assurance = {
     source: '  Nothing was read from it, and nothing on this machine was changed.',
     destination: '  Nothing was copied, and the configured backend is unchanged.',
     named: '  Your secrets are safe. Nothing was read from or written to another store.',
     configured: '  Your secrets are safe. Nothing was read from or written to another store.',
+    profile: '  Your secrets are safe. Nothing was read from or written to another store.',
   }[role];
   const lines = [heading, '', assurance, '', `  Verify:  ${verifyCmd}`];
   for (const fix of fixes) {
@@ -243,7 +253,7 @@ export function unavailableBackendError(
   }
   // A source is not the store secrets are written to, so there is nothing to
   // migrate away from. A destination is the store a migration was moving to.
-  if (role === 'source' || role === 'destination') return refuse(lines);
+  if (role === 'source' || role === 'destination' || role === 'profile') return refuse(lines);
   // Neither is a store named for one run: the configured one is unchanged.
   if (role === 'named') {
     lines.push(
