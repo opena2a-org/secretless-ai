@@ -32,6 +32,7 @@ import { CREDENTIAL_PATTERNS, KNOWN_EXAMPLE_KEYS, PLACEHOLDER_INDICATORS } from 
 import { SecretStore } from './secret-store';
 import { notReadLine, UnsupportedBackendError } from './backends/config';
 import { CLI_BARE } from './commands/utils';
+import { detectionSources, firstLine, type OpenDetectionStore } from './detection-stores';
 
 export const CHECK_PROMPT_FLAG = '--check-prompt';
 
@@ -205,6 +206,11 @@ export interface PromptCheckRunOptions {
   input?: NodeJS.ReadableStream;
   /** The store whose values are compared; the configured one unless given. */
   createStore?: () => SecretStore;
+  /**
+   * Opens each store detection reads, when the user defines profiles; the
+   * real stores unless given. For tests.
+   */
+  openDetectionStore?: OpenDetectionStore;
   stdout?: { write(chunk: string): unknown };
   stderr?: { write(chunk: string): unknown };
 }
@@ -223,6 +229,11 @@ export interface PromptCheckRunOptions {
  * `stored values not compared: backend <name> is not supported by this
  * version`, on stderr, and exits PROMPT_NOT_CHECKED_EXIT (or 2 when the
  * catalog refuses the prompt, with the line added to the reason).
+ *
+ * With profiles defined (#181) the prompt is compared with the store the
+ * config names and with every profile's store, whatever `--profile`,
+ * SECRETLESS_PROFILE or a `.secretless` line selects; a store that cannot be
+ * read blocks the prompt and is named in the reason.
  */
 export async function runPromptCheck(options: PromptCheckRunOptions = {}): Promise<number> {
   const stdout = options.stdout ?? process.stdout;
@@ -230,12 +241,17 @@ export async function runPromptCheck(options: PromptCheckRunOptions = {}): Promi
   const text = promptTextOf(await readAll(options.input ?? process.stdin));
   if (text === '') return 0;
 
+  // With profiles defined, every profile's store is compared, whatever is
+  // selected, and one that cannot be read blocks the prompt (#181).
+  const sources = options.createStore ? undefined : detectionSources(options.openDetectionStore);
+  if (sources) return answerAcrossProfiles(text, sources, stdout, stderr);
+
   let stored: Record<string, string> | undefined;
   // Set when the config names a backend this version does not implement: the
   // stored values are not compared, and the prompt's answer says so.
   let notCompared: string | undefined;
   try {
-    stored = await (options.createStore ?? (() => new SecretStore()))().loadSecrets();
+    stored = await (options.createStore ?? (() => new SecretStore({ profile: false })))().loadSecrets();
   } catch (err) {
     stored = undefined;
     if (err instanceof UnsupportedBackendError) {
@@ -254,6 +270,40 @@ export async function runPromptCheck(options: PromptCheckRunOptions = {}): Promi
   }
 
   const full = notCompared === undefined ? reason : `${reason} ${notCompared}`;
+  stdout.write(JSON.stringify({ decision: 'block', reason: full }) + '\n');
+  stderr.write(full + '\n');
+  return PROMPT_REFUSED_EXIT;
+}
+
+/**
+ * The answer when the user defines profiles: the prompt is compared with the
+ * store the config names and with every profile's store. A store that cannot
+ * be read blocks the prompt, naming it: a prompt is never sent unchecked
+ * against a profile the user defined.
+ */
+async function answerAcrossProfiles(
+  text: string,
+  sources: NonNullable<ReturnType<typeof detectionSources>>,
+  stdout: { write(chunk: string): unknown },
+  stderr: { write(chunk: string): unknown },
+): Promise<number> {
+  const names = new Set<string>();
+  const unread: string[] = [];
+  for (const source of sources) {
+    try {
+      const stored = await source.open().loadSecrets();
+      for (const name of storedValuesIn(text, stored)) names.add(name);
+    } catch (err) {
+      unread.push(`${source.label} (${firstLine(err)})`);
+    }
+  }
+  const check: PromptCheck = { patterns: matchedPatterns(text), storedNames: [...names].sort() };
+  const reason = refusalReason(check);
+  if (reason === '' && unread.length === 0) return 0;
+  const notCompared = unread.length === 0
+    ? ''
+    : `Secretless: prompt not sent: the stored values of ${unread.join('; ')} could not be read, so the prompt was not compared with them. Check that store, then send the prompt again.`;
+  const full = [reason, notCompared].filter((part) => part !== '').join(' ');
   stdout.write(JSON.stringify({ decision: 'block', reason: full }) + '\n');
   stderr.write(full + '\n');
   return PROMPT_REFUSED_EXIT;

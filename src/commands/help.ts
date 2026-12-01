@@ -166,6 +166,7 @@ ${banner}${description}
     ${CLI} telemetry [on|off|status]  Show or change anonymous usage telemetry
     ${CLI} ignore <path>   Append a path or glob to .secretlessignore
     ${CLI} ignore --pattern '*.golden.txt'
+    ${CLI} trust           Follow this repository's .secretless profile: line
     ${CLI} diff [<ref>]    Show how secretless-managed files have changed
                                        vs a git ref (default HEAD)
     .secretlessignore                  gitignore-style file at repo root; default-ignore

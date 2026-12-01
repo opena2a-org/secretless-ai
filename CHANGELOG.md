@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+**Named profiles, part 1 of 3 (#181): a profile is chosen for use, and the
+checks compare against every profile.** The user config
+(`~/.secretless-ai/config.json`) can define `profiles`, each with a `backend`,
+a `gcp.projectId` and an identity (`adcAccount` or `serviceAccountKey`), and a
+`defaultProfile`. `run`, `env` and `secret` use one profile, chosen in this
+order: `--profile NAME`; `SECRETLESS_PROFILE`; the repository's `.secretless`
+`profile: NAME` line, only once the user has trusted that file with
+`secretless-ai trust`; the `defaultProfile`. Trust is kept in
+`~/.secretless-ai/trusted-repositories.json` as the file's path and the sha256
+of its bytes, so a file that changes is untrusted again. An untrusted line is
+not followed, and the command says so in one line naming `secretless-ai
+trust`. A profile that is not defined, a malformed `profile:` line and a
+second one are errors that name the problem and exit non-zero. The prompt
+check, `clean` and `watch` compare with the store the config names and with
+the store of every profile, whichever is chosen; a profile whose store cannot
+be read is named, the prompt is blocked and `clean` exits 1. A user with no
+profiles sees no change. `src/profiles.test.ts` covers each step.
+
 **The items carried from round 3 of #265, measured again on the guard hook.**
 `ncat .env`, `batcat .env` and `bat .env` were admitted: the secret-file rule
 now names ncat, and bat under both its names. A pattern naming `.env` given

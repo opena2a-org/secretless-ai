@@ -8,6 +8,7 @@
 
 import { createBackend } from './backends/factory';
 import { resolveBackendType } from './backends/config';
+import { profileBackend, readProfiles, selectProfile, ProfileSelectionError } from './backends/profiles';
 import type { WritableSecretBackend } from './backends/types';
 import type { SelectableBackendType } from './backends/config';
 import { findSecretValueProblem, unstorableSecretError } from './secret-value';
@@ -53,6 +54,15 @@ export interface SecretStoreOptions {
    * `backend`, where they are kept in memory unless a path is given here.
    */
   annotationsPath?: string;
+  /**
+   * Which profile's store (#181). Unset: the profile the run selects
+   * (`--profile`, SECRETLESS_PROFILE, a trusted `.secretless` line, the
+   * user's `defaultProfile`), or the store the config names when none is
+   * selected. A name: that profile, whatever is selected. `false`: the store
+   * the config names, whatever is selected. Ignored with `backend` or
+   * `backendType`.
+   */
+  profile?: string | false;
 }
 
 export class SecretStore {
@@ -66,6 +76,15 @@ export class SecretStore {
     if (options?.backend) {
       this.backend = options.backend;
       return;
+    }
+
+    if (options?.backendType === undefined && options?.profile !== false) {
+      const spec = options?.profile !== undefined ? namedProfile(options.profile) : selectProfile()?.spec;
+      if (spec) {
+        const { type, config } = profileBackend(spec);
+        this.backend = createBackend(type, config, true, { role: 'profile' });
+        return;
+      }
     }
 
     const backendType = resolveBackendType(options?.backendType);
@@ -282,6 +301,16 @@ export class SecretStore {
     }
     return result;
   }
+}
+
+/** A profile named by the caller; throws when the config cannot describe it. */
+function namedProfile(name: string) {
+  const config = readProfiles();
+  const spec = config.profiles[name];
+  if (spec) return spec;
+  throw new ProfileSelectionError(config.invalid[name]
+    ? `Profile "${name}" cannot be used: it ${config.invalid[name]}.`
+    : `Profile "${name}" is not defined.`);
 }
 
 /** What `setSecret` did about an open exposure (#236). */

@@ -19,6 +19,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { SecretStore, isValidSecretName } from './secret-store';
 import type { SecretStoreOptions } from './secret-store';
+import { parseProfileDirective } from './backends/profiles';
 import { GCP_PROJECT_KEY, parseGcpProjectDirective, readGcpProjectSetting } from './backends/gcp-project';
 
 const MANIFEST_FILENAME = '.secretless';
@@ -99,6 +100,9 @@ export function parseManifestDetailed(content: string): ParsedManifest {
       }
       continue;
     }
+
+    // A `profile:` line selects a profile (#181); it is not a name.
+    if (parseProfileDirective(beforeComment)) continue;
 
     // Parse tokens: NAME [optional]
     const tokens = beforeComment.split(/\s+/).filter(Boolean);
