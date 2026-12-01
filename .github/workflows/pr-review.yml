@@ -406,6 +406,8 @@ jobs:
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
           system-prompt-file: /tmp/system_prompt.txt
           user-message-file: /tmp/user_msg.txt
+          # The action's default model was retired on 30 November 2026; this names a served one.
+          model: "claude-sonnet-4-6"
           # All three are Secretless's existing settings. The action defaults to
           # thinking OFF at 4096 output tokens, so omitting them would silently
           # downgrade every review while the check stayed green.
