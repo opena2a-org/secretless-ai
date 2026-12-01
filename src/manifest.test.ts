@@ -390,7 +390,7 @@ describe('parseManifestDetailed — gcp.projectId names the repository\'s GCP pr
     const parsed = parseManifestDetailed('backend: gcp-sm\ngcp: { projectId: acme-org-a }\n');
     expect(parsed.errors.map((e) => e.reason)).toEqual([
       'the backend is chosen per machine with `secretless-ai backend set`; '
-        + '.secretless can name only the GCP project, as "gcp.projectId: <project-id>"',
+        + '.secretless can name only the GCP project, as "gcp.projectId: <project-id>", and the profile, as "profile: <name>"',
       'write the GCP project as "gcp.projectId: <project-id>" on its own line',
     ]);
   });

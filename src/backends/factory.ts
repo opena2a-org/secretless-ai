@@ -493,8 +493,9 @@ function upgradesToKeychain(type: SelectableBackendType, config?: Record<string,
 function isConfiguredStore(type: SelectableBackendType): boolean {
   const configured = readConfiguredBackend();
   if (configured.kind === 'supported') return type === configured.type;
-  // A backend this version does not implement is no store any type names here.
-  if (configured.kind === 'unsupported') return false;
+  // A backend this version does not implement is no store any type names
+  // here, and neither is a profile that cannot be used.
+  if (configured.kind === 'unsupported' || configured.kind === 'profile-error') return false;
   return type === 'keychain' && isKeychainLikely().available;
 }
 

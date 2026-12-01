@@ -34,6 +34,7 @@ import { GIT_PROTOCOL_ACTIONS } from './git-credential';
 import { printHelp, OWN_HELP } from './commands/help';
 import { printCommandHelp } from './command-help';
 import { prepareArgv, supportedFlags, VERBS, EXIT_USAGE, type FormFlags, type PreparedArgv } from './argv';
+import { setProfileFlag, takeProfileFlag } from './backends/profile';
 import { nearestMatch } from './near-miss';
 import {
   automatedRunVariable, optedOutByVariable, OPT_OUT_VARIABLE, telemetrySettingFile, readTelemetrySetting, storeTelemetrySetting,
@@ -120,7 +121,17 @@ function ignoreGivenNoPattern(args: string[]): boolean {
 
 
 async function main(): Promise<number> {
-  const rawArgs = process.argv.slice(2);
+  // `--profile NAME` selects a profile of the user's config for this run, on
+  // every verb, ahead of SECRETLESS_PROFILE, the repository's `.secretless`
+  // and `defaultProfile` (backends/profile.ts). It is taken out here, before
+  // `--` only, so no verb reads it as one of its own flags or positionals.
+  const profileArg = takeProfileFlag(process.argv.slice(2));
+  if (profileArg.error) {
+    console.error(`secretless-ai: ${profileArg.error}`);
+    return EXIT_USAGE;
+  }
+  setProfileFlag(profileArg.value);
+  const rawArgs = profileArg.args;
   const command = rawArgs[0];
 
   // Normalise argv ONCE, here, before anything reads it. Every command below

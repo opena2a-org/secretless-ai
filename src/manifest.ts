@@ -13,6 +13,9 @@
  * One optional setting line, for the gcp-sm backend, names the GCP project
  * this repository's secrets live in (see backends/gcp-project.ts):
  *   gcp.projectId: acme-prod
+ * and another names the profile of the user's config commands run here use,
+ * below `--profile` and SECRETLESS_PROFILE (see backends/profile.ts):
+ *   profile: work
  */
 
 import * as fs from 'fs';
@@ -20,6 +23,7 @@ import * as path from 'path';
 import { SecretStore, isValidSecretName } from './secret-store';
 import type { SecretStoreOptions } from './secret-store';
 import { GCP_PROJECT_KEY, parseGcpProjectDirective, readGcpProjectSetting } from './backends/gcp-project';
+import { PROFILE_KEY, parseProfileDirective, readProfileSetting } from './backends/profile';
 
 const MANIFEST_FILENAME = '.secretless';
 
@@ -76,6 +80,7 @@ export function parseManifestDetailed(content: string): ParsedManifest {
   const errors: ManifestError[] = [];
   const lines = content.split('\n');
   const gcpSetting = readGcpProjectSetting(content);
+  const profileSetting = readProfileSetting(content);
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
@@ -96,6 +101,14 @@ export function parseManifestDetailed(content: string): ParsedManifest {
     if (parseGcpProjectDirective(beforeComment)) {
       if (gcpSetting && 'reason' in gcpSetting && gcpSetting.line === i + 1) {
         errors.push({ line: i + 1, text: `${GCP_PROJECT_KEY}: ${REDACTED}`, reason: gcpSetting.reason });
+      }
+      continue;
+    }
+
+    // The profile setting is not a name either (profile.ts).
+    if (parseProfileDirective(beforeComment)) {
+      if (profileSetting && 'reason' in profileSetting && profileSetting.line === i + 1) {
+        errors.push({ line: i + 1, text: `${PROFILE_KEY}: ${REDACTED}`, reason: profileSetting.reason });
       }
       continue;
     }
@@ -229,7 +242,7 @@ function describeInvalidName(name: string): string {
   }
   if (name.toLowerCase() === 'backend:') {
     return 'the backend is chosen per machine with `secretless-ai backend set`; '
-      + `.secretless can name only the GCP project, as "${GCP_PROJECT_KEY}: <project-id>"`;
+      + `.secretless can name only the GCP project, as "${GCP_PROJECT_KEY}: <project-id>", and the profile, as "${PROFILE_KEY}: <name>"`;
   }
   if (/^gcp[.:]/i.test(name)) {
     return `write the GCP project as "${GCP_PROJECT_KEY}: <project-id>" on its own line`;

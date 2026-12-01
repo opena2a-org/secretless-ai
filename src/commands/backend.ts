@@ -3,6 +3,7 @@ import { isKeychainAvailable, isKeychainLikely, isOnePasswordAvailable, isOnePas
 import { isGCPAvailable } from '../backends/gcp-sm';
 import { readConfiguredBackend, writeBackendConfig, resolveBackendType, readCacheTtl, writeCacheTtl, parseDuration, formatTtl, unsupportedBackend, describeUnsupportedBackend, notReadLine, UnsupportedBackendError } from '../backends/config';
 import { clearCacheFile } from '../backends/cache';
+import { readActiveProfile } from '../backends/profile';
 import { migrateSecrets } from '../backends/migrate';
 import type { MigrateResult } from '../backends/migrate';
 import type { SelectableBackendType } from '../backends/config';
@@ -241,6 +242,12 @@ export async function runBackend(args: string[]): Promise<number> {
     // removed the file (#370, #372).
     clearCacheFile();
     console.log(`\n  Backend set to: ${type}\n`);
+    // The top-level backend is the one written. A selected profile names its
+    // own, and that one applies while it is selected (#181).
+    const active = readActiveProfile();
+    if ('profile' in active && active.profile) {
+      console.log(`  Profile ${active.profile.name} is selected here (${active.profile.source}: ${escapeForDisplay(active.profile.from)}): its own backend applies while it is, not the one written above.\n`);
+    }
     console.log('  Run `npx secretless-ai protect-mcp` to re-protect MCP servers with the new backend.');
     // Both names given: bare `migrate` prints only its usage line. Not offered
     // when the store is the one used until now, which `migrate` refuses.

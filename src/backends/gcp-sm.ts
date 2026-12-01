@@ -16,7 +16,8 @@ import * as path from 'path';
 import * as crypto from 'crypto';
 import type { WritableSecretBackend, BackendHealth, ResolveOptions, StoreScopeLine } from './types';
 import { boundedFetch, describeRequest, type BoundedResponse } from './bounded-fetch';
-import { resolveGcpProject } from './gcp-project';
+import { resolveGcpProject, gcpKeyPath } from './gcp-project';
+import { activeProfile, readActiveProfile, type ActiveProfile } from './profile';
 import type { GcpProjectResolution } from './gcp-project';
 import { escapeForDisplay } from '../display-safe';
 
@@ -304,6 +305,10 @@ export class GCPSecretManagerBackend implements WritableSecretBackend {
   private keyFilePath: string | undefined;
   private projectDir: string | undefined;
   private resolution: GcpProjectResolution | undefined;
+  /** The profile in effect when the backend was built; null for none. */
+  private readonly profile: ActiveProfile | null;
+  /** The ADC account the profile names, when it names one. */
+  private readonly adcAccount: string | undefined;
 
   // Token cache
   private accessToken: string | null = null;
@@ -313,9 +318,15 @@ export class GCPSecretManagerBackend implements WritableSecretBackend {
 
   constructor(config?: GCPSecretManagerConfig | Record<string, unknown>) {
     const c = (config ?? {}) as GCPSecretManagerConfig;
+    this.projectDir = c.projectDir;
+    // The profile is read once, here, as the store is chosen: a later read
+    // answers for whatever the working directory and environment are then.
+    // A selected profile that cannot be used throws its ProfileError.
+    this.profile = activeProfile(this.projectDir) ?? null;
     this.projectId = c.projectId;
     this.keyFilePath = c.keyFilePath;
-    this.projectDir = c.projectDir;
+    const identity = this.profile?.settings.identity;
+    this.adcAccount = identity && 'adcAccount' in identity ? identity.adcAccount : undefined;
   }
 
   /**
@@ -329,6 +340,7 @@ export class GCPSecretManagerBackend implements WritableSecretBackend {
       explicit: this.projectId,
       projectDir: this.projectDir,
       keyFilePath: this.keyFilePath,
+      profile: this.profile,
     });
     if (resolution.projectId) this.resolution = resolution;
     return resolution;
@@ -346,8 +358,9 @@ export class GCPSecretManagerBackend implements WritableSecretBackend {
     const lines: StoreScopeLine[] = [
       ['project', project.projectId ?? ''],
       ['project-source', project.source],
-      ...gcpCredentialIdentity(this.keyFilePath ?? process.env.GOOGLE_APPLICATION_CREDENTIALS),
+      ...gcpCredentialIdentity(this.signingKeyPath()),
     ];
+    if (this.adcAccount) lines.push(['adc-account-named', this.adcAccount]);
     if (!project.projectId) lines.push(['unresolved', crypto.randomBytes(16).toString('hex')]);
     return lines;
   }
@@ -581,6 +594,15 @@ export class GCPSecretManagerBackend implements WritableSecretBackend {
     return resolution.projectId;
   }
 
+  /**
+   * The service account key requests are signed with: the configured one,
+   * else the profile's (none for a profile naming an ADC account), else
+   * GOOGLE_APPLICATION_CREDENTIALS. Undefined for ADC.
+   */
+  private signingKeyPath(): string | undefined {
+    return this.keyFilePath ?? gcpKeyPath(this.profile);
+  }
+
   /** `project <id>`, plus the manifest line when a repository named it. */
   private projectLabel(projectId: string): string {
     const resolution = this.resolution;
@@ -600,7 +622,14 @@ export class GCPSecretManagerBackend implements WritableSecretBackend {
       return this.accessToken;
     }
 
-    const keyPath = this.keyFilePath ?? process.env.GOOGLE_APPLICATION_CREDENTIALS;
+    const keyPath = this.signingKeyPath();
+
+    if (keyPath && this.profile?.settings.identity && !fs.existsSync(keyPath)) {
+      throw new Error(
+        `GCP authentication failed: profile "${this.profile.name}" names the service account key ${keyPath}, which does not exist. ` +
+        'Nothing was read with another credential.'
+      );
+    }
 
     if (keyPath && fs.existsSync(keyPath)) {
       // Service account key -- use JWT exchange
@@ -621,7 +650,17 @@ export class GCPSecretManagerBackend implements WritableSecretBackend {
     const adcPath = path.join(os.homedir(), '.config', 'gcloud', 'application_default_credentials.json');
     if (fs.existsSync(adcPath)) {
       const raw = fs.readFileSync(adcPath, 'utf-8');
-      const adc = JSON.parse(raw) as ADCCredentials;
+      const adc = JSON.parse(raw) as ADCCredentials & { account?: unknown };
+
+      // A profile that names its ADC account reads as that account and no
+      // other: the file holds one login per machine, and after a login as
+      // someone else it answers for them.
+      if (this.adcAccount && typeof adc.account === 'string' && adc.account !== '' && adc.account !== this.adcAccount) {
+        throw new Error(
+          `GCP authentication failed: profile "${this.profile!.name}" reads as ${this.adcAccount}, but Application Default Credentials are signed in as another account. ` +
+          `Nothing was read with them. Fix: gcloud auth application-default login --account ${this.adcAccount}`
+        );
+      }
 
       if (adc.type === 'authorized_user' && adc.refresh_token) {
         const token = await this.refreshADCToken(adc);
@@ -1111,10 +1150,16 @@ function base64UrlEncodeBuffer(buf: Buffer): string {
  * Check if GCP credentials are available via ADC or service account key.
  */
 export function isGCPAvailable(): { available: boolean; message: string } {
-  // Check GOOGLE_APPLICATION_CREDENTIALS
-  const keyPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+  // The key the active profile names, or GOOGLE_APPLICATION_CREDENTIALS. A
+  // profile that cannot be used is the constructor's to refuse.
+  const active = readActiveProfile();
+  const profile = 'error' in active ? null : active.profile ?? null;
+  const keyPath = gcpKeyPath(profile);
   if (keyPath && fs.existsSync(keyPath)) {
     return { available: true, message: 'Service account key found' };
+  }
+  if (keyPath && profile?.settings.identity) {
+    return { available: false, message: `profile "${profile.name}" names a service account key that does not exist (${keyPath})` };
   }
 
   // Check ADC path

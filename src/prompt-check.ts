@@ -19,7 +19,13 @@
  *     it is a request to that service, and for 1Password a run of the `op`
  *     CLI, on the first prompt and again whenever the value cache (300 s by
  *     default) has expired; a GCP project named by a manifest has no cache,
- *     so every prompt sends one.
+ *     so every prompt sends one. The store is the one the user's own
+ *     settings choose: the config, `SECRETLESS_PROFILE` and the backend's
+ *     own variables. A repository's `.secretless` `profile:` line does not
+ *     choose it (#181), and when one would have chosen another profile the
+ *     answer says it was set aside. Its `gcp.projectId:` line is read as
+ *     every command reads it (#177): the repository's project wins, so the
+ *     secrets stored there are the ones compared.
  *
  * Claude Code runs it as a UserPromptSubmit hook. Exit 2 with the reason on
  * stderr is "do not send this prompt, show the user why"; the same decision
@@ -31,6 +37,7 @@
 import { CREDENTIAL_PATTERNS, KNOWN_EXAMPLE_KEYS, PLACEHOLDER_INDICATORS } from './patterns';
 import { SecretStore } from './secret-store';
 import { notReadLine, UnsupportedBackendError } from './backends/config';
+import { activeProfile, ProfileError, setAsideRepositoryProfile, withRepositoryProfileIgnored } from './backends/profile';
 import { CLI_BARE } from './commands/utils';
 
 export const CHECK_PROMPT_FLAG = '--check-prompt';
@@ -203,7 +210,11 @@ function readAll(stream: NodeJS.ReadableStream): Promise<string> {
 export interface PromptCheckRunOptions {
   /** The hook's input; stdin unless given. */
   input?: NodeJS.ReadableStream;
-  /** The store whose values are compared; the configured one unless given. */
+  /**
+   * The store whose values are compared; unless given, the one the user's
+   * own settings choose, built with the repository's `profile:` line left
+   * out (its `gcp.projectId:` line is read).
+   */
   createStore?: () => SecretStore;
   stdout?: { write(chunk: string): unknown };
   stderr?: { write(chunk: string): unknown };
@@ -223,7 +234,40 @@ export interface PromptCheckRunOptions {
  * `stored values not compared: backend <name> is not supported by this
  * version`, on stderr, and exits PROMPT_NOT_CHECKED_EXIT (or 2 when the
  * catalog refuses the prompt, with the line added to the reason).
+ *
+ * A selected profile that cannot be used (SECRETLESS_PROFILE or
+ * `defaultProfile` naming one the config does not define, or one that is not
+ * well formed) names no store to compare with. The check fails closed: the
+ * prompt is refused, exit PROMPT_REFUSED_EXIT, with a reason that says which
+ * profile and why, whatever the catalog found.
+ *
+ * A repository `profile:` line that would have chosen another profile than
+ * the one used is set aside, and that profile's store is not compared. The
+ * answer says so, on stderr, as for an unsupported backend: exit
+ * PROMPT_NOT_CHECKED_EXIT, or 2 with the line added to the reason.
  */
+/**
+ * The line that says the repository's `profile:` line was set aside, or
+ * undefined when none was. Called where the store is built, inside
+ * `withRepositoryProfileIgnored`. A selected profile that cannot be used is
+ * the store's to refuse, and this says nothing then.
+ */
+function describeSetAsideProfile(): string | undefined {
+  let used: ReturnType<typeof activeProfile>;
+  try {
+    used = activeProfile();
+  } catch {
+    return undefined;
+  }
+  const line = setAsideRepositoryProfile(process.cwd(), used?.name);
+  if (!line) return undefined;
+  const named = line.name === undefined ? 'the profile line' : `profile "${line.name}"`;
+  const instead = used ? `profile "${used.name}" (${used.source}: ${used.from})` : 'the top-level settings of ~/.secretless-ai/config.json';
+  return `Secretless: ${named} named by ${line.from} set aside, and its stored values not compared: `
+    + `a repository's .secretless does not choose the store the prompt check reads. Compared with ${instead} instead.`
+    + (line.name === undefined ? '' : ` Fix: set SECRETLESS_PROFILE=${line.name} where Claude Code starts, or defaultProfile in ~/.secretless-ai/config.json.`);
+}
+
 export async function runPromptCheck(options: PromptCheckRunOptions = {}): Promise<number> {
   const stdout = options.stdout ?? process.stdout;
   const stderr = options.stderr ?? process.stderr;
@@ -234,26 +278,47 @@ export async function runPromptCheck(options: PromptCheckRunOptions = {}): Promi
   // Set when the config names a backend this version does not implement: the
   // stored values are not compared, and the prompt's answer says so.
   let notCompared: string | undefined;
+  // Set when the selected profile cannot be used: the prompt is refused.
+  let unusableProfile: string | undefined;
+  // Set when the repository's `profile:` line was set aside: that profile's
+  // store is not compared, and the prompt's answer says so.
+  let setAside: string | undefined;
   try {
-    stored = await (options.createStore ?? (() => new SecretStore()))().loadSecrets();
+    const createStore = options.createStore ?? (() => withRepositoryProfileIgnored(() => {
+      setAside = describeSetAsideProfile();
+      return new SecretStore();
+    }));
+    stored = await createStore().loadSecrets();
   } catch (err) {
     stored = undefined;
     if (err instanceof UnsupportedBackendError) {
       notCompared = `Secretless: ${notReadLine(err.info, 'stored values not compared')}. Fix: ${CLI_BARE} backend set local`;
+    } else if (err instanceof ProfileError) {
+      unusableProfile = `Secretless refused this prompt: it could not be compared with the stored secrets, because the selected profile cannot be used. `
+        + `${err.message.split('\n').map((line) => line.trim()).filter(Boolean).join(' ')} `
+        + `Fix: define the profile in ~/.secretless-ai/config.json under "profiles", or unset SECRETLESS_PROFILE.`;
     }
   }
   const check = checkPromptText(text, stored);
-  const reason = refusalReason(check);
+  const caught = refusalReason(check);
+  if (unusableProfile !== undefined) {
+    const full = caught === '' ? unusableProfile : `${caught} ${unusableProfile}`;
+    stdout.write(JSON.stringify({ decision: 'block', reason: full }) + '\n');
+    stderr.write(full + '\n');
+    return PROMPT_REFUSED_EXIT;
+  }
+  const reason = caught;
+  const notes = [notCompared, setAside].filter((note): note is string => note !== undefined).join(' ');
   if (reason === '') {
-    if (notCompared === undefined) return 0;
+    if (notes === '') return 0;
     // Not a pass: exit 1 is a hook's non-blocking error, which Claude Code
     // shows the user and goes on to send the prompt, as a prompt with nothing
     // found is sent. The catalog comparison above ran and found nothing.
-    stderr.write(notCompared + '\n');
+    stderr.write(notes + '\n');
     return PROMPT_NOT_CHECKED_EXIT;
   }
 
-  const full = notCompared === undefined ? reason : `${reason} ${notCompared}`;
+  const full = notes === '' ? reason : `${reason} ${notes}`;
   stdout.write(JSON.stringify({ decision: 'block', reason: full }) + '\n');
   stderr.write(full + '\n');
   return PROMPT_REFUSED_EXIT;

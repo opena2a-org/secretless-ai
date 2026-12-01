@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+**Named profiles: `profiles` and `defaultProfile` in the user config, each
+with its own backend, GCP project and identity (#181).** A profile holds
+`backend`, `gcp.projectId` and `identity` (`adcAccount` or
+`serviceAccountKey`). A run uses the first profile named by `--profile
+<name>`, `SECRETLESS_PROFILE`, a `profile: <name>` line in the repository's
+`.secretless`, and `defaultProfile`; with none, the top-level settings apply
+as before. `--profile a` and `--profile b` in one shell each resolve their own
+backend, project and identity, and `status` and `verify` name the profile and
+what selected it. A name that selects no defined, well-formed profile is
+refused by every secret command, and `status`, `verify` and `status --json`
+(`profileError`) report it and exit 1. A repository's `gcp.projectId` line
+still names the project ahead of a profile's; `status`, `verify` and the line
+a write prints name the profile's project that was set aside. The prompt check
+compares a prompt with the store the user's own settings choose (the config,
+`SECRETLESS_PROFILE` and the backend's variables), in the repository's GCP
+project when its `.secretless` names one. A `profile:` line in that file does
+not choose the store; when it would have chosen another profile, the check
+says it was set aside and that profile's values were not compared (exit 1, or
+2 with the reason when it refuses the prompt). When the profile the user's
+settings select cannot be used, it refuses the prompt and says why.
+`src/profiles.test.ts` checks the order, both profiles side by side, each
+refusal and the prompt check, with a profile selected and a repository
+project.
+
 **The items carried from round 3 of #265, measured again on the guard hook.**
 `ncat .env`, `batcat .env` and `bat .env` were admitted: the secret-file rule
 now names ncat, and bat under both its names. A pattern naming `.env` given
@@ -117,8 +141,8 @@ block above its observations and `status --json` carries them as `resolved`;
 `verify` prints them under its `Scope` lines. The backend is the store a command
 builds, so with none set on macOS it is `keychain-macos`, upgraded from
 `local`. An identity is named (a service account's e-mail, a Google or
-1Password account, the variable a token is read from), never its value. No
-profile is read yet, so the profile is `none (default)`.
+1Password account, the variable a token is read from), never its value. With
+no profile selected the profile is `none (default)`.
 `src/resolved-settings.test.ts` checks each source and that no token, key or
 refresh token value is printed.
 

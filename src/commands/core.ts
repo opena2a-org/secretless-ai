@@ -1674,7 +1674,12 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
   // Session warmth only matters for backends that trigger OS auth prompts, and
   // that is a property of the EFFECTIVE backend: `local` upgrades to the
   // platform keychain, which prompts.
-  const effectiveBackend = unsupported ? describeUnsupportedBackend(unsupported) : effectiveBackendName(resolveBackendType());
+  // A selected profile that cannot be used names no store: every secret
+  // command refuses it, and it is shown as that (#181).
+  const profileProblem = configured.kind === 'profile-error' ? configured.error : undefined;
+  const effectiveBackend = unsupported
+    ? describeUnsupportedBackend(unsupported)
+    : profileProblem ? 'not resolved, the selected profile cannot be used' : effectiveBackendName(resolveBackendType());
   const sessionRelevant = !unsupported && (effectiveBackend.startsWith('keychain') || effectiveBackend === '1password');
   // Which GCP project names resolve from in this directory, and why (#177).
   // File reads only: status makes no request to GCP.
@@ -1915,6 +1920,15 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
     });
   }
 
+  if (profileProblem) {
+    addRow({
+      glyph: '⚠',
+      label: 'profile: the selected profile cannot be used',
+      action: 'define it in ~/.secretless-ai/config.json under profiles, or select another',
+      detail: `${profileProblem.message.split('\n')[0]} Every secret command refuses it.`,
+    });
+  }
+
   // GCP project (gcp-sm only). A repository's .secretless may name its own.
   if (gcpProject?.error) {
     addRow({ glyph: '⚠', label: gcpProject.error, action: 'fix that line, then re-run: secretless-ai status' });
@@ -2071,6 +2085,8 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
       // Null unless the config names a backend this version does not
       // implement: its name, this version and the first version that does.
       unsupportedBackend: unsupported ? { name: unsupported.name, installed: unsupported.installed, firstSupportedIn: unsupported.firstSupportedIn ?? null } : null,
+      // Null unless the selected profile cannot be used: why, in words.
+      profileError: profileProblem ? profileProblem.message : null,
       // Null unless the backend is gcp-sm. `source` says which rule applied:
       // explicit, manifest, user-config, service-account-key,
       // adc-quota-project or none; `from` says where it was read.
@@ -2089,8 +2105,9 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
       summary: { warnings: warningCount, verdict },
     }, null, 2));
     // Everything above is still read and printed; a backend this version does
-    // not implement is not a pass (#182).
-    return unsupported ? 1 : 0;
+    // not implement is not a pass (#182), and neither is a profile that cannot
+    // be used (#181).
+    return unsupported || profileProblem ? 1 : 0;
   }
 
   console.log('\n  Secretless Status\n');
@@ -2168,7 +2185,7 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
   }
 
   console.log();
-  return unsupported ? 1 : 0;
+  return unsupported || profileProblem ? 1 : 0;
 }
 
 export function runVerify(projectDir: string, showAll = false): number {
@@ -2185,6 +2202,9 @@ export function runVerify(projectDir: string, showAll = false): number {
   // read and listed, the store part says it was not read, and the verdict is
   // never PASS (#182).
   const unsupported = unsupportedBackend();
+  // A selected profile that cannot be used is not read either (#181).
+  const configured = readConfiguredBackend();
+  const profileProblem = configured.kind === 'profile-error' ? configured.error : undefined;
   console.log(`  ${c.dim('Scope: this project + global AI config (~/.claude) + current-shell env vars')}`);
   console.log(`  ${c.dim(`       ${describeFilesRead(result)}`)}\n`);
 
@@ -2211,7 +2231,11 @@ export function runVerify(projectDir: string, showAll = false): number {
     console.log(`  ${c.dim(`  ${unsetVars.length} known env vars not set (use --all to list)`)}`);
   }
 
-  printGcpProjectPerName(projectDir, unsupported);
+  if (profileProblem) {
+    console.log(`\n  ${c.yellow('!')} secret store not read: ${profileProblem.message.split('\n')[0]}`);
+  } else {
+    printGcpProjectPerName(projectDir, unsupported);
+  }
 
   // Show context exposure
   if (result.exposedInContext.length > 0) {
@@ -2250,6 +2274,13 @@ export function runVerify(projectDir: string, showAll = false): number {
 
   // Verdict
   console.log();
+  if (result.passed && profileProblem) {
+    console.log(`  ${c.boldYellow('NOT CHECKED')} ${c.yellow('No credentials found in AI context or transcripts, but the selected profile cannot be used, so the secret store was not read and this is not a pass.')}`);
+    console.log(divider('Next Steps'));
+    console.log(`  ${c.cyan('Fix:')} define the profile in ~/.secretless-ai/config.json under profiles, or select another`);
+    console.log();
+    return 1;
+  }
   if (result.passed && unsupported) {
     console.log(`  ${c.boldYellow('NOT CHECKED')} ${c.yellow(`No credentials found in AI context or transcripts, but backend ${describeUnsupportedBackend(unsupported)} was not read, so this is not a pass.`)}`);
     console.log(divider('Next Steps'));

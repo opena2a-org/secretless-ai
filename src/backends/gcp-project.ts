@@ -10,14 +10,22 @@
  * falls back to another: a `gcp.projectId` line that cannot be used is an
  * error, not a reason to read the user-wide project instead.
  *
- * Kept free of imports from the rest of the tool: the manifest parser and the
- * backend both read the directive through this module, so the two cannot
- * disagree about what a line means.
+ * When a profile is selected (profile.ts), its `gcp.projectId` takes the place
+ * of the top-level one, and the top-level one is not read: a profile left
+ * without a project resolves from the key or ADC, never from another
+ * profile's settings. A repository's `gcp.projectId` still wins over the
+ * profile's, as over the top-level one; the resolution names the profile's
+ * project it set aside (`setAside`), so what was not used can be shown.
+ *
+ * Kept free of imports from the rest of the tool but profile.ts: the manifest
+ * parser and the backend both read the directive through this module, so the
+ * two cannot disagree about what a line means.
  */
 
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { projectManifestCandidates, readActiveProfile, type ActiveProfile } from './profile';
 
 /** The manifest file, as in manifest.ts. */
 const MANIFEST_FILENAME = '.secretless';
@@ -90,24 +98,9 @@ export function readGcpProjectSetting(content: string): GcpProjectSetting | unde
 
 /**
  * The manifests that may name the project for commands run in `startDir`,
- * nearest first: `startDir` and its parents up to the repository root (the
- * nearest directory holding `.git`). Outside a repository only `startDir`
- * itself is consulted, so a `.secretless` in a shared parent such as `/tmp`
- * or the home directory is never picked up by accident.
+ * nearest first; the same list the `profile:` line is looked for in.
  */
-export function projectManifestCandidates(startDir: string): string[] {
-  const start = path.resolve(startDir);
-  const dirs: string[] = [];
-  for (let dir = start; ; dir = path.dirname(dir)) {
-    dirs.push(dir);
-    if (fs.existsSync(path.join(dir, '.git'))) break;
-    if (path.dirname(dir) === dir) {
-      dirs.length = 1;
-      break;
-    }
-  }
-  return dirs.map((dir) => path.join(dir, MANIFEST_FILENAME));
-}
+export { projectManifestCandidates };
 
 export type GcpProjectSource =
   | 'explicit'
@@ -128,6 +121,12 @@ export interface GcpProjectResolution {
    * The backend refuses rather than falling back to another project.
    */
   error?: string;
+  /**
+   * Set when the repository's manifest names the project and the profile in
+   * effect names another: that profile's `gcp.projectId`, which was set
+   * aside, and where it is written. For display.
+   */
+  setAside?: { projectId: string; from: string };
 }
 
 export interface ResolveGcpProjectOptions {
@@ -137,6 +136,11 @@ export interface ResolveGcpProjectOptions {
   projectDir?: string;
   /** Service account key path from the backend config. */
   keyFilePath?: string;
+  /**
+   * The profile in effect; `null` for none. Default: the one selected now.
+   * A backend passes the one it was built with.
+   */
+  profile?: ActiveProfile | null;
 }
 
 export function resolveGcpProject(options: ResolveGcpProjectOptions = {}): GcpProjectResolution {
@@ -144,6 +148,19 @@ export function resolveGcpProject(options: ResolveGcpProjectOptions = {}): GcpPr
     return { projectId: options.explicit, source: 'explicit', from: 'backend configuration' };
   }
 
+  const userConfig = path.join(os.homedir(), '.secretless-ai', 'config.json');
+  // The profile in effect, read once: null for none, undefined when the
+  // selected one cannot be used.
+  let profileRead: { profile: ActiveProfile | null } | { error: string } | undefined;
+  const profileInEffect = (): { profile: ActiveProfile | null } | { error: string } => {
+    if (profileRead) return profileRead;
+    if (options.profile !== undefined) return (profileRead = { profile: options.profile });
+    const active = readActiveProfile(options.projectDir);
+    return (profileRead = 'error' in active ? { error: active.error.message } : { profile: active.profile ?? null });
+  };
+
+  // The repository's project wins over the user's, a profile's included
+  // (#177): the repository says where its own secrets live.
   for (const manifest of projectManifestCandidates(options.projectDir ?? process.cwd())) {
     if (!isFile(manifest)) continue;
     let content: string;
@@ -162,20 +179,38 @@ export function resolveGcpProject(options: ResolveGcpProjectOptions = {}): GcpPr
     if ('reason' in setting) {
       return { source: 'manifest', from, error: `${from}: ${setting.reason}` };
     }
-    return { projectId: setting.projectId, source: 'manifest', from };
-  }
-
-  const userConfig = path.join(os.homedir(), '.secretless-ai', 'config.json');
-  try {
-    const config = JSON.parse(fs.readFileSync(userConfig, 'utf-8')) as { gcp?: { projectId?: string } };
-    if (config.gcp?.projectId) {
-      return { projectId: config.gcp.projectId, source: 'user-config', from: `${userConfig} (gcp.projectId)` };
+    const resolution: GcpProjectResolution = { projectId: setting.projectId, source: 'manifest', from };
+    const inEffect = profileInEffect();
+    const own = 'profile' in inEffect ? inEffect.profile?.settings.gcpProjectId : undefined;
+    if ('profile' in inEffect && inEffect.profile && own && own !== setting.projectId) {
+      resolution.setAside = { projectId: own, from: `${userConfig} (profiles.${inEffect.profile.name}.gcp.projectId)` };
     }
-  } catch {
-    // No config or invalid JSON
+    return resolution;
   }
 
-  const keyPath = options.keyFilePath ?? process.env.GOOGLE_APPLICATION_CREDENTIALS;
+  const inEffect = profileInEffect();
+  if ('error' in inEffect) return { source: 'user-config', from: userConfig, error: inEffect.error };
+  const profile = inEffect.profile;
+  if (profile) {
+    if (profile.settings.gcpProjectId) {
+      return {
+        projectId: profile.settings.gcpProjectId,
+        source: 'user-config',
+        from: `${userConfig} (profiles.${profile.name}.gcp.projectId)`,
+      };
+    }
+  } else {
+    try {
+      const config = JSON.parse(fs.readFileSync(userConfig, 'utf-8')) as { gcp?: { projectId?: string } };
+      if (config.gcp?.projectId) {
+        return { projectId: config.gcp.projectId, source: 'user-config', from: `${userConfig} (gcp.projectId)` };
+      }
+    } catch {
+      // No config or invalid JSON
+    }
+  }
+
+  const keyPath = options.keyFilePath ?? gcpKeyPath(profile);
   if (keyPath) {
     try {
       const key = JSON.parse(fs.readFileSync(keyPath, 'utf-8')) as { project_id?: string };
@@ -204,6 +239,8 @@ export function resolveGcpProject(options: ResolveGcpProjectOptions = {}): GcpPr
 export interface RepositoryProject {
   projectId: string;
   from: string;
+  /** The selected profile's own project, which the repository's replaced. */
+  setAside?: { projectId: string; from: string };
 }
 
 /**
@@ -216,7 +253,7 @@ export function repositoryProject(backendName: string): RepositoryProject | unde
   if (backendName !== 'gcp-sm') return undefined;
   const project = resolveGcpProject();
   return project.source === 'manifest' && project.projectId && project.from
-    ? { projectId: project.projectId, from: project.from }
+    ? { projectId: project.projectId, from: project.from, ...(project.setAside ? { setAside: project.setAside } : {}) }
     : undefined;
 }
 
@@ -233,7 +270,20 @@ export function repositoryProjectNote(backendName: string): string {
 
 /** The text of that line, for a caller that already holds the project. */
 export function describeRepositoryProject(project: RepositoryProject): string {
-  return `In GCP project ${project.projectId}, named by ${project.from}`;
+  const setAside = project.setAside ? `; the profile's own project ${project.setAside.projectId}, from ${project.setAside.from}, is set aside` : '';
+  return `In GCP project ${project.projectId}, named by ${project.from}${setAside}`;
+}
+
+/**
+ * The service account key gcp-sm signs with under `profile`: the profile's
+ * own key, none for a profile that names an ADC account, and otherwise
+ * GOOGLE_APPLICATION_CREDENTIALS.
+ */
+export function gcpKeyPath(profile: ActiveProfile | null | undefined): string | undefined {
+  const identity = profile?.settings.identity;
+  if (identity && 'serviceAccountKey' in identity) return identity.serviceAccountKey;
+  if (identity && 'adcAccount' in identity) return undefined;
+  return process.env.GOOGLE_APPLICATION_CREDENTIALS;
 }
 
 function isFile(p: string): boolean {

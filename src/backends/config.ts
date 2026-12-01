@@ -2,13 +2,15 @@
  * Backend configuration manager.
  *
  * Reads and writes the user's backend preference from ~/.secretless-ai/config.json.
- * Resolution priority: explicit CLI flag > config file > default ('local').
+ * Resolution priority: explicit CLI flag > config file (the active profile's
+ * backend when a profile is selected, see profile.ts) > default ('local').
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
 import { escapeForDisplay } from '../display-safe';
 import { readWrapperVersion } from '../mcp/wrapper-version';
+import { readActiveProfile, ProfileError } from './profile';
 
 /** Writable backend types that can be selected by the user. */
 export type SelectableBackendType = 'local' | 'keychain' | '1password' | 'vault' | 'gcp-sm';
@@ -79,10 +81,24 @@ export function installedVersion(): string {
 export type ConfiguredBackend =
   | { kind: 'none' }
   | { kind: 'supported'; type: SelectableBackendType }
-  | { kind: 'unsupported'; name: string };
+  | { kind: 'unsupported'; name: string }
+  | { kind: 'profile-error'; error: ProfileError };
 
-/** Read the backend the config file names. File reads only; never throws. */
+/**
+ * Read the backend the config file names: the active profile's (profile.ts)
+ * when one is selected, otherwise the top-level `backend`. A selected profile
+ * that cannot be used is `profile-error`, never `none`: the default store is
+ * not the one the profile names. File and environment reads only; never
+ * throws.
+ */
 export function readConfiguredBackend(): ConfiguredBackend {
+  const active = readActiveProfile();
+  if ('error' in active) return { kind: 'profile-error', error: active.error };
+  if (active.profile) {
+    const named = active.profile.settings.backend;
+    if (named === undefined) return { kind: 'none' };
+    return isSelectable(named) ? { kind: 'supported', type: named } : { kind: 'unsupported', name: named };
+  }
   let config: SecretlessConfig;
   try {
     const parsed = JSON.parse(fs.readFileSync(configPath(), 'utf-8')) as unknown;
@@ -191,10 +207,12 @@ export class UnsupportedBackendError extends Error {
 /**
  * Read the current backend configuration. Returns undefined if no config file
  * exists or it names no backend. A config naming a backend this version does
- * not implement throws `UnsupportedBackendError`.
+ * not implement throws `UnsupportedBackendError`; a selected profile that
+ * cannot be used throws its `ProfileError`.
  */
 export function readBackendConfig(): SelectableBackendType | undefined {
   const configured = readConfiguredBackend();
+  if (configured.kind === 'profile-error') throw configured.error;
   if (configured.kind === 'unsupported') throw new UnsupportedBackendError(unsupportedBackend()!);
   return configured.kind === 'supported' ? configured.type : undefined;
 }
@@ -265,9 +283,13 @@ export function writeBackendConfig(backend: SelectableBackendType): void {
  *
  * Priority: explicit flag > config file > default ('local'). A config naming
  * a backend this version does not implement throws `UnsupportedBackendError`
- * unless a flag names one it does: there is no default to fall back to.
+ * unless a flag names one it does: there is no default to fall back to. A
+ * selected profile that cannot be used throws its `ProfileError` whatever the
+ * flag says: the profile names the project and identity as well.
  */
 export function resolveBackendType(explicitFlag?: string): SelectableBackendType {
+  const configured = readConfiguredBackend();
+  if (configured.kind === 'profile-error') throw configured.error;
   if (isSelectable(explicitFlag)) {
     return explicitFlag;
   }

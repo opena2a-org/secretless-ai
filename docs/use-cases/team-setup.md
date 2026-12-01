@@ -69,6 +69,56 @@ project never falls back to another, so two repositories on one machine can
 resolve from two projects. `npx secretless-ai status` shows which project
 applies and where it came from.
 
+### Profiles: more than one backend, project or identity on one machine
+
+When you work for two organisations whose secrets must stay apart, name a
+profile for each in `~/.secretless-ai/config.json`:
+
+```json
+{
+  "profiles": {
+    "work": {
+      "backend": "gcp-sm",
+      "gcp": { "projectId": "acme-prod" },
+      "identity": { "serviceAccountKey": "~/keys/acme-prod.json" }
+    },
+    "home": {
+      "backend": "gcp-sm",
+      "gcp": { "projectId": "my-own-project" },
+      "identity": { "adcAccount": "me@example.com" }
+    }
+  },
+  "defaultProfile": "home"
+}
+```
+
+A run uses the first profile named by: the `--profile <name>` flag, given
+before the command (`npx secretless-ai --profile work status`), the
+`SECRETLESS_PROFILE` variable, a `profile: <name>` line in the repository's
+`.secretless`, and `defaultProfile`. With none of them, no profile is used and
+the top-level `backend` and `gcp.projectId` apply as before, so a config with
+one set of settings works unchanged.
+
+Under a profile only its own settings apply: a key it leaves out takes the
+default, not the top-level value. `identity` holds one of `serviceAccountKey`
+(a key file, used in place of `GOOGLE_APPLICATION_CREDENTIALS`) and
+`adcAccount` (Application Default Credentials, refused when they are signed
+in as another account). A repository's `gcp.projectId` line still names the
+project ahead of the profile's, and `status`, `verify` and the line a write
+prints name the profile's project it set aside. A name that selects no defined, well-formed
+profile is refused by every secret command; nothing is read from or written
+to another store in its place. `status` and `verify` name the profile in use
+and what selected it.
+
+The prompt check (`hook --check-prompt`) compares a prompt with the store your
+own settings choose: the config, `SECRETLESS_PROFILE` and the backend's own
+variables. A repository's `gcp.projectId` line is read as for every other
+command, so the secrets stored in that project are the ones compared. Its
+`profile:` line does not choose the store: when it would have chosen another
+profile, the check says that line was set aside and that profile's values were
+not compared. When the profile your settings select cannot be used, it refuses
+the prompt and says why.
+
 ## Step 3: Add to your project
 
 Add secretless as a dev dependency:

@@ -184,6 +184,9 @@ ${banner}${description}
                              still accepts it. Opt-in; \`${CLI} scan --help\` lists the hosts.
 
   Options:
+    --profile <name>     Use this profile of ~/.secretless-ai/config.json for the run,
+                         ahead of SECRETLESS_PROFILE, a .secretless "profile:" line
+                         and defaultProfile. Give it before the command.
     -v, -V, --version    Show version
     -h, --help           Show this help
 
