@@ -27,7 +27,7 @@ import { scan, matchedValueOf, type ScanFinding } from './scan';
 import { runScan } from './commands/core';
 import { runScanHistory } from './commands/transcript';
 import { runDiff, gitDiscoveryFreeEnv } from './commands/diff';
-import { cleanHistory } from './history';
+import { cleanHistory, scanHistory } from './history';
 import { deepScan, type TranscriptFinding } from './transcript';
 
 /** `n` characters, a letter of `letters` and a digit in turn. */
@@ -190,6 +190,24 @@ describe('a scan finding names the credential its preview marker names (#459)', 
     const file = path.join(dir, 'app.js');
     fs.writeFileSync(file, `${line}\n`);
     expectPyPI(only(scan(file, { scanGlobal: false })), 'token=[PyPI API Token REDACTED]');
+  });
+
+  // scan --history and scan-history both report scanHistory's findings, and
+  // clean-history counts a line by the same match.
+  it('in shell history, as scan --history and scan-history report it', async () => {
+    const home = tmpDir();
+    fs.writeFileSync(path.join(home, '.bash_history'), `ls\n${line}\n`);
+    process.env.HOME = home;
+    const result = await scanHistory();
+    expect(result.findings).toHaveLength(1);
+    const [finding] = result.findings;
+    expect(finding.line).toBe(2);
+    expect(finding.patternId).toBe('pypi');
+    expect(finding.patternName).toBe('PyPI API Token');
+    expect(finding.preview).toBe('token=[PyPI API Token REDACTED]');
+    const out = await printed(() => runScanHistory());
+    expect(out).toContain('PyPI API Token');
+    expect(out).not.toContain('Hugging Face Token');
   });
 
   it('keeps the matched value of the PyPI token for the validity check', () => {

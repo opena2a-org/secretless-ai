@@ -303,3 +303,25 @@ describe('scan-staged placeholder disclosure (#411)', () => {
     expect(err).not.toContain('looked like a placeholder');
   });
 });
+
+// #459: scan names a PyPI token whose body holds a Hugging Face token shape
+// for the PyPI marker its preview writes over it. The pre-commit path named
+// the line for the first pattern in the list, the Hugging Face one.
+describe('scan-staged names the credential the preview names', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('a PyPI token holding a Hugging Face shape is a PyPI API Token', () => {
+    const inner = ['h', 'f_', 'a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8s9t0'].join('');
+    const pypi = ['py', 'pi-', 'n1o2p3q4r5s6t7u8v9w0', inner].join('');
+    const files: Record<string, string> = { 'app.js': `token=${pypi}\n` };
+    mockExecFileSync.mockImplementation((cmd: string, args?: readonly string[]) => {
+      if (args && args.includes('--name-only')) return Object.keys(files).join('\n') + '\n';
+      if (args && args[0] === 'show') return files[String(args[1]).slice(1)] ?? '';
+      return '';
+    });
+    const result = scanStagedFiles({ noIgnore: true });
+    expect(result.findings).toEqual([{ file: 'app.js', line: 1, patternName: 'PyPI API Token' }]);
+  });
+});
