@@ -347,6 +347,22 @@ describe('the gate cannot silently skip the suite on a code change', () => {
     expect(bad.status).toBe(2);
   });
 
+  it('SLS-01.AC2 started through a symbolic link, the script still runs and refuses an unknown mode', () => {
+    // Node resolves the link before it sets import.meta.url but leaves
+    // process.argv[1] as typed. Compared unresolved, the two differ, main()
+    // never runs, and the step exits 0 having decided nothing.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-gate-link-'));
+    const link = path.join(dir, 'ci-gate.mjs');
+    fs.symlinkSync(GATE_SCRIPT, link);
+    try {
+      const run = spawnSync(process.execPath, [link, 'no-such-mode'], { encoding: 'utf-8' });
+      expect(run.stderr).toContain('::error::ci-gate: expected "classify" or "verdict", got "no-such-mode"');
+      expect(run.status).toBe(2);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('SLS-01.AC2 the build-and-test matrix job keeps its id, its check names and its matrix', () => {
     const matrix = jobBlock('build-and-test');
 

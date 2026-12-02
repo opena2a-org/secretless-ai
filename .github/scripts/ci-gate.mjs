@@ -29,7 +29,7 @@
  */
 
 import * as fs from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 /**
  * The paths that make a change a code change.
@@ -242,8 +242,26 @@ export function main(argv) {
   return 2;
 }
 
+/**
+ * The real path of `target`, or `target` itself if it cannot be resolved.
+ *
+ * Node resolves symbolic links in the main module's path before it sets
+ * `import.meta.url`, but leaves `process.argv[1]` as typed. Started through a
+ * link (or from a directory reached through one, such as macOS's `/var` and
+ * `/tmp`), the two name the same file by different paths, so both are
+ * resolved before they are compared.
+ */
+function realPath(target) {
+  try {
+    return fs.realpathSync(target);
+  } catch {
+    return target;
+  }
+}
+
 const invokedDirectly =
-  process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
+  process.argv[1] !== undefined &&
+  realPath(process.argv[1]) === realPath(fileURLToPath(import.meta.url));
 if (invokedDirectly) {
   process.exitCode = main(process.argv.slice(2));
 }
