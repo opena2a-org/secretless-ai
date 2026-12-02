@@ -6,7 +6,7 @@ import { startWatch, stopWatch, isWatchRunning, watchStatus, installWatcher, uni
 import type { InstallWatcherResult, WatchStatus } from '../watch';
 import { askOnTerminal } from './secrets';
 import { scanHistory, cleanHistory, HISTORY_LINES_NOT_READ, MAX_LINES as HISTORY_MAX_LINES, type HistoryScanResult } from '../history';
-import { pathOperand, shellQuote } from './core';
+import { pathOperand, shellQuote, transcriptNotReadLines } from './core';
 import { CLI, CLI_BARE, VERSION } from './utils';
 import { escapeForDisplay, escapePathForDisplay } from '../display-safe';
 import { EXIT_USAGE } from '../argv';
@@ -32,6 +32,18 @@ function reportLinesNotRead(result: CleanResult): void {
   if (files > 10) console.log(`    … and ${files - 10} more files`);
   console.log('  A line over this length is skipped whole, so a credential on it is neither reported nor redacted.');
   console.log(`  Verify:   awk 'length($0) > ${MAX_LINE_SIZE} { print FNR ": " length($0) }' ${shellQuote(result.linesNotRead[0].path)}\n`);
+}
+
+/**
+ * Name the transcript files and directories `clean` did not read: one that
+ * could not be opened, and a symbolic link it does not follow. It used to skip
+ * each without a word and print "Transcripts are clean" at exit 0 over them.
+ */
+function reportPathsNotRead(result: CleanResult): void {
+  const lines = transcriptNotReadLines(result.notRead);
+  if (lines.length === 0) return;
+  for (const line of lines) console.log(`  ${line}`);
+  console.log();
 }
 
 /**
@@ -207,18 +219,30 @@ export async function runClean(args: string[], options: RunCleanOptions = {}): P
   // The run time is printed with the file count, so a slow run says how slow.
   const took = formatRunTime(now() - startedAt);
 
+  // A transcript path that was not read is not known to be clean, so the run
+  // exits 1 with it listed, whatever was found in the rest.
+  const pathsNotRead = result.notRead.length > 0;
+
   // No file read is no verdict: an empty directory is not a clean transcript.
   if (result.filesScanned === 0) {
+    if (pathsNotRead) {
+      console.log('  Scanned: 0 files — no transcript was read.\n');
+      reportPathsNotRead(result);
+      return 1;
+    }
     console.log('  Scanned: 0 files — nothing to report.\n');
     return 0;
   }
 
   if (result.totalFindings === 0) {
     console.log(`  Scanned: ${result.filesScanned} files in ${took}`);
-    if (result.totalLinesNotRead > 0) {
-      console.log('  No credentials found in the lines that were read.\n');
+    if (result.totalLinesNotRead > 0 || pathsNotRead) {
+      console.log(result.totalLinesNotRead > 0
+        ? '  No credentials found in the lines that were read.\n'
+        : '  No credentials found in the files that were read.\n');
       reportLinesNotRead(result);
-      return 0;
+      reportPathsNotRead(result);
+      return pathsNotRead ? 1 : 0;
     }
     console.log('  No credentials found. Transcripts are clean.\n');
     return 0;
@@ -260,6 +284,7 @@ export async function runClean(args: string[], options: RunCleanOptions = {}): P
   spans.length = 0;
   reportExposures(marks, dryRun);
   reportLinesNotRead(result);
+  reportPathsNotRead(result);
   // The redaction is done, and what it found is listed above. Whether a
   // redacted value is one of the stored secrets was not read, so the run is
   // not a clean exit: 1, as an aborted file is (#182).
@@ -277,6 +302,8 @@ export async function runClean(args: string[], options: RunCleanOptions = {}): P
     }
     return 1;
   }
+  // A transcript path not read is listed above; what it holds is not known.
+  if (pathsNotRead) return 1;
   return 0;
 }
 

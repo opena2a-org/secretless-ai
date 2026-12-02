@@ -48,6 +48,7 @@ function run(exposed: Exposure[]): { code: number; lines: string[]; text: string
     placeholdersSuppressed: 0,
     filesRead: [],
     transcriptsRead: 0,
+    transcriptsNotRead: [],
     passed: false,
   };
   let text = '';

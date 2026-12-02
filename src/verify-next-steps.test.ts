@@ -39,6 +39,7 @@ function run(files: string[], sub = ''): { code: number; text: string } {
     placeholdersSuppressed: 0,
     filesRead: [],
     transcriptsRead: 0,
+    transcriptsNotRead: [],
     passed: false,
   };
   vi.spyOn(process, 'cwd').mockReturnValue(root);

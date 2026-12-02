@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+**`clean`, `verify` and `status` list a transcript they could not read
+instead of counting it as clean.** A transcript file or directory that could
+not be read, and a symbolic link, which is never followed, were skipped
+without a word: `clean` printed `Transcripts are clean` at exit 0, `verify`
+`PASS` and `status` the `Transcripts clean` row over them, each counting the
+file as read. Each is now listed under `Not read: N transcript paths, so not
+known to be clean:` with its reason and a `Verify: ls -ld` command, and is
+not counted as read. `clean` says `No credentials found in the files that
+were read.` and exits 1; `verify` prints `NOT CHECKED` and exits 1; `status`
+prints a row naming them in place of `Transcripts clean`, and `--json` carries
+them as `transcriptProtection.transcriptsNotRead`.
+`src/transcript-not-read.test.ts` covers each.
+
 **Named profiles, part 1 of 3 (#181): a profile is chosen for use, and the
 checks compare against every profile.** The user config
 (`~/.secretless-ai/config.json`) can define `profiles`, each with a `backend`,
