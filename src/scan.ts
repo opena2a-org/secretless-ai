@@ -7,7 +7,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { CREDENTIAL_PATTERNS, CONFIG_FILES, CREDENTIAL_PREFIX_QUICK_CHECK, SOURCE_FILE_EXTENSIONS, SOURCE_SKIP_DIRS, KNOWN_EXAMPLE_KEYS, PLACEHOLDER_INDICATORS, isConfigShaped, type CredentialPattern } from './patterns';
 import { redactMatches } from './redact';
-import { maskCredentials, markerAt } from './line-mask';
+import { maskCredentials, markerAt, credentialUnderMarker, valueStart } from './line-mask';
 import { loadSecretlessIgnore, buildMatcher, defaultIgnoreLines, DEFAULT_IGNORE_PATTERNS, type IgnoreMatcher } from './secretlessignore';
 import { scoreFinding, type ConfidenceBreakdown, type ConfidenceTier } from './confidence';
 import { BUNDLE_EXTENSION } from './bundle';
@@ -769,36 +769,16 @@ function lineMatches(
  * that is another pattern than `pattern` and its value starts under the
  * marker; null otherwise. A known example skipped here is not passed to
  * `onSuppressed`, so the count stays the one `findRealMatch` made on the way
- * to `match`, as it was before this lookup.
+ * to `match`, as it was before this lookup. `scan-staged` names a line's
+ * finding by it, so it names the credential `scan` names for the same line.
  */
-function matchUnderMarker(
+export function matchUnderMarker(
   line: string,
   pattern: CredentialPattern,
   match: RegExpMatchArray,
   includeExamples: boolean,
 ): { pattern: CredentialPattern; match: RegExpMatchArray } | null {
-  const marker = markerAt(line, valueStart(match));
-  if (!marker || marker.pattern.id === pattern.id) return null;
-  const named = CREDENTIAL_PATTERNS.find((p) => p.id === marker.pattern.id);
-  if (!named) return null;
-  const flags = named.regex.flags.includes('g') ? named.regex.flags : `${named.regex.flags}g`;
-  for (const m of line.matchAll(new RegExp(named.regex.source, flags))) {
-    const at = valueStart(m);
-    if (at < marker.from || at >= marker.to) continue;
-    if (includeExamples || !isKnownExample(line, m)) return { pattern: named, match: m };
-  }
-  return null;
-}
-
-/**
- * Where a match's value starts on its line: at group 1 when the pattern
- * captures one after a name, as the preview's marker starts (`credentialSpans`).
- */
-function valueStart(match: RegExpMatchArray): number {
-  const index = match.index ?? 0;
-  const group = match[1];
-  const rel = group ? match[0].indexOf(group) : -1;
-  return rel > 0 ? index + rel : index;
+  return credentialUnderMarker(line, pattern, match, (m) => includeExamples || !isKnownExample(line, m));
 }
 
 /** Where on its line the match a pattern finding was made for lies. */

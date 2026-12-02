@@ -8,7 +8,7 @@
 import { execFileSync } from 'child_process';
 import * as path from 'path';
 import { CREDENTIAL_PATTERNS, SECRET_FILE_PATTERNS, CREDENTIAL_PREFIX_QUICK_CHECK } from './patterns';
-import { findRealMatch } from './scan';
+import { findRealMatch, matchUnderMarker } from './scan';
 import { buildMatcher, defaultIgnoreLines, loadSecretlessIgnore, type IgnoreMatcher } from './secretlessignore';
 import { BUNDLE_EXTENSION } from './bundle';
 import { MCP_ENV_SECRET_NAME, envFindingsOnLine, homeMcpConfigPaths, isProjectMcpConfig, mcpEnvSecretsByLine, type LineSpan } from './mcp/env-secrets';
@@ -200,13 +200,18 @@ export function scanStagedFiles(options?: ScanStagedOptions): ScanStagedResult {
       }
 
       for (const pattern of CREDENTIAL_PATTERNS) {
-        const match = findRealMatch(line, pattern, matchOpts);
-        if (!match) continue;
+        const real = findRealMatch(line, pattern, matchOpts);
+        if (!real) continue;
+        // The credential the preview's marker over the match names, as `scan`
+        // names it: a PyPI token whose body holds a Hugging Face token shape
+        // is a PyPI API Token (#459).
+        const named = matchUnderMarker(line, pattern, real, false);
+        const match = named?.match ?? real;
 
         fileFindings.push({
           file,
           line: i + 1,
-          patternName: pattern.name,
+          patternName: (named?.pattern ?? pattern).name,
         });
         reported.set(i + 1, { from: match.index ?? 0, to: (match.index ?? 0) + match[0].length });
         break; // One finding per line
