@@ -9,6 +9,7 @@ import { scanToSarif } from '../sarif';
 import { checkFindings, summarizeValidity, stateLabel, type ProbeDeps, type ValidityResult, type ValidityState } from '../validity';
 import { status, protection, USER_SETTINGS_PATH, type HookScript } from '../status';
 import { verify, type VerifyResult } from '../verify';
+import type { TranscriptNotRead } from '../transcript';
 import { toolDisplayName, toolEnforcement, AIDER_IGNORE_FILE, type AITool, type Enforcement } from '../detect';
 import { doctor, quickDiagnosis, fixProfiles, noKeysFinding, type StoreCount } from '../doctor';
 import { SecretStore } from '../secret-store';
@@ -436,6 +437,26 @@ function refusedPathFix(quoted: string, reason: string): string {
  */
 export function shellQuote(p: string): string {
   return quoteForShell(p);
+}
+
+/**
+ * @internal The lines `clean`, `verify` and `status` print for transcript
+ * files and directories they did not read: a heading that says they are not
+ * known to be clean, each path with its reason, and a `Verify:` command.
+ * Each of the three used to skip such a path without a word and report the
+ * transcripts clean. Unindented; the caller indents.
+ */
+export function transcriptNotReadLines(notRead: ReadonlyArray<TranscriptNotRead>): string[] {
+  const n = notRead.length;
+  if (n === 0) return [];
+  const lines = [`Not read: ${n} transcript path${n > 1 ? 's' : ''}, so not known to be clean:`];
+  for (const entry of notRead.slice(0, 10)) {
+    lines.push(`  ${escapePathForDisplay(entry.file)}: ${entry.reason}`);
+  }
+  if (n > 10) lines.push(`  … and ${n - 10} more`);
+  const operands = notRead.slice(0, 10).map((entry) => pathOperand(entry.path));
+  lines.push(`Verify:   ls -ld ${operands.join(' ')}`);
+  return lines;
 }
 
 /**
@@ -1965,8 +1986,20 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
   // "Transcripts clean (8850 files scanned)" alongside `clean --dry-run` finding
   // 882 credentials in 168 of those files. Say what was read, and say what was
   // not, the same way the scan coverage warnings do.
+  //
+  // A transcript file or directory that was not read is not known to be
+  // clean: it gets a row of its own, and no row says the transcripts are
+  // clean over it.
+  const transcriptsNotRead = tp.transcriptsNotRead;
   if (tp.transcriptSecretsFound > 0) {
     addRow({ glyph: '⚠', label: `${tp.transcriptSecretsFound} credential${tp.transcriptSecretsFound === 1 ? '' : 's'} in the ${tp.transcriptFilesScanned} most recent transcript${tp.transcriptFilesScanned === 1 ? '' : 's'}`, action: 'secretless-ai clean' });
+  } else if (transcriptsNotRead.length > 0) {
+    if (tp.transcriptFilesScanned > 0) {
+      addRow({
+        glyph: '⚠',
+        label: `No credentials in the ${tp.transcriptFilesScanned} transcript${tp.transcriptFilesScanned === 1 ? '' : 's'} read; the transcript paths below were not read`,
+      });
+    }
   } else if (tp.transcriptFilesScanned > 0 && tp.transcriptFilesScanned < tp.transcriptFiles) {
     addRow({
       glyph: '✓',
@@ -1975,6 +2008,16 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
     });
   } else if (tp.transcriptFilesScanned > 0) {
     addRow({ glyph: '✓', label: `Transcripts clean (${tp.transcriptFilesScanned} file${tp.transcriptFilesScanned === 1 ? '' : 's'} scanned)` });
+  }
+  if (transcriptsNotRead.length > 0) {
+    const [heading, ...rest] = transcriptNotReadLines(transcriptsNotRead);
+    const verifyLine = rest.pop() ?? '';
+    addRow({
+      glyph: '⚠',
+      label: heading.replace(/^Not read: (\d+ transcript paths?)/, '$1 not read').replace(/:$/, ''),
+      detail: rest.map((line) => line.trim()).join('\n    '),
+      action: verifyLine.replace(/^Verify:\s+/, ''),
+    });
   }
 
   // Exposed stored secrets not yet rotated (#236). A redacted transcript does
@@ -2248,8 +2291,25 @@ export function runVerify(projectDir: string, showAll = false): number {
     console.log(`  ${c.dim('Confirm none are real: npx secretless-ai scan --show-placeholders')}`);
   }
 
+  // A transcript file or directory not read is listed before the verdict,
+  // which is then never PASS: what it holds is not known.
+  const transcriptLines = transcriptNotReadLines(result.transcriptsNotRead);
+  if (transcriptLines.length > 0) {
+    console.log();
+    const [heading, ...rest] = transcriptLines;
+    console.log(`  ${c.boldYellow(heading)}`);
+    for (const line of rest) console.log(`  ${line}`);
+  }
+
   // Verdict
   console.log();
+  if (transcriptLines.length > 0 && result.exposedInContext.length === 0 && result.exposedInTranscripts.length === 0) {
+    const anyEnvSet = Object.values(result.envVars).some((v) => v);
+    console.log(`  ${c.boldYellow('NOT CHECKED')} ${c.yellow('No credentials found in what was read, but a transcript path above was not read, so this is not a pass.')}`);
+    if (!anyEnvSet) console.log(`  ${c.yellow('No API keys found in env vars either:')} npx secretless-ai doctor`);
+    console.log();
+    return 1;
+  }
   if (result.passed && unsupported) {
     console.log(`  ${c.boldYellow('NOT CHECKED')} ${c.yellow(`No credentials found in AI context or transcripts, but backend ${describeUnsupportedBackend(unsupported)} was not read, so this is not a pass.`)}`);
     console.log(divider('Next Steps'));

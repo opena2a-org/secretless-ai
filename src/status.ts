@@ -7,7 +7,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { detectAITools, type AITool, type Enforcement } from './detect';
 import { scan, newScanStats, coverageIncomplete } from './scan';
-import { discoverTranscripts, scanTranscriptFile } from './transcript';
+import { discoverTranscripts, scanTranscriptFile, transcriptNotRead, type TranscriptNotRead } from './transcript';
 import { isWatchRunning } from './watch';
 import { watchStatus } from './watch-state';
 import { defaultAnnotationsPath, readAnnotations } from './secret-annotations';
@@ -222,6 +222,13 @@ export interface StatusResult {
      */
     transcriptFilesScanned: number;
     transcriptSecretsFound: number;
+    /**
+     * Transcript files and directories that were not read: a directory that
+     * could not be listed, a symbolic link (never followed), and one of the
+     * sampled transcripts that could not be read. Not counted in
+     * `transcriptFilesScanned`; with any of them there is no clean row.
+     */
+    transcriptsNotRead: TranscriptNotRead[];
   };
   /**
    * Stored secrets with an open exposure: recorded by `secret exposed`, `clean`
@@ -473,7 +480,7 @@ export async function status(projectDir: string, options?: { homeDir?: string })
 
   // Transcript protection metrics
   try {
-    const transcripts = discoverTranscripts();
+    const transcripts = discoverTranscripts(undefined, result.transcriptProtection.transcriptsNotRead);
     const jsonlFiles = transcripts.filter(f => f.endsWith('.jsonl'));
     result.transcriptProtection.transcriptFiles = jsonlFiles.length;
     result.transcriptProtection.watcherRunning = isWatchRunning();
@@ -489,7 +496,11 @@ export async function status(projectDir: string, options?: { homeDir?: string })
     // over three files is not a statement about the other 8847.
     const recentFiles = jsonlFiles.slice(0, TRANSCRIPT_SAMPLE_SIZE);
     for (const file of recentFiles) {
-      const { findings: transcriptFindings } = scanTranscriptFile(file, true);
+      const { findings: transcriptFindings, notRead } = scanTranscriptFile(file, true);
+      if (notRead) {
+        result.transcriptProtection.transcriptsNotRead.push(transcriptNotRead(file, notRead));
+        continue;
+      }
       result.transcriptProtection.transcriptSecretsFound += transcriptFindings.length;
       result.transcriptProtection.transcriptFilesScanned += 1;
     }
@@ -560,6 +571,7 @@ async function readProtection(projectDir: string, homeDir: string): Promise<Stat
       transcriptFiles: 0,
       transcriptFilesScanned: 0,
       transcriptSecretsFound: 0,
+      transcriptsNotRead: [],
     },
     exposuresOpen: null,
   };

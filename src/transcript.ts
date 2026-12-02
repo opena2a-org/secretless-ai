@@ -39,6 +39,36 @@ export interface CleanResult {
    * was, unredacted, so no line written to it meanwhile was dropped.
    */
   aborted: Array<{ file: string; path: string }>;
+  /**
+   * Transcript files and directories that were not read: a file or directory
+   * that could not be opened, and a symbolic link, which is never followed.
+   * None of them is counted in `filesScanned`, and none is known to be clean.
+   */
+  notRead: TranscriptNotRead[];
+}
+
+/**
+ * A transcript path that was not read, and why. `file` is the path as the
+ * report shows it (the home directory as `~`); `path` is the path itself.
+ */
+export interface TranscriptNotRead {
+  file: string;
+  path: string;
+  reason: string;
+}
+
+/** The reason a symbolic link is listed as not read. */
+export const SYMLINK_NOT_FOLLOWED = 'symbolic link, not followed';
+
+/** The reason for a path that could not be read, by its error code. */
+export function notReadReason(err: unknown): string {
+  const code = (err as NodeJS.ErrnoException | undefined)?.code;
+  return `could not be read (${code ?? 'unknown error'})`;
+}
+
+/** A not-read entry for `p`. */
+export function transcriptNotRead(p: string, reason: string): TranscriptNotRead {
+  return { file: p.replace(os.homedir(), '~'), path: p, reason };
 }
 
 /**
@@ -179,22 +209,31 @@ export function transcriptTarget(targetPath: string): TranscriptTarget {
  * used to fall through to the ~/.claude/projects walk, so `--path notes.txt`
  * reported the transcripts there instead of the file given.
  */
-export function discoverTranscripts(targetPath?: string): string[] {
+export function discoverTranscripts(targetPath?: string, notRead?: TranscriptNotRead[]): string[] {
   const files: Array<{ path: string; mtime: number }> = [];
+  // A directory that could not be listed, a transcript that could not be
+  // looked up and a symbolic link are collected here when the caller asks:
+  // they used to be skipped without a word, so a run over them said clean.
+  const skipped = notRead ?? [];
 
   if (targetPath) {
     const target = transcriptTarget(targetPath);
     if (target.kind === 'file') return [targetPath];
     if (target.kind !== 'directory') return [];
-    walkDir(targetPath, files);
+    walkDir(targetPath, files, skipped);
     return files.sort((a, b) => b.mtime - a.mtime).map(f => f.path);
   }
 
   const transcriptDir = defaultTranscriptDir();
   if (!fs.existsSync(transcriptDir)) return [];
 
-  walkDir(transcriptDir, files);
+  walkDir(transcriptDir, files, skipped);
   return files.sort((a, b) => b.mtime - a.mtime).map(f => f.path);
+}
+
+/** Whether `name` in `dir` is a name the walk reads as a transcript. */
+function isTranscriptName(dir: string, name: string): boolean {
+  return name.endsWith('.jsonl') || (name === 'summary.md' && dir.endsWith('session-memory'));
 }
 
 /**
@@ -209,35 +248,52 @@ export function defaultTranscriptDir(env: NodeJS.ProcessEnv = process.env): stri
   return path.join(configDir, 'projects');
 }
 
-function walkDir(dir: string, files: Array<{ path: string; mtime: number }>): void {
+function walkDir(dir: string, files: Array<{ path: string; mtime: number }>, notRead: TranscriptNotRead[]): void {
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
+  } catch (err) {
+    notRead.push(transcriptNotRead(dir, notReadReason(err)));
     return;
   }
 
   for (const entry of entries) {
-    // Skip symlinks to prevent scanning/modifying files outside the target directory
-    if (entry.isSymbolicLink()) continue;
-
     const fullPath = path.join(dir, entry.name);
+
+    // A symbolic link is not followed, so nothing outside the target directory
+    // is read or rewritten. One named as a transcript, or one to a directory,
+    // could stand for transcripts, so it is listed as not read.
+    if (entry.isSymbolicLink()) {
+      if (isTranscriptName(dir, entry.name) || linksToDirectory(fullPath)) {
+        notRead.push(transcriptNotRead(fullPath, SYMLINK_NOT_FOLLOWED));
+      }
+      continue;
+    }
 
     // Skip tool-results directories
     if (entry.isDirectory() && entry.name === 'tool-results') continue;
 
     if (entry.isDirectory()) {
-      walkDir(fullPath, files);
+      walkDir(fullPath, files, notRead);
     } else if (entry.isFile()) {
-      if (entry.name.endsWith('.jsonl') || (entry.name === 'summary.md' && dir.endsWith('session-memory'))) {
+      if (isTranscriptName(dir, entry.name)) {
         try {
           const stat = fs.statSync(fullPath);
           files.push({ path: fullPath, mtime: stat.mtimeMs });
-        } catch {
-          // Skip unreadable files
+        } catch (err) {
+          notRead.push(transcriptNotRead(fullPath, notReadReason(err)));
         }
       }
     }
+  }
+}
+
+/** Whether the symbolic link at `p` leads to a directory. */
+function linksToDirectory(p: string): boolean {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
   }
 }
 
@@ -344,7 +400,14 @@ export function scanTranscriptFile(
   filePath: string,
   dryRun: boolean,
   onRedacted?: OnRedacted,
-): { findings: TranscriptFinding[]; redactedLines: string[] | null; linesNotRead: number[]; readState: FileState | null } {
+): {
+  findings: TranscriptFinding[];
+  redactedLines: string[] | null;
+  linesNotRead: number[];
+  readState: FileState | null;
+  /** Why the file could not be read; unset when it was read. */
+  notRead?: string;
+} {
   const findings: TranscriptFinding[] = [];
   let hasChanges = false;
   const redactedLines: string[] = [];
@@ -362,8 +425,10 @@ export function scanTranscriptFile(
     } finally {
       fs.closeSync(fd);
     }
-  } catch {
-    return { findings, redactedLines: null, linesNotRead, readState: null };
+  } catch (err) {
+    // A file that could not be read is not a file with no findings: the
+    // caller lists it as not read and does not count it as read.
+    return { findings, redactedLines: null, linesNotRead, readState: null, notRead: notReadReason(err) };
   }
 
   const lines = content.split('\n');
@@ -489,9 +554,10 @@ export function cleanTranscripts(options?: CleanOptions): CleanResult {
     linesNotRead: [],
     totalLinesNotRead: 0,
     aborted: [],
+    notRead: [],
   };
 
-  let files = discoverTranscripts(options?.targetPath);
+  let files = discoverTranscripts(options?.targetPath, result.notRead);
 
   if (options?.lastSession) {
     // Only process the newest .jsonl per project directory
@@ -518,8 +584,12 @@ export function cleanTranscripts(options?: CleanOptions): CleanResult {
   onProgress?.({ ...progress });
 
   for (const [index, file] of files.entries()) {
-    result.filesScanned++;
-    const { findings, redactedLines, linesNotRead, readState } = scanTranscriptFile(file, dryRun, options?.onRedacted);
+    const { findings, redactedLines, linesNotRead, readState, notRead } = scanTranscriptFile(file, dryRun, options?.onRedacted);
+    if (notRead) {
+      result.notRead.push(transcriptNotRead(file, notRead));
+    } else {
+      result.filesScanned++;
+    }
 
     if (linesNotRead.length > 0) {
       result.linesNotRead.push({ file: file.replace(os.homedir(), '~'), path: file, lines: linesNotRead });
