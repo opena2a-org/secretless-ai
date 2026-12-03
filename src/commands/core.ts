@@ -1317,18 +1317,25 @@ export async function runScan(projectDir: string, options?: RunScanOptions): Pro
     }
     return operand([file]);
   };
+  // The path a finding is listed under, from the shell's cwd: the scan reports
+  // it from the scan root, so `scan test` listed `fixtures.ts:1` for a file at
+  // `test/fixtures.ts`. A file target's path is already from cwd, and a
+  // home-directory config file keeps its `~/` label.
+  const findingPath = (file: string): string => (
+    targetIsFile || file.startsWith('~/') ? file : withSlashSeparators(fromCwd(file))
+  );
 
   // --explain: the detailed per-finding view. Built from the scan alone, so it
   // does not depend on the NanoMind engine or its model.
   if (options?.explain) {
-    const code = await runScanWithExplanations(findings, verifyOperand, initNext, validity);
+    const code = await runScanWithExplanations(findings, verifyOperand, initNext, validity, findingPath);
     coverageWarnings();
     placeholderHint();
     confidenceHint();
     return code;
   }
 
-  printFindings(findings, initNext, verifyOperand, validity);
+  printFindings(findings, initNext, verifyOperand, validity, findingPath);
   coverageWarnings();
   placeholderHint();
   confidenceHint();
@@ -1387,6 +1394,7 @@ function printFindings(
   initNext: boolean,
   verifyOperand: (file: string) => string,
   validity: Map<ScanFinding, ValidityResult> | null = null,
+  findingPath: (file: string) => string = (file) => file,
 ): void {
   const critCount = findings.filter(f => f.severity === 'critical').length;
   const highCount = findings.length - critCount;
@@ -1422,7 +1430,7 @@ function printFindings(
     // The name and the excerpt come from the scanned repository. Escaped at
     // the print, after detection and redaction, so neither can split the line
     // or send the terminal a control sequence.
-    console.log(`  ${sevColor('\u2502')} ${c.dim(`${escapePathForDisplay(finding.file)}:${finding.line}`)}${fixtureSuffix}`);
+    console.log(`  ${sevColor('\u2502')} ${c.dim(`${escapePathForDisplay(findingPath(finding.file))}:${finding.line}`)}${fixtureSuffix}`);
     if (finding.aliases?.length) {
       console.log(`  ${sevColor('\u2502')} ${c.dim(`Also linked as: ${aliasesText(finding.aliases)}`)}`);
     }
@@ -1541,6 +1549,7 @@ async function runScanWithExplanations(
   verifyOperand: (file: string) => string,
   initNext: boolean,
   validity: Map<ScanFinding, ValidityResult> | null = null,
+  findingPath: (file: string) => string = (file) => file,
 ): Promise<number> {
   // Generated context is opt-in (see below), so the engine is consulted only
   // when it was asked for. Not finding it costs that note, never the view.
@@ -1562,7 +1571,7 @@ async function runScanWithExplanations(
     const severity = finding.severity === 'critical' ? 'CRIT' : 'HIGH';
     const fixtureSuffix = finding.looksLikeFixture ? ' (looks like a test fixture)' : '';
     console.log(`  [${severity}] ${finding.patternName}`);
-    console.log(`         ${escapePathForDisplay(finding.file)}:${finding.line}${fixtureSuffix}`);
+    console.log(`         ${escapePathForDisplay(findingPath(finding.file))}:${finding.line}${fixtureSuffix}`);
     if (finding.aliases?.length) console.log(`         Also linked as: ${aliasesText(finding.aliases)}`);
     if (finding.realPath) console.log(`         Links to: ${escapePathForDisplay(finding.realPath)} (outside the scan root)`);
     console.log(`         ${escapeForDisplay(finding.preview)}`);
