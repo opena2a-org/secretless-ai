@@ -5,7 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { printHelp } from './commands/help';
 import { runVault } from './commands/vault';
-import { CLI, CLI_BARE } from './commands/utils';
+import { CLI } from './commands/utils';
 import { VERBS } from './argv';
 
 /**
@@ -103,29 +103,44 @@ function cli(args: string[]) {
 }
 
 describe('an unknown command names the nearest command (#410)', () => {
-  itIfBuilt('`scna` suggests `scan` and points at --help instead of printing it', () => {
+  itIfBuilt('`scna` suggests `scan` and prints its short usage instead of the help', () => {
     const res = cli(['scna']);
 
     expect(res.status).toBe(2);
-    expect(res.stderr).toBe(
-      'Unknown command: scna (did you mean `scan`?)\n'
-      + `Run \`${CLI_BARE} --help\` for the list of commands.\n`,
-    );
-    expect(res.stdout).toBe('');
+    expect(res.stderr).toBe('Unknown command: scna (did you mean `scan`?)\n');
+    expect(res.stdout).toBe([
+      '',
+      `  Did you mean \`${CLI} scan\`? Scan config and source files for hardcoded secrets.`,
+      '',
+      '  Usage:',
+      `    ${CLI} scan [dir] [options]`,
+      `    ${CLI} scan --history [--json]`,
+      '',
+      `  Run \`${CLI} --help\` for every command.`,
+      '',
+      '',
+    ].join('\n'));
   });
 
-  itIfBuilt('a mistyped top-level flag suggests the flag', () => {
+  itIfBuilt('a mistyped top-level flag suggests the flag and prints the general usage', () => {
     const res = cli(['--verison']);
 
     expect(res.status).toBe(2);
     expect(res.stderr.split('\n')[0]).toBe('Unknown command: --verison (did you mean `--version`?)');
+    expect(res.stdout).toContain(`  Did you mean \`${CLI} --version\`?`);
+    expect(res.stdout).toContain(`  Usage: ${CLI} <command> [options]`);
   });
 
-  itIfBuilt('CONTROL: a token near no command gets no suggestion', () => {
+  itIfBuilt('CONTROL: a token near no command gets no suggestion, only the short usage', () => {
     const res = cli(['bogus']);
 
     expect(res.status).toBe(2);
-    expect(res.stderr.split('\n')[0]).toBe('Unknown command: bogus');
+    expect(res.stderr).toBe('Unknown command: bogus\n');
+    expect(res.stdout).not.toContain('Did you mean');
+    expect(res.stdout).toContain(`  Usage: ${CLI} <command> [options]`);
+    expect(res.stdout).toContain(`    ${CLI} scan       Find hardcoded credentials`);
+    // Short: the whole help ran to about 150 lines.
+    expect(res.stdout.split('\n').length).toBeLessThan(15);
   });
 });
 

@@ -33,7 +33,7 @@ import { runGitCredential } from './commands/git-credential';
 import { GIT_PROTOCOL_ACTIONS } from './git-credential';
 import { printHelp, OWN_HELP } from './commands/help';
 import { setProfileFlag, trustRepository } from './backends/profiles';
-import { printCommandHelp } from './command-help';
+import { printCommandHelp, printUnknownCommandUsage } from './command-help';
 import { prepareArgv, supportedFlags, VERBS, EXIT_USAGE, type FormFlags, type PreparedArgv } from './argv';
 import { nearestMatch } from './near-miss';
 import {
@@ -770,12 +770,13 @@ async function dispatch(args: string[], command: string | undefined, prepared: P
     default: {
       // A command we do not know is a refused command line, not a finding:
       // exit 1 would read as "credentials found" to a CI gate.
-      // The nearest command, when one is close, and a pointer to the help
-      // rather than the help itself (#410): the whole help followed this line
-      // and named no command to run instead of the one mistyped.
+      // The nearest command, when one is close, and a short usage rather than
+      // the help itself (#410): the whole help followed this line and named
+      // no command to run instead of the one mistyped. The refusal is on
+      // stderr; the usage is on stdout, where the help it replaces was.
       const near = nearestMatch(command, [...Object.keys(VERBS), '--help', '--version']);
       console.error(`Unknown command: ${escapeForDisplay(command)}${near ? ` (did you mean \`${near}\`?)` : ''}`);
-      console.error(`Run \`${CLI_BARE} --help\` for the list of commands.`);
+      printUnknownCommandUsage(near);
       return EXIT_USAGE;
     }
   }
