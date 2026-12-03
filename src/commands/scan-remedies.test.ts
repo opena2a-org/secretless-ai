@@ -95,12 +95,13 @@ describe('a key in a real .env file', () => {
     const lines = capture();
     expect(await runScan(project)).toBe(1);
 
-    const env = block(lines, '.env:1');
+    // The project lies outside the shell's cwd, so each file is named by its full path.
+    const env = block(lines, `${path.join(project, '.env')}:1`);
     expect(env.filter(l => l.includes('Move to env var'))).toEqual([]);
-    // The project lies outside the shell's cwd, so the operand is its full path.
+    // The operand is the full path too.
     expect(env).toContain(`  │ Fix: ${envFix(shellQuote(path.join(project, '.env')), STRIPE_ROTATE)}`);
 
-    const app = block(lines, 'app.js:1');
+    const app = block(lines, `${path.join(project, 'app.js')}:1`);
     expect(app).toContain('  │ Fix: Move to env var OPENAI_API_KEY. Rotate at platform.openai.com > API Keys.');
   });
 

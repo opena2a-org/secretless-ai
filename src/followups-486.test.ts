@@ -174,7 +174,8 @@ describe('scan --explain for a finding that kept the score of a symlink path (#4
     const lines = captureLog();
     await runScan(dir, { explain: true });
     const out = plain(lines);
-    const at = out.indexOf('         scripts/app.sh:1');
+    // The scan root lies outside the shell's cwd, so the file is named by its full path.
+    const at = out.indexOf(`         ${path.join(dir, 'scripts/app.sh')}:1`);
     expect(at).toBeGreaterThanOrEqual(0);
     const block = out.slice(at, out.indexOf('', at));
     expect(block).toContain('         Path: env or config file (1.00) for config.yaml: live credentials are usually kept here');
@@ -207,7 +208,7 @@ describe('scan --explain for a finding that kept the score of a symlink path (#4
     const lines = captureLog();
     await runScan(dir, { explain: true });
     const out = plain(lines);
-    const at = out.indexOf('         src/app.ts:1');
+    const at = out.indexOf(`         ${path.join(dir, 'src/app.ts')}:1`);
     const block = out.slice(at, out.indexOf('', at));
     expect(block.find(l => l.startsWith('         Path: '))).not.toContain(' for ');
     expect(block.filter(l => l.startsWith('         Verify: '))).toEqual([
@@ -223,7 +224,7 @@ describe('scan --explain for a finding that kept the score of a symlink path (#4
     const lines = captureLog();
     await runScan(dir, { explain: true });
     const out = plain(lines);
-    const at = out.indexOf('         real/backup.secretless-bundle:1');
+    const at = out.indexOf(`         ${path.join(dir, 'real/backup.secretless-bundle')}:1`);
     expect(at).toBeGreaterThanOrEqual(0);
     expect(out[at + 1]).toBe('         Also linked as: link/backup.secretless-bundle');
     const block = out.slice(at, out.indexOf('', at));

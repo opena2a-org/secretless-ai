@@ -347,7 +347,8 @@ describe('a file `scan` reads through a link out of the scan root is listed, wit
     const code = await runScan(proj, {});
     const out = plain(lines);
     expect(code).toBe(1);
-    const at = out.findIndex(l => l.endsWith(' app.ts:1'));
+    // The scan root lies outside the shell's cwd, so the file is named by its full path.
+    const at = out.findIndex(l => l.endsWith(` ${path.join(proj, 'app.ts')}:1`));
     expect(at).toBeGreaterThan(-1);
     expect(out[at + 1]).toMatch(/^ {2}\S Links to: /);
     expect(out[at + 1].slice(out[at + 1].indexOf('Links to: '))).toBe(`Links to: ${real} (outside the scan root)`);
