@@ -24,7 +24,6 @@ import { printHelp } from './commands/help';
 import { VERBS } from './argv';
 import { MANIFEST_FORMAT_HINT } from './manifest';
 import {
-  CONFIG_FILES,
   CONFIG_SHAPED_BASENAMES,
   CONFIG_SHAPED_EXTENSIONS,
   SOURCE_FILE_EXTENSIONS,
@@ -42,6 +41,7 @@ import {
   GLOBAL_CONFIG_LABELS,
   MAX_FILES_LIMIT,
   isEnvFile,
+  SCAN_CONFIG_FILES,
 } from './scan';
 import { validityHelpLines } from './validity';
 
@@ -87,7 +87,7 @@ function skipReasonDetails(): Record<keyof typeof SOURCE_SKIP_REASONS, string[]>
   const buildDirs = [...SOURCE_SKIP_DIRS].filter((d) => d !== '.git').map((d) => `${d}/`);
   return {
     unsupportedType: [
-      `${at}any other file, e.g. notes.txt, README.md, report.ipynb, and`,
+      `${at}any other file, e.g. notes.txt, CHANGELOG.md, report.ipynb, and`,
       `${at}generated lockfiles such as package-lock.json`,
     ],
     configNotListed: [
@@ -135,7 +135,7 @@ function skipReasonDetails(): Record<keyof typeof SOURCE_SKIP_REASONS, string[]>
  */
 function scanCoverageNotes(): string[] {
   const templates = [...ENV_TEMPLATE_SUFFIXES].map((t) => `.env.${t}`).join(' ');
-  const configNames = CONFIG_FILES.filter((f) => !isEnvFile(f));
+  const configNames = SCAN_CONFIG_FILES.filter((f) => !isEnvFile(f));
   const details = skipReasonDetails();
   const reasons = (Object.keys(SOURCE_SKIP_REASONS) as Array<keyof typeof SOURCE_SKIP_REASONS>)
     .flatMap((key) => [`  ${SOURCE_SKIP_REASONS[key]}`, ...details[key]]);

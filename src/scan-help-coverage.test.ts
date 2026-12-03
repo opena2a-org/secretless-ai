@@ -137,7 +137,7 @@ describe('the walk reports exactly the skip reasons scan --help explains', () =>
     expect([...seen].sort()).toEqual(Object.values(SOURCE_SKIP_REASONS).sort());
   });
 
-  it.each(['notes.txt', 'README.md', 'report.ipynb', 'package-lock.json'])(
+  it.each(['notes.txt', 'CHANGELOG.md', 'report.ipynb', 'package-lock.json'])(
     'the help example %s is skipped as an unsupported file type',
     (name) => {
       const dir = tree({ [name]: 'x\n' });

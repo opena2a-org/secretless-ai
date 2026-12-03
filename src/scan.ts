@@ -917,7 +917,7 @@ function scanSingleFile(
   const findings: ScanFinding[] = [];
   const name = path.basename(filePath);
   const display = namedFilePath(filePath);
-  const isConfig = CONFIG_FILES.some(c => c === name || filePath.replace(/\\/g, '/').endsWith('/' + c));
+  const isConfig = SCAN_CONFIG_FILES.some(c => c === name || filePath.replace(/\\/g, '/').endsWith('/' + c));
   const severity: 'critical' | 'high' = isConfig ? 'critical' : 'high';
   const envFile = envFileOperand(filePath);
   const minConfidence = Math.max(0, Math.min(1, options?.minConfidence ?? 0));
@@ -1960,6 +1960,15 @@ export function isEnvFile(basename: string): boolean {
     .some(segment => ENV_TEMPLATE_SUFFIXES.has(segment));
 }
 
+/**
+ * The project files a directory scan reads by name: the shared catalog's
+ * `CONFIG_FILES`, which stays in lockstep with @opena2a/credential-patterns,
+ * and the names this scanner adds to it. `README.md` is read like `CLAUDE.md`:
+ * an agent reads it before the code, and `scan README.md` found a key in one
+ * that a scan of its directory skipped as an unsupported file type (#410).
+ */
+export const SCAN_CONFIG_FILES: readonly string[] = [...CONFIG_FILES, 'README.md'];
+
 interface ConfigNameMatcher {
   byBasename: Set<string>;
   bySuffix: string[];
@@ -1969,7 +1978,7 @@ interface ConfigNameMatcher {
 function buildConfigNameMatcher(): ConfigNameMatcher {
   const byBasename = new Set<string>();
   const bySuffix: string[] = [];
-  for (const entry of CONFIG_FILES) {
+  for (const entry of SCAN_CONFIG_FILES) {
     if (entry.includes('/')) bySuffix.push(entry.toLowerCase());
     else byBasename.add(entry.toLowerCase());
   }

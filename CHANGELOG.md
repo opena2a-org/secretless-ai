@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+**A directory scan reads README.md (#410).** `scan README.md` found a key
+that `scan` of its directory skipped as an unsupported file type, so the tree
+was reported clean. `README.md` is now on the built-in config list beside
+`CLAUDE.md`, in every directory the walk enters, and `scan --help` names
+`CHANGELOG.md` as its Markdown example of a file it does not open.
+
 **Named profiles, part 1 of 3 (#181): a profile is chosen for use, and the
 checks compare against every profile.** The user config
 (`~/.secretless-ai/config.json`) can define `profiles`, each with a `backend`,
