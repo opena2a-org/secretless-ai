@@ -774,6 +774,17 @@ describe('scan() — an explicitly named FILE is scanned (release-test P1)', () 
     const dir = tmpProjectWith({ 'clean.js': 'const x = 1;\n' });
     expect(scan(path.join(dir, 'clean.js'), { scanGlobal: false })).toEqual([]);
   });
+
+  it('a directory scan reads README.md, as naming the file does (#410)', () => {
+    // `scan README.md` found the key; a scan of its directory skipped the file
+    // as an unsupported file type and reported the tree clean.
+    const dir = tmpProjectWith({ 'README.md': `Set OPENAI_API_KEY=${KEY}\n`, 'docs/README.md': `key: ${KEY}\n` });
+    expect(scan(path.join(dir, 'README.md'), { scanGlobal: false }).length).toBe(1);
+    const stats = newScanStats();
+    const findings = scan(dir, { scanGlobal: false }, stats);
+    expect(findings.map((f) => f.file).sort()).toEqual(['README.md', path.join('docs', 'README.md')]);
+    expect(stats.skips?.files.map((f) => f.path) ?? []).not.toContain('README.md');
+  });
 });
 
 describe('scan() — config files are found below the root (release-test P1)', () => {

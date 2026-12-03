@@ -87,7 +87,7 @@ function skipReasonDetails(): Record<keyof typeof SOURCE_SKIP_REASONS, string[]>
   const buildDirs = [...SOURCE_SKIP_DIRS].filter((d) => d !== '.git').map((d) => `${d}/`);
   return {
     unsupportedType: [
-      `${at}any other file, e.g. notes.txt, README.md, report.ipynb, and`,
+      `${at}any other file, e.g. notes.txt, CHANGELOG.md, report.ipynb, and`,
       `${at}generated lockfiles such as package-lock.json`,
     ],
     configNotListed: [

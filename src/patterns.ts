@@ -187,6 +187,10 @@ export const CONFIG_FILES = [
   '.env', '.env.local',
   'package.json', 'mcp.json', '.mcp.json', '.mcp/config.json',
   'CLAUDE.md',
+  // An agent reads a README before it reads the code, and `scan README.md`
+  // already found a key in one that a directory scan skipped as an
+  // unsupported file type (#410).
+  'README.md',
   '.openclaw/config.json', '.moltbot/config.json',
   'openclaw.json', 'moltbot.json',
   '.cursor/mcp.json', '.vscode/mcp.json', '.windsurf/mcp.json',

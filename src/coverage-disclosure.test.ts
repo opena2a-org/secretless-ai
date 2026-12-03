@@ -121,7 +121,7 @@ describe('the summary discloses what was not looked at', () => {
   it('is NON-GATING: a clean tree with skips still exits 0', async () => {
     const dir = tree({
       'src/app.ts': 'export const x = 1;\n',
-      'README.md': 'no credentials here\n',
+      'CHANGELOG.md': 'no credentials here\n',
       '.github/workflows/ci.yml': 'name: ci\n',
       'node_modules/pkg/index.js': 'module.exports = 1;\n',
     });
