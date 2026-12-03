@@ -8,6 +8,18 @@ was reported clean. `README.md` is now on the built-in config list beside
 `CLAUDE.md`, in every directory the walk enters, and `scan --help` names
 `CHANGELOG.md` as its Markdown example of a file it does not open.
 
+**Named profiles, part 3 of 3 (#181): names across profiles, and a miss that
+names the profile holding the name.** `secret list --all-profiles` lists the
+names each defined profile's store holds and marks the selected one, in text
+or with `--json`; a profile whose store cannot be read is named as NOT READ,
+the others are still listed, and the exit is 1. It cannot be combined with
+`--long`, `--app`, `--needs-rotation` or `--profile` (exit 2). When `secret
+get NAME` or `run --only NAME` finds nothing in the store it uses, the other
+profiles' stores are asked for their names, and each profile that holds the
+name is named with the command that reads it from there; a value is never
+read for this or printed. A store that cannot be read adds no hint.
+`src/profile-hints.test.ts` covers each case.
+
 **Named profiles, part 1 of 3 (#181): a profile is chosen for use, and the
 checks compare against every profile.** The user config
 (`~/.secretless-ai/config.json`) can define `profiles`, each with a `backend`,

@@ -8,8 +8,10 @@
 import { spawn } from 'child_process';
 import type { ChildProcess } from 'child_process';
 import * as path from 'path';
-import { SecretStore, isSettableSecretName, notSettableReason } from './secret-store';
+import { SecretStore, UnmatchedSecretsError, isSettableSecretName, notSettableReason } from './secret-store';
 import type { SecretStoreOptions } from './secret-store';
+import { profileHintLines, profilesHolding, type OpenProfileStore } from './profile-hints';
+import { fixCommand } from './fix-command';
 import { leaksAny, scrubOrDrop } from './redact';
 
 export interface RunOptions extends SecretStoreOptions {
@@ -17,6 +19,8 @@ export interface RunOptions extends SecretStoreOptions {
   only?: string[];
   /** Start the child even when a resolved value is on its command line (`--allow-argv`). */
   allowArgv?: boolean;
+  /** Opens another profile's store, asked for its names on a miss. For tests. */
+  openProfile?: OpenProfileStore;
 }
 
 /**
@@ -39,7 +43,13 @@ export async function runWithSecrets(
   options?: RunOptions,
 ): Promise<number> {
   const store = new SecretStore(options);
-  const secrets = await store.loadSecrets(options?.only);
+  let secrets: Record<string, string>;
+  try {
+    secrets = await store.loadSecrets(options?.only);
+  } catch (err) {
+    if (err instanceof UnmatchedSecretsError) throw await withProfileHints(err, store.profile, options?.openProfile);
+    throw err;
+  }
 
   // A zero count only means "backend failure" when we asked for EVERYTHING and
   // got nothing. With `--only`, a zero count means the filter matched nothing,
@@ -150,6 +160,26 @@ export async function runWithSecrets(
       resolve(1);
     });
   });
+}
+
+/**
+ * The error, with a line for each `--only` name another profile holds, naming
+ * that profile (#181). Names are compared as `--only` compares them, without
+ * case; no value of another profile is read.
+ */
+async function withProfileHints(
+  err: UnmatchedSecretsError,
+  current: string | undefined,
+  open: OpenProfileStore | undefined,
+): Promise<UnmatchedSecretsError> {
+  const found = await profilesHolding(err.unmatched, { current, ignoreCase: true, open });
+  const hints = profileHintLines(found, current, (name, profile) =>
+    `${fixCommand(['run', '--profile', profile, '--only', { names: [name], accepts: isSettableSecretName }], 'secretless-ai')} -- <command>`);
+  if (hints.length === 0) return err;
+  const lines = err.message.split('\n');
+  const at = lines.findIndex((line) => line.startsWith('  Verify:'));
+  lines.splice(at === -1 ? lines.length : at, 0, ...hints, '');
+  return new UnmatchedSecretsError(lines.join('\n'), err.unmatched);
 }
 
 /**
