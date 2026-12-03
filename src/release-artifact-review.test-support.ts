@@ -3,6 +3,7 @@ import { spawnSync } from "child_process";
 import * as fs from "fs";
 import * as net from "net";
 import * as path from "path";
+import { pathToFileURL } from "url";
 import * as zlib from "zlib";
 
 /**
@@ -147,6 +148,7 @@ export function runReview(
     env?: Record<string, string>;
     unset?: string[];
     timeout?: number;
+    nodeArgs?: string[];
   } = {},
 ): Run {
   const env: Record<string, string | undefined> = {
@@ -155,12 +157,16 @@ export function runReview(
     ...(options.env ?? {}),
   };
   for (const name of options.unset ?? []) delete env[name];
-  const run = spawnSync(process.execPath, [options.script ?? SCRIPT, ...args], {
-    encoding: "utf-8",
-    maxBuffer: 64 * 1024 * 1024,
-    timeout: options.timeout ?? 600_000,
-    env,
-  });
+  const run = spawnSync(
+    process.execPath,
+    [...(options.nodeArgs ?? []), options.script ?? SCRIPT, ...args],
+    {
+      encoding: "utf-8",
+      maxBuffer: 64 * 1024 * 1024,
+      timeout: options.timeout ?? 600_000,
+      env,
+    },
+  );
   return {
     status: run.status,
     stdout: run.stdout ?? "",
@@ -324,6 +330,110 @@ export async function advisoryReadOf(
       NO_PROXY: registryHost,
       no_proxy: registryHost,
     },
+  };
+}
+
+/**
+ * The advisories list the stub answers each roster repository's read with:
+ * one advisory, so the script's guard against an empty feed is met, naming a
+ * package no install closure holds, so no own copy is in a vulnerable range.
+ */
+export const STUB_ADVISORIES = [
+  {
+    ghsa_id: "GHSA-0000-0000-0000",
+    state: "published",
+    vulnerabilities: [
+      {
+        package: { ecosystem: "npm", name: "release-review-stub-advisory-package" },
+        vulnerable_version_range: "< 0.0.0",
+      },
+    ],
+  },
+];
+
+export interface StubbedAdvisoryRead {
+  /** Node options for runReview that put the stub in place. */
+  nodeArgs: string[];
+  /** The URLs the review sent to the stub, in order. */
+  urlsRead(): string[];
+}
+
+/**
+ * A review run whose GitHub advisories read is answered on this machine, with
+ * no GH_TOKEN and no request to GitHub. The script is the real one; it starts
+ * with an --import module whose resolve hook hands its `./child-env.mjs`
+ * import a stand-in that re-exports the real module but for fetchChild. The
+ * stand-in's fetch child logs the URL it is given and answers an
+ * api.github.com security-advisories URL with HTTP 200 and `advisories`; any
+ * other URL exits 1, which the script reports as a failed fetch. The
+ * deprecation and registry reads still go to npm as before.
+ */
+export function stubbedAdvisoryRead(
+  advisories: unknown[] = STUB_ADVISORIES,
+): StubbedAdvisoryRead {
+  const dir = fs.mkdtempSync(path.join(tmpRoot, "advisory-stub-"));
+  const log = path.join(dir, "urls.log");
+  fs.writeFileSync(log, "");
+  const answer = JSON.stringify({ status: 200, text: JSON.stringify(advisories) });
+  const program = [
+    'const url = process.env.REVIEW_GET_URL ?? "";',
+    `require("fs").appendFileSync(${JSON.stringify(log)}, url + "\\n");`,
+    'if (!url.startsWith("https://api.github.com/repos/") || !url.includes("/security-advisories?")) {',
+    '  console.error("advisory stub: not an advisories URL: " + url);',
+    "  process.exit(1);",
+    "}",
+    `console.log(${JSON.stringify(answer)});`,
+  ].join("\n");
+
+  const realChildEnv = pathToFileURL(CHILD_ENV_MODULE).href;
+  const standIn = path.join(dir, "child-env.mjs");
+  fs.writeFileSync(
+    standIn,
+    [
+      `import { childEnv } from ${JSON.stringify(realChildEnv)};`,
+      `export * from ${JSON.stringify(realChildEnv)};`,
+      `const PROGRAM = ${JSON.stringify(program)};`,
+      "export function fetchChild(url) {",
+      '  return { command: process.execPath, args: ["-e", PROGRAM], env: childEnv({ REVIEW_GET_URL: url }) };',
+      "}",
+      "",
+    ].join("\n"),
+  );
+
+  // Node resolves the main script through its real path.
+  const redirect = [
+    `const SCRIPT_URL = ${JSON.stringify(pathToFileURL(fs.realpathSync(SCRIPT)).href)};`,
+    `const STAND_IN_URL = ${JSON.stringify(pathToFileURL(standIn).href)};`,
+    "const redirect = (specifier, context) =>",
+    '  specifier === "./child-env.mjs" && context.parentURL === SCRIPT_URL',
+    "    ? { url: STAND_IN_URL, shortCircuit: true }",
+    "    : null;",
+  ].join("\n");
+  const hooks = path.join(dir, "hooks.mjs");
+  fs.writeFileSync(
+    hooks,
+    `${redirect}\nexport async function resolve(specifier, context, next) {\n  return redirect(specifier, context) ?? next(specifier, context);\n}\n`,
+  );
+  // registerHooks runs in the loading thread (Node 22.15 and later);
+  // register, which Node 20 has, runs the hooks module off-thread.
+  const register = path.join(dir, "register.mjs");
+  fs.writeFileSync(
+    register,
+    [
+      'import * as nodeModule from "node:module";',
+      redirect,
+      'if (typeof nodeModule.registerHooks === "function") {',
+      "  nodeModule.registerHooks({ resolve: (specifier, context, next) => redirect(specifier, context) ?? next(specifier, context) });",
+      "} else {",
+      `  nodeModule.register(${JSON.stringify(pathToFileURL(hooks).href)});`,
+      "}",
+      "",
+    ].join("\n"),
+  );
+
+  return {
+    nodeArgs: ["--import", pathToFileURL(register).href],
+    urlsRead: () => fs.readFileSync(log, "utf-8").split("\n").filter((line) => line !== ""),
   };
 }
 
