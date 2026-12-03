@@ -263,6 +263,7 @@ export const VERBS: Readonly<Record<string, VerbSpec>> = {
       '--long': false,
       '--app': true,
       '--needs-rotation': false,
+      '--all-profiles': false,
       '--where': true,
       '--at': true,
       '--json': false,

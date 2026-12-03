@@ -28,6 +28,11 @@ import type { NeedsRotation } from '../secret-exposure';
 import type { RotationOutcome } from '../secret-store';
 import { fixCommand, NAME_PLACEHOLDER, PLACEHOLDER_NAME } from '../fix-command';
 import type { FixNames } from '../fix-command';
+import { openProfileStore, profileHintLines, profilesHolding } from '../profile-hints';
+import type { OpenProfileStore } from '../profile-hints';
+import { definedProfileNames, profileFlagValue, readProfiles, selectProfile } from '../backends/profiles';
+import { backendConfigPath } from '../backends/config';
+import { firstLine } from '../detection-stores';
 
 export interface EnsureShellHookOptions extends InstallShellHookOptions {
   /** The name `secret set` stored, for the `run --only` line. */
@@ -143,12 +148,12 @@ export async function ensureShellHook(options: EnsureShellHookOptions = {}): Pro
 /** Flags read by one subcommand only. Another subcommand refuses them (#172). */
 const SECRET_SUBCOMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   set: ['--description', '--meta', '--from-clipboard', '--keep-clipboard', '--no-shell-hook'],
-  list: ['--long', '--json', '--app', '--needs-rotation'],
+  list: ['--long', '--json', '--app', '--needs-rotation', '--all-profiles'],
   show: ['--json'],
   exposed: ['--where', '--at'],
 };
 const SECRET_SUBCOMMANDS = new Set(['set', 'list', 'show', 'get', 'rm', 'remove', 'delete', 'exposed']);
-const SCOPED_FLAGS = new Set(['--description', '--meta', '--from-clipboard', '--keep-clipboard', '--no-shell-hook', '--long', '--json', '--app', '--needs-rotation', '--where', '--at']);
+const SCOPED_FLAGS = new Set(['--description', '--meta', '--from-clipboard', '--keep-clipboard', '--no-shell-hook', '--long', '--json', '--app', '--needs-rotation', '--all-profiles', '--where', '--at']);
 const VALUE_FLAGS = new Set(['--description', '--meta', '--app', '--where', '--at']);
 
 interface ParsedSecretArgs {
@@ -242,6 +247,76 @@ function printable(text: string): string {
 /** A name a Fix gives `secret set`, printed as `<name>` when `secret set` refuses it. */
 function settable(name: string): FixNames {
   return { names: [name], accepts: isSettableSecretName };
+}
+
+/**
+ * `secret list --all-profiles` (#181): the names each profile's store holds,
+ * whichever profile is selected. A store that cannot be read is named with
+ * the reason, the others are still listed, and the exit is 1.
+ */
+async function listAllProfiles(open: OpenProfileStore, json: boolean): Promise<number> {
+  const config = readProfiles();
+  const names = definedProfileNames(config);
+  let selected: string | undefined;
+  try {
+    selected = selectProfile({ notice: () => {} })?.name;
+  } catch {
+    // A selection that cannot be resolved marks none; every profile is listed.
+  }
+  const rows: Array<{ profile: string; backend: string | null; selected: boolean; secrets: string[] | null; error: string | null }> = [];
+  for (const profile of names) {
+    const spec = config.profiles[profile];
+    const row = { profile, backend: spec?.backend ?? null, selected: profile === selected, secrets: null as string[] | null, error: null as string | null };
+    if (!spec) {
+      row.error = `it ${config.invalid[profile]}`;
+    } else {
+      try {
+        row.secrets = await open(profile).listSecrets();
+      } catch (err) {
+        row.error = firstLine(err);
+      }
+    }
+    rows.push(row);
+  }
+  const failed = rows.some((r) => r.error !== null);
+
+  if (json) {
+    console.log(JSON.stringify({
+      scope: 'all-profiles',
+      profiles: rows.map((r) => ({
+        name: r.profile,
+        backend: r.backend,
+        selected: r.selected,
+        count: r.secrets === null ? null : r.secrets.length,
+        secrets: r.secrets,
+        error: r.error,
+      })),
+    }, null, 2));
+    return failed ? 1 : 0;
+  }
+
+  if (rows.length === 0) {
+    console.log(`\n  No profile is defined in ${escapePathForDisplay(backendConfigPath())}.`);
+    console.log(`  List the store the config names:  ${CLI} secret list\n`);
+    return 0;
+  }
+  console.log();
+  for (const r of rows) {
+    const label = `Profile ${r.profile}${r.backend ? ` (${r.backend} backend${r.selected ? ', selected' : ''})` : ''}`;
+    if (r.error !== null) {
+      console.log(`  ${label}: NOT READ: ${escapeForDisplay(r.error)}`);
+    } else if (r.secrets!.length === 0) {
+      console.log(`  ${label}: no secrets stored`);
+    } else {
+      console.log(`  ${label}: ${r.secrets!.length} secret(s)`);
+      for (const n of r.secrets!) console.log(`    ${escapeForDisplay(n)}`);
+    }
+    console.log();
+  }
+  console.log('  Names only; values are never printed.');
+  if (failed) console.log('  A profile marked NOT READ was not listed, so this list is incomplete.');
+  console.log();
+  return failed ? 1 : 0;
 }
 
 /**
@@ -349,6 +424,8 @@ export interface RunSecretOptions {
   clipboard?: Clipboard;
   /** Environment `secret get` reads for an AI-agent runtime marker. For DI/testing. */
   env?: NodeJS.ProcessEnv;
+  /** Opens a profile's store by name, for `list --all-profiles` and a miss hint. For DI/testing. */
+  openProfile?: OpenProfileStore;
 }
 
 /** True when a value may be arriving on stdin from a pipe or a redirected file. */
@@ -533,7 +610,7 @@ export async function runSecret(args: string[], options: RunSecretOptions = {}):
       // for one field: an exact match on recorded metadata (#172).
       const extra = parsed.rest[0];
       if (extra !== undefined) {
-        console.error(`\n  \`secret list\` takes no arguments other than --long, --json, --app <name> and --needs-rotation, but "${escapeForDisplay(extra)}" was given.`);
+        console.error(`\n  \`secret list\` takes no arguments other than --long, --json, --app <name>, --needs-rotation and --all-profiles, but "${escapeForDisplay(extra)}" was given.`);
         console.error('  It lists every stored name, and it was NOT filtered by that token.');
         console.log(`\n  List all:  ${CLI_BARE} secret list`);
         console.log(`  By app:    ${CLI_BARE} secret list --app <name>`);
@@ -546,6 +623,18 @@ export async function runSecret(args: string[], options: RunSecretOptions = {}):
         return 2;
       }
       const long = parsed.switches.has('--long');
+      if (parsed.switches.has('--all-profiles')) {
+        // Names only, from every profile's store. Descriptions and metadata
+        // are kept beside the store the config names, so they are not
+        // offered here; nor is --profile, which would choose one of them.
+        const other = ['--long', '--app', '--needs-rotation'].find((f) => parsed.switches.has(f) || parsed.values.has(f))
+          ?? (profileFlagValue() !== undefined ? '--profile' : undefined);
+        if (other !== undefined) {
+          console.error(`\n  --all-profiles lists the names of every profile and cannot be combined with ${other}. Nothing was listed.\n`);
+          return 2;
+        }
+        return listAllProfiles(options.openProfile ?? openProfileStore, json);
+      }
       if (parsed.switches.has('--needs-rotation')) {
         return listNeedsRotation(createStore(), { app, long, json });
       }
@@ -757,6 +846,11 @@ export async function runSecret(args: string[], options: RunSecretOptions = {}):
         const value = await store.getSecret(name);
         if (value === undefined) {
           console.error(`  Secret not found: ${name}`);
+          // Another profile that holds the name is named, never its value (#181).
+          const found = await profilesHolding([name], { current: store.profile, open: options.openProfile });
+          for (const line of profileHintLines(found, store.profile, (n, p) => fixCommand(['secret', 'get', storable(n), '--profile', p]))) {
+            console.error(line);
+          }
           return 1;
         }
         process.stdout.write(value);

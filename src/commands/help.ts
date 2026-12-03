@@ -49,6 +49,7 @@ ${banner}${description}
     ${CLI} secret show <NAME>         Description and metadata, never the value
     ${CLI} secret exposed <NAME> --where NOTE  Record that a value was exposed
     ${CLI} secret list --needs-rotation  Exposed secrets not yet rotated (exit 1 if any)
+    ${CLI} secret list --all-profiles  Names held by each profile, never values
     ${CLI} secret get <NAME>          Retrieve a secret value
     ${CLI} secret get --force <NAME>
                                       Retrieve in non-interactive contexts; refused inside an AI agent runtime
