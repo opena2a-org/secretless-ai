@@ -313,6 +313,7 @@ export const VERBS: Readonly<Record<string, VerbSpec>> = {
       '--aim-token': true,
       '--port': true,
       '--grant-file': true,
+      '--agent-atx': true,
       '--policy-file': true,
       '--no-resolve': false,
       '--replay-refusal': false,

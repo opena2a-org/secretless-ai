@@ -147,6 +147,7 @@ HTTP routes:
 | `GET` | `/status` | Uptime, request count, policy count, AIM state |
 | `POST` | `/resolve` | `{agentId, credentialName}` -> `{value}` or 403. Answers 404 until a policy file is loaded ([Write a policy](#write-a-policy)), and under `--no-resolve` |
 | `POST` | `/grant` | `{agentId, atx, grant, operation}` -> `{result}` or 403. Answers 404 until a grant file is loaded ([Grants](#grants-run-an-operation-without-handing-over-the-credential)) |
+| `GET`, `POST`, `PUT`, `PATCH`, `DELETE` | `/g/<grant>/<path>` | The request itself, run under the grant -> the API's status and body, or 403. Answers 404 unless a grant file is loaded and the broker was started with `--agent-atx` ([Point an agent's API base URL at the broker](#point-an-agents-api-base-url-at-the-broker)) |
 
 Both the HTTP port and a Unix socket at `~/.secretless-ai/broker.sock` accept the same routes. The socket is `0600`, same user only.
 
@@ -439,6 +440,7 @@ A `resolve` record holds the `agentId` as sent only when it is at most 128 bytes
 | `aim-rate-limited`, `aim-client-error` | AIM answered 429, or another 4xx (`aim_auth_error`) | AIM's own log for the request |
 | `aim-agent-unknown` | AIM answered 404 for the agent, and the grant was denied (`grant`) | The agent's registration in AIM |
 | `aim-lookup-unavailable` | AIM gave no usable answer for the agent, and the grant was denied (`grant`) | The `aim_auth_error` or `aim_unreachable` records beside it, and `npx secretless-ai broker status` |
+| `proxy-agent-credential-unreadable` | A call to `/g/<grant>/...` came, and the broker could not read the agent's credential from the `--agent-atx` file; the call was refused with a 503 (`proxy`) | `ls -l <the --agent-atx path>`: the file must exist, hold the credential as one JSON object, and be readable by you only ([Point an agent's API base URL at the broker](#point-an-agents-api-base-url-at-the-broker)) |
 | `scanner-unavailable-resolve`, `scanner-unavailable-grant` | The duplicate-member scanner (`@opena2a/atx-verify`) did not load, and the request was refused with a 503 (`error`) | Run `node -e "import('@opena2a/atx-verify').then(() => console.log('ok'))"` where the broker runs: it prints the loader's message |
 | `rule-allow`, `rule-deny` | The rule named in `policyId` allowed or denied (`resolve`) | That rule in your policy file |
 | `rule-default-deny` | No allow rule matched (`resolve`) | [Write a policy](#write-a-policy) |
@@ -486,6 +488,62 @@ Denied requests return HTTP 403 with a reason:
 ```json
 {"error":"Access denied","reason":"No matching allow rule (default deny)"}
 ```
+
+## Point an agent's API base URL at the broker
+
+`/grant` asks the agent to build a request its API client never sends. The proxy route takes that step away: the agent keeps calling its API the way it always has, and only the base URL changes. A call to `/g/<grant>/<path>` runs as an operation under `grant://<grant>`, with the checks, the audit record and the denial of `/grant`. The broker is the one place that holds the credential and adds it.
+
+Put the agent's signed ATX credential in a file that only you can read, and name it at start, beside a grant file ([Grants](#grants-run-an-operation-without-handing-over-the-credential)):
+
+```bash
+chmod 600 ~/.secretless-ai/agent.atx.json
+npx secretless-ai broker start --agent-atx ~/.secretless-ai/agent.atx.json
+```
+
+The start screen prints one more row when the route is on:
+
+```
+  Proxy:        on, http://127.0.0.1:19421/g/<grant>/
+```
+
+The agent's API base URL is then `http://127.0.0.1:19421/g/<grant>`, and the bearer token it sends is the broker token:
+
+```bash
+TOK=$(cat ~/.secretless-ai/broker.token)
+curl -s -H "Authorization: Bearer $TOK" \
+  "http://127.0.0.1:19421/g/orders-db/orders?customer=c-123"
+```
+
+```json
+{"rows":[{"id":1,"customer":"c-123","total":42}]}
+```
+
+With the grant file above, the API at `https://api.orders.example.com` received `GET /orders?customer=c-123` with the scoped token, and the agent received the API's status and body. For an agent that reads its settings from the environment, set the variable its client reads the base URL from to `http://127.0.0.1:19421/g/orders-db`, and the one it reads its API key or bearer token from to the content of `~/.secretless-ai/broker.token`. Each start of the broker writes a new token.
+
+How a request becomes an operation:
+
+| Part of the request | What the broker does with it |
+|---------------------|------------------------------|
+| `Authorization: Bearer <broker token>` | Checked as on every route. Without it the answer is 401. It is never sent to the API |
+| `<grant>`, the first segment after `/g/` | The grant `grant://<grant>`, as written. A grant the grant file does not name is denied |
+| Method | `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. Any other answers 405 |
+| The path after the grant | The operation's path, `/` when there is none. A path that would leave the binding's `audience` is denied and nothing is sent |
+| Query | The operation's query. A parameter that appears twice answers 400 |
+| Body | Sent on as JSON. The request must carry `Content-Type: application/json`, or the answer is 415. A body that repeats a member, or is not JSON, answers 400. The limit is 64 KB |
+
+What is not forwarded:
+
+- **Request headers.** No header the agent sends reaches the API, `Authorization`, `Cookie` and `X-Api-Key` included. The broker builds the request's headers itself: `Authorization` with the scoped token, `Accept: application/json`, and `Content-Type: application/json` when there is a body.
+- **Bodies that are not JSON.** A form, a file upload or plain text is refused with a 415 and not sent.
+- **Response headers.** The answer carries the API's status and body and none of its headers. A body the broker could read as JSON comes back as `application/json`, and any other as `text/plain`. Streamed and binary responses are not supported.
+
+Things to know:
+
+- One broker serves one agent through this route: the agent whose credential is in the `--agent-atx` file. Other agents keep using `/grant`.
+- The file must exist at start and must not be readable or writable by other users, or the broker does not start. It is read again on each call, so a renewed credential written to the same path is used without a restart. When a call finds the file missing, open to other users, or not a credential, the answer is a 503 and the audit log records `proxy-agent-credential-unreadable`.
+- A denial is `403 {"error":"denied"}`, as on `/grant`, with the reason in the audit log's `grant` event. A 403 that the API itself answers comes back with the API's body.
+- Without `--agent-atx`, or without a grant file, `/g/` answers 404. With `--agent-atx` and no grant file, the start screen prints `Proxy: off, no grant file`.
+- `broker status` does not report the route. The `Proxy:` row of the start screen is where it appears.
 
 ## Stop
 
