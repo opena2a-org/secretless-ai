@@ -316,7 +316,7 @@ describe('broker try (in process)', () => {
     expect(code).not.toBe(0);
     expect(text).toContain(NOTICE);
     expect(text).toContain(REFUSAL_WORDS);
-    expect(text).toContain('provider-error');
+    expect(text).toContain('provider-refused');
     expect(text).toContain('{"error":"denied"}');
     expect(text).not.toContain(CLOSING);
     expect(fs.readdirSync(tmpRoot)).toEqual([]);

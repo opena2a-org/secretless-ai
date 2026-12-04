@@ -37,6 +37,7 @@ import { GrantPolicy } from './grant-policy';
 import { MapProviderRegistry } from './cpi/registry';
 import { ExchangeProvider } from './cpi/exchange';
 import { HttpsTokenExchangeTransport } from './cpi/http-transport';
+import { EXCHANGE_ADAPTERS } from './cpi/adapters';
 import { brokerPublicJwk, type BrokerSigningKey } from './cpi/assertion';
 import type { ProviderRegistry } from './cpi/types';
 import { parseJsonRefusingDuplicates } from './strict-json';
@@ -105,7 +106,13 @@ const PUBLIC_KEY_KEYS = new Set(['algorithm', 'publicKeyHex', 'keyId']);
 const CRL_KEYS = new Set(['entries']);
 const CRL_ENTRY_KEYS = new Set(['agentId', 'reason']);
 const ASSERTION_KEYS = new Set(['issuer', 'keyId', 'keyFile']);
-const PROVIDER_KEYS = new Set(['mode', 'tokenEndpoint']);
+const PROVIDER_KEYS = new Set(['mode', 'tokenEndpoint', 'adapter', 'adapterOptions', 'clientId']);
+
+/** A provider of the `providers` section, as the loader builds its ExchangeProvider. */
+interface ProviderEntry {
+  tokenEndpoint: string;
+  clientId?: string;
+}
 
 /** The CPI modes the protocol names and this build has no provider for. */
 const UNIMPLEMENTED_PROVIDER_MODES = new Set(['retrieve', 'assume']);
@@ -182,7 +189,7 @@ export async function loadGrantConfig(file: string): Promise<GrantConfig> {
 
     const anchors = readTrust(root.trust);
     const assertion = readAssertion(root.assertion, path.dirname(path.resolve(file)));
-    const endpoints = readProviders(root.providers);
+    const entries = readProviders(root.providers);
     if (!Array.isArray(root.bindings)) {
       throw new Error(
         `bindings must be an array of grant bindings, not ${describe(root.bindings)}. An empty ` +
@@ -204,8 +211,11 @@ export async function loadGrantConfig(file: string): Promise<GrantConfig> {
 
     const transport = new HttpsTokenExchangeTransport();
     const providers = new MapProviderRegistry();
-    for (const [id, tokenEndpoint] of endpoints) {
-      providers.register(id, new ExchangeProvider({ tokenEndpoint }, signingKey, transport));
+    for (const [id, entry] of entries) {
+      const config = entry.clientId === undefined
+        ? { tokenEndpoint: entry.tokenEndpoint }
+        : { tokenEndpoint: entry.tokenEndpoint, clientId: entry.clientId };
+      providers.register(id, new ExchangeProvider(config, signingKey, transport));
     }
 
     return {
@@ -214,7 +224,7 @@ export async function loadGrantConfig(file: string): Promise<GrantConfig> {
       policy,
       providers,
       bindingCount: policy.size,
-      providerCount: endpoints.size,
+      providerCount: entries.size,
       assertionKeyFile: assertion.keyFile,
       assertionPublicKeyFile: publicKeyFile,
       assertionKeyCreated: key.created,
@@ -419,8 +429,14 @@ function readAssertion(
   return { issuer: raw.issuer, keyId: raw.keyId, keyFile };
 }
 
-/** The `providers` section as provider id -> token endpoint. Builds nothing yet. */
-function readProviders(raw: unknown): Map<string, string> {
+/**
+ * The `providers` section as provider id -> token endpoint and client id. Builds nothing yet.
+ *
+ * A provider names its token endpoint either as written (`tokenEndpoint`) or through an
+ * adapter (`adapter` and `adapterOptions`), which builds it. Either way the endpoint takes the
+ * same checks.
+ */
+function readProviders(raw: unknown): Map<string, ProviderEntry> {
   if (!isRecord(raw)) {
     throw new Error(
       `providers must be an object mapping a provider id to its configuration, e.g. ` +
@@ -428,14 +444,17 @@ function readProviders(raw: unknown): Map<string, string> {
       `not ${describe(raw)}. An empty object is accepted when there are no bindings.`,
     );
   }
-  const endpoints = new Map<string, string>();
+  const entries = new Map<string, ProviderEntry>();
   for (const [id, value] of Object.entries(raw)) {
     const label = `providers[${JSON.stringify(id)}]`;
     if (id === '') {
       throw new Error(`providers has an empty provider id. A binding names its provider by this id.`);
     }
     if (!isRecord(value)) {
-      throw new Error(`${label} must be an object with mode and tokenEndpoint, not ${describe(value)}`);
+      throw new Error(
+        `${label} must be an object with mode and tokenEndpoint (or adapter and adapterOptions), ` +
+        `not ${describe(value)}`,
+      );
     }
     refuseUnknownKeys(label, value, PROVIDER_KEYS);
 
@@ -448,15 +467,80 @@ function readProviders(raw: unknown): Map<string, string> {
     if (value.mode !== 'exchange') {
       throw new Error(`${label}: mode must be "exchange", not ${describe(value.mode)}.`);
     }
-    endpoints.set(id, readTokenEndpoint(label, value.tokenEndpoint));
+    const entry: ProviderEntry = { tokenEndpoint: readProviderEndpoint(label, value) };
+    if (value.clientId !== undefined) {
+      if (!isNonEmptyString(value.clientId)) {
+        throw new Error(
+          `${label}: clientId must be a non-empty string, the client id the identity provider ` +
+          `registered for the broker, not ${describe(value.clientId)}. Omit it to send the ` +
+          `exchange without client authentication.`,
+        );
+      }
+      entry.clientId = value.clientId;
+    }
+    entries.set(id, entry);
   }
-  return endpoints;
+  return entries;
 }
 
-function readTokenEndpoint(label: string, raw: unknown): string {
+/** Where the broker's guide documents the adapters and their options. */
+const ADAPTER_GUIDE = 'docs/use-cases/run-broker.md';
+
+/** A provider's token endpoint: `tokenEndpoint` as written, or the one its adapter builds. */
+function readProviderEndpoint(label: string, value: Record<string, unknown>): string {
+  const written = value.tokenEndpoint !== undefined;
+  const adapted = value.adapter !== undefined;
+  if (written && adapted) {
+    throw new Error(
+      `${label}: takes either tokenEndpoint or adapter, not both. Each names the token ` +
+      `endpoint, and with both the file would say two things about one provider.`,
+    );
+  }
+  if (!adapted) {
+    if (value.adapterOptions !== undefined) {
+      throw new Error(`${label}: adapterOptions is read only with adapter. Name the adapter, or remove it.`);
+    }
+    if (!written) {
+      throw new Error(
+        `${label}: needs tokenEndpoint, the URL of the provider's OAuth token endpoint, or ` +
+        `adapter and adapterOptions, which build it. It has neither.`,
+      );
+    }
+    return readTokenEndpoint(label, value.tokenEndpoint);
+  }
+
+  // The error names the value written and no adapter: the list would put a vendor's name into
+  // the core's text. The guide lists them.
+  const adapter = typeof value.adapter === 'string' ? EXCHANGE_ADAPTERS.get(value.adapter) : undefined;
+  if (!adapter) {
+    throw new Error(
+      `${label}: adapter ${describe(value.adapter)} is not an adapter this build has. The ` +
+      `adapters and their options are listed in ${ADAPTER_GUIDE}.`,
+    );
+  }
+  if (!isRecord(value.adapterOptions)) {
+    throw new Error(
+      `${label}: adapterOptions must be an object of the adapter's options, not ` +
+      `${describe(value.adapterOptions)}. ${ADAPTER_GUIDE} lists them.`,
+    );
+  }
+  let built: string;
+  try {
+    built = adapter.tokenEndpoint(value.adapterOptions);
+  } catch (err) {
+    throw new Error(`${label}: adapterOptions: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  return readTokenEndpoint(label, built, 'the token endpoint the adapter builds from adapterOptions');
+}
+
+/**
+ * Check a token endpoint. `field` names it in the error: `tokenEndpoint` when the file writes
+ * it, a phrase when an adapter built it.
+ */
+function readTokenEndpoint(label: string, raw: unknown, field = 'tokenEndpoint'): string {
   if (!isNonEmptyString(raw)) {
     throw new Error(
-      `${label}: tokenEndpoint must be the URL of the provider's OAuth token endpoint, not ` +
+      `${label}: ${field} must be the URL of the provider's OAuth token endpoint, not ` +
       `${describe(raw)}.`,
     );
   }
@@ -464,18 +548,18 @@ function readTokenEndpoint(label: string, raw: unknown): string {
   try {
     url = new URL(raw);
   } catch {
-    throw new Error(`${label}: tokenEndpoint is not a URL.`);
+    throw new Error(`${label}: ${field} is not a URL.`);
   }
   if (url.username !== '' || url.password !== '') {
     throw new Error(
-      `${label}: tokenEndpoint must not carry a user name or password. The broker would not ` +
+      `${label}: ${field} must not carry a user name or password. The broker would not ` +
       `send them, and a grant file is not a place to keep one.`,
     );
   }
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
     throw new Error(
-      `${label}: tokenEndpoint must be an https URL. The broker sends its signed assertion ` +
+      `${label}: ${field} must be an https URL. The broker sends its signed assertion ` +
       `there and receives the scoped token back, and over plain http both cross the network ` +
       `readable. http is accepted for a loopback address only (localhost, 127.0.0.1, [::1]).`,
     );
