@@ -570,7 +570,10 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
   },
   broker: {
     summary: 'Control the credential broker daemon.',
-    usage: ['start [options]', 'stop', 'status', 'try [--replay-refusal]'],
+    usage: [
+      'start [options]', 'stop', 'status', 'try [--replay-refusal]',
+      'issuer export --out <dir> [--grant-file <path>] [--no-previous]',
+    ],
     flags: {
       '--aim-url': ['<url>', 'AIM server URL for identity verification'],
       '--aim-token': ['<token>', 'Bearer token for AIM auth (or env SECRETLESS_AIM_TOKEN)'],
@@ -579,6 +582,8 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
       '--policy-file': ['<path>', 'Policy file path (turns on POST /resolve)'],
       '--no-resolve': 'Keep POST /resolve off (default policy file not read)',
       '--replay-refusal': 'try only: replay the stand-in token endpoint\'s refusal',
+      '--out': ['<dir>', 'issuer export only: folder the two files are written under'],
+      '--no-previous': 'issuer export only: leave the previous key out of the key set',
     },
     notes: [
       'POST /grant and POST /resolve are on only when their files load. With no',
@@ -593,6 +598,10 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
       'token endpoint and API, then watch one refused:',
       `  ${CLI} broker try`,
       `  ${CLI} broker try --replay-refusal`,
+      '',
+      'Write the discovery document and key set a verifier reads the broker\'s keys',
+      'from, for the grant file named or ~/.secretless-ai/broker-grants.json:',
+      `  ${CLI} broker issuer export --out <dir>`,
     ],
   },
   vault: {

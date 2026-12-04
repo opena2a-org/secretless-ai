@@ -67,6 +67,36 @@ export interface GrantConfig {
   assertionPublicKeyFile: string;
   /** True when this load created the key, so no identity provider can trust it yet. */
   assertionKeyCreated: boolean;
+  /** The file's `assertion.issuer`: the `iss` of every assertion the broker signs. */
+  assertionIssuer: string;
+  /** The file's `assertion.keyId`: the `kid` of every assertion the broker signs. */
+  assertionKeyId: string;
+}
+
+/**
+ * Where the public half of the key that was in use before the last key change is kept, beside
+ * the key file. `writePublicJwk` writes it; the issuer export (src/broker/issuer.ts) reads it.
+ */
+export function previousPublicKeyFile(keyFile: string): string {
+  return `${keyFile}.previous.pub.json`;
+}
+
+/**
+ * The members of a JWK that state a public key, for every key type: an Ed25519 key carries
+ * `kty`, `crv` and `x`. A member not named here is not copied, so a private member (`d`, and
+ * for other key types `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k`, `priv`) never reaches a file
+ * that is published.
+ */
+const PUBLIC_JWK_MEMBERS = ['kty', 'crv', 'x', 'y', 'n', 'e', 'pub', 'kid', 'use', 'alg'];
+
+/** The public members of `jwk` that are strings, in a fixed order, and nothing else of it. */
+export function publicJwkMembers(jwk: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const name of PUBLIC_JWK_MEMBERS) {
+    const value = jwk[name];
+    if (typeof value === 'string') out[name] = value;
+  }
+  return out;
 }
 
 const ENVELOPE_KEYS = new Set(['version', 'trust', 'assertion', 'providers', 'bindings']);
@@ -170,7 +200,7 @@ export async function loadGrantConfig(file: string): Promise<GrantConfig> {
       privateKey: key.privateKey,
     };
     const publicKeyFile = `${assertion.keyFile}.pub.json`;
-    writePublicJwk(publicKeyFile, signingKey);
+    writePublicJwk(publicKeyFile, previousPublicKeyFile(assertion.keyFile), signingKey);
 
     const transport = new HttpsTokenExchangeTransport();
     const providers = new MapProviderRegistry();
@@ -188,6 +218,8 @@ export async function loadGrantConfig(file: string): Promise<GrantConfig> {
       assertionKeyFile: assertion.keyFile,
       assertionPublicKeyFile: publicKeyFile,
       assertionKeyCreated: key.created,
+      assertionIssuer: assertion.issuer,
+      assertionKeyId: assertion.keyId,
     };
   } catch (err) {
     if (err instanceof InstallationFault) throw err;
@@ -515,15 +547,49 @@ function loadOrCreateAssertionKey(keyFile: string): { privateKey: crypto.KeyObje
  *
  * Derived from the private key on every load and rewritten when it differs, so the file
  * cannot fall behind a rotated key or a changed `keyId`.
+ *
+ * When the key itself changed (the file holds a JWK whose `x` is not the new key's), the JWK
+ * that was there is first written to `previousFile` with the time of this load, as
+ * `{ "retiredAt": "<ISO time>", "jwk": { ... } }`. An assertion the old key signed is still in
+ * use until it expires, and the issuer export keeps the old public key in the key set for
+ * that long. A change of `kid` alone is the same key under a new name and leaves
+ * `previousFile` as it is. One previous key is kept: a second key change replaces it.
  */
-function writePublicJwk(file: string, key: BrokerSigningKey): void {
-  const content = `${JSON.stringify(brokerPublicJwk(key), null, 2)}\n`;
+function writePublicJwk(file: string, previousFile: string, key: BrokerSigningKey): void {
+  const jwk = brokerPublicJwk(key);
+  const content = `${JSON.stringify(jwk, null, 2)}\n`;
+  let existing: string | undefined;
   try {
-    if (fs.readFileSync(file, 'utf-8') === content) return;
+    existing = fs.readFileSync(file, 'utf-8');
   } catch {
     // Absent or unreadable: write it.
   }
+  if (existing === content) return;
+
+  const replaced = existing === undefined ? undefined : replacedPublicJwk(existing, jwk);
+  if (replaced !== undefined) {
+    const previous = { retiredAt: new Date().toISOString(), jwk: replaced };
+    fs.writeFileSync(previousFile, `${JSON.stringify(previous, null, 2)}\n`, { mode: 0o644 });
+  }
   fs.writeFileSync(file, content, { mode: 0o644 });
+}
+
+/**
+ * The public members of the JWK in `existing`, when it states another key than `current`.
+ * Undefined when `existing` is not a JWK, or is the same key.
+ */
+function replacedPublicJwk(
+  existing: string,
+  current: Record<string, unknown>,
+): Record<string, string> | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(existing);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(parsed) || !isNonEmptyString(parsed.x) || parsed.x === current.x) return undefined;
+  return publicJwkMembers(parsed);
 }
 
 /** Refuse an object carrying a key this build does not read. */

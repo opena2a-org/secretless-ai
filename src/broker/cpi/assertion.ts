@@ -74,6 +74,18 @@ function base64url(input: Buffer | string): string {
 }
 
 /**
+ * The signature algorithm of the broker's compact assertion, as the JWS `alg` name: the
+ * assertion's header carries it, the public JWK the broker publishes carries it, and the
+ * issuer's discovery document lists it (src/broker/issuer.ts).
+ *
+ * How it is replaced: change this one constant and the key type that
+ * `loadOrCreateAssertionKey` (src/broker/grant-config.ts) makes and checks. The signature is
+ * made by `crypto.sign(null, ...)`, which takes the algorithm from the key, so no other line
+ * names it. The hybrid form below states the algorithm of each of its two entries itself.
+ */
+export const BROKER_SIGNING_ALG = 'EdDSA';
+
+/**
  * The latest issue time a mint function accepts, in seconds since the epoch:
  * 9999-12-31T23:59:59Z, the last second a four-digit year can state.
  *
@@ -107,7 +119,7 @@ export function mintBrokerAssertion(
   nowSeconds: number = Math.floor(Date.now() / 1000),
   jti: string = crypto.randomBytes(16).toString('hex'),
 ): string {
-  const header = { alg: 'EdDSA', typ: 'JWT', kid: key.kid };
+  const header = { alg: BROKER_SIGNING_ALG, typ: 'JWT', kid: key.kid };
   const signingInput = `${base64url(JSON.stringify(header))}.${base64url(
     JSON.stringify(buildAssertionClaims(ctx, binding, key.issuer, nowSeconds, jti)),
   )}`;
@@ -196,7 +208,7 @@ function buildAssertionClaims(
 export function brokerPublicJwk(key: BrokerSigningKey): Record<string, unknown> {
   const pub = crypto.createPublicKey(key.privateKey);
   const jwk = pub.export({ format: 'jwk' }) as Record<string, unknown>;
-  return { ...jwk, kid: key.kid, use: 'sig', alg: 'EdDSA' };
+  return { ...jwk, kid: key.kid, use: 'sig', alg: BROKER_SIGNING_ALG };
 }
 
 // --- post-quantum suite (ML-DSA-65, RFC 9964) -----------------------------------

@@ -1,6 +1,7 @@
 import * as path from 'path';
 import { startDaemon, stopDaemon, getLiveDaemonStatus } from '../broker/daemon';
 import { runTry } from '../broker/try';
+import { runBrokerIssuer } from './broker-issuer';
 import { TOKEN_FILE } from '../broker/server';
 import type { BrokerRoutes } from '../broker/types';
 import { formatUptime } from './utils';
@@ -129,6 +130,10 @@ export async function runBroker(args: string[]): Promise<number> {
       return 0;
     }
 
+    case 'issuer':
+      // The discovery document and key set a verifier reads (src/broker/issuer.ts).
+      return runBrokerIssuer(args.slice(1));
+
     case 'try': {
       // One grant end to end against local stand-ins (src/broker/try.ts). It takes one flag;
       // a start option here would read as a setting the run does not use.
@@ -159,6 +164,7 @@ export async function runBroker(args: string[]): Promise<number> {
       console.log('    start    Start the credential broker daemon (foreground)');
       console.log('    stop     Stop the running broker daemon');
       console.log('    status   Show broker daemon status');
+      console.log('    issuer   Write the files a verifier reads the broker\'s keys from (issuer export --out <dir>)');
       console.log('    try      Run one grant end to end on this machine, against local stand-ins\n');
       console.log('  Start options:');
       console.log('    --aim-url <url>        AIM server URL for identity verification');
