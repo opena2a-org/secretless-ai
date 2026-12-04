@@ -315,6 +315,7 @@ export const VERBS: Readonly<Record<string, VerbSpec>> = {
       '--grant-file': true,
       '--policy-file': true,
       '--no-resolve': false,
+      '--replay-refusal': false,
     },
     unknownFlags: 'reject',
   },

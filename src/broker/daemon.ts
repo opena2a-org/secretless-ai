@@ -284,8 +284,14 @@ async function loadGrants(grantFile: string | undefined): Promise<GrantConfig | 
  * The audit logger and the AIM client are built here and handed to both the grant resolver
  * and the server, so a grant decision lands in the same log as every other broker event and
  * is checked against the same AIM the `/resolve` path asks.
+ *
+ * Exported for `broker try` (src/broker/try.ts), which builds its broker from the same
+ * dependencies on paths and a port of its own, without the PID file and signal handlers of
+ * `startDaemon`. Not part of the package's exports.
+ *
+ * @internal
  */
-function grantDependencies(
+export function grantDependencies(
   config: BrokerConfig,
   grants: GrantConfig,
 ): NonNullable<ConstructorParameters<typeof BrokerServer>[1]> {

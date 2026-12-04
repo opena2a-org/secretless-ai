@@ -131,6 +131,7 @@ ${banner}${description}
     ${CLI} broker start        Start the credential broker daemon
     ${CLI} broker stop         Stop the running broker daemon
     ${CLI} broker status       Show broker daemon status
+    ${CLI} broker try          Watch one grant work end to end, against local stand-ins
 
   Session Management:
     ${CLI} warm                Warm biometric session (Touch ID)

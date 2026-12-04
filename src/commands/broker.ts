@@ -1,5 +1,6 @@
 import * as path from 'path';
 import { startDaemon, stopDaemon, getLiveDaemonStatus } from '../broker/daemon';
+import { runTry } from '../broker/try';
 import { TOKEN_FILE } from '../broker/server';
 import type { BrokerRoutes } from '../broker/types';
 import { formatUptime } from './utils';
@@ -127,6 +128,24 @@ export async function runBroker(args: string[]): Promise<number> {
       return 0;
     }
 
+    case 'try': {
+      // One grant end to end against local stand-ins (src/broker/try.ts). It takes one flag;
+      // a start option here would read as a setting the run does not use.
+      let replayRefusal = false;
+      for (const arg of args.slice(1)) {
+        if (arg === '--replay-refusal') {
+          replayRefusal = true;
+        } else {
+          console.error(
+            `\n  broker try does not take ${escapeForDisplay(arg)}. Its one option is ` +
+            '--replay-refusal, which replays the stand-in\'s refusal.\n',
+          );
+          return EXIT_USAGE;
+        }
+      }
+      return runTry({ replayRefusal });
+    }
+
     case '--help':
     case '-h':
     default: {
@@ -134,11 +153,12 @@ export async function runBroker(args: string[]): Promise<number> {
       if (isUnknown) {
         console.error(`\n  Unknown broker command: ${escapeForDisplay(subcommand)}`);
       }
-      console.log('\n  Usage: secretless-ai broker <start|stop|status>\n');
+      console.log('\n  Usage: secretless-ai broker <start|stop|status|try>\n');
       console.log('  Commands:');
       console.log('    start    Start the credential broker daemon (foreground)');
       console.log('    stop     Stop the running broker daemon');
-      console.log('    status   Show broker daemon status\n');
+      console.log('    status   Show broker daemon status');
+      console.log('    try      Run one grant end to end on this machine, against local stand-ins\n');
       console.log('  Start options:');
       console.log('    --aim-url <url>        AIM server URL for identity verification');
       console.log('    --aim-token <token>    Bearer token for AIM auth (or env SECRETLESS_AIM_TOKEN)');
@@ -149,6 +169,9 @@ export async function runBroker(args: string[]): Promise<number> {
       console.log(`${wrapWords(ROUTE_RULE, '  ', 80).join('\n')}\n`);
       console.log('  Serve grants only:');
       console.log('    secretless-ai broker start --grant-file <path> --no-resolve\n');
+      console.log('  Watch a grant work, then watch one refused (no broker files are read or written):');
+      console.log('    secretless-ai broker try');
+      console.log('    secretless-ai broker try --replay-refusal\n');
       // Asked for, the usage is the answer. With no subcommand nothing ran,
       // so that exits EXIT_USAGE as an unknown one does (#127).
       return subcommand === '--help' || subcommand === '-h' ? 0 : EXIT_USAGE;
