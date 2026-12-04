@@ -287,3 +287,139 @@ describe('AimClient auth', () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+describe('AimClient lookupAgent', () => {
+  let server: http.Server;
+  let baseUrl: string;
+  let requests: string[];
+  /** Responses left open by the agent that never answers, ended after each test. */
+  let held: http.ServerResponse[];
+
+  const known = { agentId: 'known-agent', trustScore: 0.7, capabilities: ['read'], verified: true };
+
+  beforeEach(async () => {
+    requests = [];
+    held = [];
+    server = http.createServer((req, res) => {
+      requests.push(req.url ?? '');
+      const send = (status: number, body: string) => {
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(body);
+      };
+      switch (req.url) {
+        case '/api/v1/agents/known-agent':
+          return send(200, JSON.stringify(known));
+        case '/api/v1/agents/unknown-agent':
+          return send(404, JSON.stringify({ error: 'Not found' }));
+        case '/api/v1/agents/down-agent':
+          return send(503, JSON.stringify({ error: 'unavailable' }));
+        case '/api/v1/agents/server-error-agent':
+          return send(500, '');
+        case '/api/v1/agents/unauthorized-agent':
+          return send(401, JSON.stringify({ error: 'unauthorized' }));
+        case '/api/v1/agents/forbidden-agent':
+          return send(403, JSON.stringify({ error: 'forbidden' }));
+        case '/api/v1/agents/limited-agent':
+          return send(429, JSON.stringify({ error: 'slow down' }));
+        case '/api/v1/agents/no-id-agent':
+          return send(200, JSON.stringify({ trustScore: 0.9, verified: true }));
+        case '/api/v1/agents/null-agent':
+          return send(200, 'null');
+        case '/api/v1/agents/not-json-agent':
+          return send(200, 'not json');
+        // Raw text: JSON.stringify cannot produce a repeated member.
+        case '/api/v1/agents/duplicate-agent':
+          return send(200, '{"agentId":"duplicate-agent","verified":false,"verified":true}');
+        case '/api/v1/agents/large-agent':
+          return send(200, JSON.stringify({ agentId: 'large-agent', pad: 'x'.repeat(1024 * 1024 + 1) }));
+        case '/api/v1/agents/silent-agent':
+          held.push(res);
+          return;
+        default:
+          return send(404, '');
+      }
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  });
+
+  afterEach(async () => {
+    for (const res of held) res.destroy();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  it('answers found with the identity for a 2xx body that names the agent, and caches it', async () => {
+    const client = new AimClient(baseUrl);
+    expect(await client.lookupAgent('known-agent')).toEqual({ outcome: 'found', identity: known });
+    expect(client.cacheSize).toBe(1);
+    expect(await client.lookupAgent('known-agent')).toEqual({ outcome: 'found', identity: known });
+    expect(requests).toEqual(['/api/v1/agents/known-agent']);
+    // getAgentIdentity reads the same cache.
+    expect(await client.getAgentIdentity('known-agent')).toEqual(known);
+    expect(requests).toHaveLength(1);
+  });
+
+  it('answers unknown for a 404, and does not cache it', async () => {
+    const client = new AimClient(baseUrl);
+    expect(await client.lookupAgent('unknown-agent')).toEqual({ outcome: 'unknown' });
+    expect(client.cacheSize).toBe(0);
+    expect(await client.lookupAgent('unknown-agent')).toEqual({ outcome: 'unknown' });
+    expect(requests).toHaveLength(2);
+  });
+
+  it.each([
+    ['a 503', 'down-agent'],
+    ['a 500', 'server-error-agent'],
+    ['a 401', 'unauthorized-agent'],
+    ['a 403', 'forbidden-agent'],
+    ['a 429', 'limited-agent'],
+    ['a 2xx body with no agentId', 'no-id-agent'],
+    ['a 2xx body that is not an object', 'null-agent'],
+    ['a 2xx body that is not JSON', 'not-json-agent'],
+    ['a 2xx body that repeats a member', 'duplicate-agent'],
+    ['a 2xx body over the size limit', 'large-agent'],
+  ])('answers unavailable for %s, and does not cache it', async (_label, agent) => {
+    const client = new AimClient(baseUrl);
+    expect(await client.lookupAgent(agent)).toEqual({ outcome: 'unavailable' });
+    expect(client.cacheSize).toBe(0);
+    expect(await client.lookupAgent(agent)).toEqual({ outcome: 'unavailable' });
+    expect(requests).toEqual([`/api/v1/agents/${agent}`, `/api/v1/agents/${agent}`]);
+    // getAgentIdentity answers as it always has: no identity.
+    expect(await client.getAgentIdentity(agent)).toBeUndefined();
+  });
+
+  it('answers unavailable when nothing listens', async () => {
+    const offline = new AimClient('http://127.0.0.1:1');
+    expect(await offline.lookupAgent('any-agent')).toEqual({ outcome: 'unavailable' });
+    expect(offline.cacheSize).toBe(0);
+  });
+
+  it('answers unavailable when AIM never answers', async () => {
+    const client = new AimClient(baseUrl);
+    expect(await client.lookupAgent('silent-agent')).toEqual({ outcome: 'unavailable' });
+    expect(client.cacheSize).toBe(0);
+  }, 15_000);
+
+  it('still calls onAuthError for each 4xx, and for no other answer', async () => {
+    const statuses: number[] = [];
+    const client = new AimClient(baseUrl, { onAuthError: ({ status }) => statuses.push(status) });
+    for (const agent of ['unauthorized-agent', 'forbidden-agent', 'unknown-agent', 'limited-agent', 'down-agent', 'known-agent']) {
+      await client.lookupAgent(agent);
+    }
+    expect(statuses).toEqual([401, 403, 404, 429]);
+  });
+
+  it('sends the bearer token on a lookup', async () => {
+    let seen: string | undefined;
+    server.removeAllListeners('request');
+    server.on('request', (req: http.IncomingMessage, res: http.ServerResponse) => {
+      seen = req.headers.authorization;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(known));
+    });
+    const token = `test-${Math.random().toString(36).slice(2)}`;
+    const client = new AimClient(baseUrl, { authToken: token });
+    expect((await client.lookupAgent('known-agent')).outcome).toBe('found');
+    expect(seen === `Bearer ${token}`).toBe(true);
+  });
+});

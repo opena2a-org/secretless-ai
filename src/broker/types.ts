@@ -94,6 +94,11 @@ export const GRANT_AUDIT_REASONS = [
   // The verifier threw.
   'atx-verifier-error',
   'aim-agent-unverified',
+  // AIM is configured and answered 404 for the agent.
+  'aim-agent-unknown',
+  // AIM is configured and gave no usable answer for the agent (no answer, a timeout, a 5xx, any
+  // other 4xx, a body that is too large, repeats a member or names no agent).
+  'aim-lookup-unavailable',
   'aim-lookup-error',
   'grant-reference-invalid',
   // The grant policy denied, by the predicate that decided.

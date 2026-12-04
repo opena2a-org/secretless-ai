@@ -6,7 +6,7 @@ import * as http from 'http';
 import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
-import { formatAimStatus, routeRows } from './broker';
+import { AIM_UNREACHABLE_NOTE, formatAimStatus, routeRows } from './broker';
 import { socketPathMaxBytes } from '../broker/daemon';
 
 describe('formatAimStatus', () => {
@@ -484,6 +484,16 @@ describe('broker start serves POST /resolve only when it loads a policy file (bu
 
     const status = run(['broker', 'status']);
     expect(status.stdout).toContain('\n  Resolve:      off, no policy file\n  Policies:     0\n');
+  }, TIMEOUT_MS);
+
+  it('prints, under the AIM: row, that grants are denied while a configured AIM does not answer', async () => {
+    const aimUrl = `http://127.0.0.1:${await freePort()}`;
+
+    const screen = await brokerStart(['--aim-url', aimUrl]);
+
+    expect(rowAfter(screen, 'AIM:')).toBe('                Grants are denied until AIM answers.');
+    expect(AIM_UNREACHABLE_NOTE).toBe('                Grants are denied until AIM answers.');
+    expect(screen.split('\n').filter((l) => l === AIM_UNREACHABLE_NOTE)).toHaveLength(1);
   }, TIMEOUT_MS);
 
   it('(b) with the default policy file and --no-resolve: /resolve answers 404', async () => {

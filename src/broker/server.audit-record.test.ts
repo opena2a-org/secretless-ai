@@ -247,6 +247,28 @@ describe('T4: the fixed-text writers write codes', () => {
     expect(records(b, 'aim_unreachable').map((r) => r.reason)).toEqual(['aim-unreachable']);
   });
 
+  it('T4: /resolve with an AIM that does not answer decides as with no identity, as it always has', async () => {
+    const plain = fakeValue();
+    const b = await startBroker({
+      rules: [
+        rule('allow-plain', 'agent-*', 'PLAIN_KEY', 'allow'),
+        rule('allow-trust', 'agent-*', 'TRUST_KEY', 'allow', { minTrustScore: 0.5 }),
+      ],
+      resolver: values({ PLAIN_KEY: plain, TRUST_KEY: fakeValue() }),
+      aimUrl: `http://127.0.0.1:${await closedPort()}`,
+    });
+
+    // A rule that asks nothing of the identity is served; one that asks for a trust score is
+    // decided with no identity. A grant would be denied here; /resolve is not.
+    expect(await resolveOn(b, 'agent-one', 'PLAIN_KEY')).toEqual({ status: 200, json: { value: plain } });
+    expect(lastResolve(b)).toMatchObject({ result: 'allowed', reason: 'rule-allow' });
+    expect(await resolveOn(b, 'agent-one', 'TRUST_KEY')).toEqual({
+      status: 403,
+      json: { error: 'Access denied', reason: 'Trust score required (min 0.5) but no agent identity available' },
+    });
+    expect(lastResolve(b)).toMatchObject({ result: 'denied', reason: 'rule-trust-score-no-identity' });
+  });
+
   it('T4: an allowed name the resolver holds no value for is recorded as credential-not-found', async () => {
     const b = await startBroker({ rules: [rule('allow-any', 'agent-any', '*', 'allow')], resolver: values({}) });
 

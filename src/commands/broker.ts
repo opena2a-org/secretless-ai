@@ -74,6 +74,7 @@ export async function runBroker(args: string[]): Promise<number> {
         // `broker status` and `broker stop` read.
         console.log(`  Token file:   ${escapeForDisplay(TOKEN_FILE)}`);
         console.log(`  AIM:          ${formatAimStatus(info.aimConfigured, info.aimReachable)}${aimUrl ? ` — ${aimUrl}` : ''}`);
+        if (info.aimConfigured && !info.aimReachable) console.log(AIM_UNREACHABLE_NOTE);
         for (const row of routeRows(info.routes, info.policyCount, { policyFileNamed: policyFile !== undefined })) {
           console.log(row);
         }
@@ -178,6 +179,9 @@ export async function runBroker(args: string[]): Promise<number> {
     }
   }
 }
+
+/** Printed under the AIM: row of the start screen when a configured AIM did not answer at start. */
+export const AIM_UNREACHABLE_NOTE = '                Grants are denied until AIM answers.';
 
 export function formatAimStatus(configured: boolean, reachable: boolean): string {
   if (!configured) return 'not configured';

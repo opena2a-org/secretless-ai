@@ -42,11 +42,11 @@ const BROKER_CODES = [
 ];
 
 describe('AUDIT_REASONS', () => {
-  it('T1: is the 32 grant codes in their order, then the 31 broker codes', () => {
-    expect(GRANT_AUDIT_REASONS).toHaveLength(32);
+  it('T1: is the 34 grant codes in their order, then the 31 broker codes', () => {
+    expect(GRANT_AUDIT_REASONS).toHaveLength(34);
     expect(BROKER_CODES).toHaveLength(31);
     expect(AUDIT_REASONS).toEqual([...GRANT_AUDIT_REASONS, ...BROKER_CODES]);
-    expect(AUDIT_REASONS).toHaveLength(63);
+    expect(AUDIT_REASONS).toHaveLength(65);
   });
 
   it('T1: every code is lowercase words joined by hyphens', () => {
