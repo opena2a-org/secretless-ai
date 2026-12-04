@@ -314,7 +314,7 @@ The response carries the downstream status and body, and nothing about where it 
 Before the call is made, the broker checks, in order:
 
 1. The credential's signature, expiry, issuer and revocation against `trust`.
-2. With `--aim-url`, that AIM does not report the agent as unverified.
+2. With `--aim-url`, that AIM answers for the agent and reports it as verified. An agent AIM answers 404 for is denied, and so is every request AIM gives no usable answer for.
 3. The binding's `match` predicates against the verified credential. A version 1.0 credential is denied here: its signature does not cover the capabilities and OASB level that bindings match on.
 
 Every denial is the same `403 {"error":"denied"}`, so an agent learns nothing about the policy from it. The reason is in the audit log, in the request's `grant` event. The `grant` event holds the reason as a code that names the check that decided, such as `atx-revoked` or `policy-trust-class-missing` (`GRANT_AUDIT_REASONS` in `src/broker/types.ts` lists every code). The `grant` event names the agent by its verified DID once the credential verifies; before that, the `grant` event holds the agent id only when it is a DID. The `grant` event holds the grant only when the grant file names it, and holds `unparsed:<length>` in place of any other agent id or grant. A request the broker cannot parse gets a 400 that says what is missing.
@@ -359,7 +359,9 @@ Three possible AIM states:
 |--------|---------|
 | `not configured` | `--aim-url` was not passed |
 | `configured (reachable)` | AIM responded to `/health` at startup |
-| `configured (unreachable)` | `--aim-url` set but AIM did not respond. Trust-score / capability constraints will never be satisfied until AIM comes back |
+| `configured (unreachable)` | `--aim-url` set but AIM did not respond. Trust-score / capability constraints will never be satisfied, and every grant is denied, until AIM comes back |
+
+With `--aim-url` set, every grant is denied while AIM cannot answer for the agent: when it does not answer, times out, answers 5xx or a 4xx other than 404, or sends a body the broker cannot read as the agent's identity. `broker start` prints `Grants are denied until AIM answers.` under the `AIM:` row when AIM did not answer at start. `/resolve` is not changed: it decides as with no identity.
 
 If AIM returns 4xx on agent identity lookups (typically 401 from a missing or bad token), an `aim_auth_error` event lands in `~/.secretless-ai/broker-audit.log` with the status and URL. Check the audit log if your trust-score rules appear to never match.
 
@@ -388,6 +390,8 @@ A `resolve` record holds the `agentId` as sent only when it is at most 128 bytes
 | `aim-unauthorized`, `aim-forbidden` | AIM answered 401 or 403 to the broker (`aim_auth_error`) | The `--aim-token` value |
 | `aim-not-found` | AIM answered 404: it holds no agent by the id the broker looked up (`aim_auth_error`) | The agent's registration in AIM, and the `agentId` the agent sends |
 | `aim-rate-limited`, `aim-client-error` | AIM answered 429, or another 4xx (`aim_auth_error`) | AIM's own log for the request |
+| `aim-agent-unknown` | AIM answered 404 for the agent, and the grant was denied (`grant`) | The agent's registration in AIM |
+| `aim-lookup-unavailable` | AIM gave no usable answer for the agent, and the grant was denied (`grant`) | The `aim_auth_error` or `aim_unreachable` records beside it, and `npx secretless-ai broker status` |
 | `scanner-unavailable-resolve`, `scanner-unavailable-grant` | The duplicate-member scanner (`@opena2a/atx-verify`) did not load, and the request was refused with a 503 (`error`) | Run `node -e "import('@opena2a/atx-verify').then(() => console.log('ok'))"` where the broker runs: it prints the loader's message |
 | `rule-allow`, `rule-deny` | The rule named in `policyId` allowed or denied (`resolve`) | That rule in your policy file |
 | `rule-default-deny` | No allow rule matched (`resolve`) | [Write a policy](#write-a-policy) |

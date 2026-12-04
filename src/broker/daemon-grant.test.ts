@@ -12,6 +12,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as http from 'http';
+import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
 
@@ -131,6 +132,15 @@ function brokerRequest(
     req.on('error', reject);
     req.end(data);
   });
+}
+
+/** A loopback port nothing listens on. */
+async function closedPort(): Promise<number> {
+  const probe = net.createServer();
+  await new Promise<void>((resolve) => { probe.listen(0, '127.0.0.1', resolve); });
+  const { port } = probe.address() as net.AddressInfo;
+  await new Promise<void>((resolve) => { probe.close(() => resolve()); });
+  return port;
 }
 
 function readAudit(file: string): Array<Record<string, unknown>> {
@@ -387,6 +397,202 @@ describe('POST /grant on a broker started by startDaemon', () => {
     expect(tokenRequests).toHaveLength(0);
     const denied = readAudit(path.join(dir, 'audit.log')).filter((e) => e.eventType === 'grant');
     expect(denied.map((e) => e.reason)).toEqual(['aim-agent-unverified']);
+  });
+
+  /**
+   * A stand-in AIM whose /health answers 200 and whose lookups are answered by `answers`, one per
+   * lookup in order. The URL of each lookup is pushed to `lookups`.
+   */
+  async function standInAim(
+    answers: Array<(res: http.ServerResponse) => void>,
+    lookups: string[] = [],
+    headers: Array<string | undefined> = [],
+  ): Promise<string> {
+    let next = 0;
+    const aim = await listen((req, _body, res) => {
+      if (req.url === '/health') {
+        sendJson(res, 200, { status: 'healthy' });
+        return;
+      }
+      lookups.push(req.url ?? '');
+      headers.push(req.headers.authorization);
+      const answer = answers[next++];
+      if (answer) answer(res);
+      else sendJson(res, 500, { error: 'no answer planned' });
+    });
+    extraServers.push(aim.server);
+    return aim.origin;
+  }
+
+  const raw = (status: number, text: string) => (res: http.ServerResponse) => {
+    res.writeHead(status, { 'Content-Type': 'application/json' });
+    res.end(text);
+  };
+
+  async function grantOnce(): Promise<{ status: number; text: string; json: any }> {
+    return brokerRequest(
+      path.join(dir, 'broker.sock'), 'POST', '/grant', brokerToken(),
+      grantRequest(signedAtx(issuerKey)),
+    );
+  }
+
+  function grantReasons(): unknown[] {
+    return readAudit(path.join(dir, 'audit.log'))
+      .filter((e) => e.eventType === 'grant')
+      .map((e) => e.reason);
+  }
+
+  it('denies every grant while a configured AIM cannot be reached, and makes no exchange', async () => {
+    const aimUrl = `http://127.0.0.1:${await closedPort()}`;
+    server = await startDaemon(daemonOptions({ grantFile: writeGrantFile(), aimUrl }));
+
+    const res = await grantOnce();
+
+    expect(res.status).toBe(403);
+    expect(res.json).toEqual({ error: 'denied' });
+    expect(tokenRequests).toHaveLength(0);
+    expect(apiCalls).toHaveLength(0);
+    expect(grantReasons()).toEqual(['aim-lookup-unavailable']);
+  });
+
+  it('denies an agent the configured AIM answers 404 for, and makes no exchange', async () => {
+    const lookups: string[] = [];
+    const aimUrl = await standInAim([(res) => sendJson(res, 404, { error: 'not found' })], lookups);
+    server = await startDaemon(daemonOptions({ grantFile: writeGrantFile(), aimUrl }));
+
+    const res = await grantOnce();
+
+    expect(res.status).toBe(403);
+    expect(res.json).toEqual({ error: 'denied' });
+    expect(lookups).toEqual([`/api/v1/agents/${AGENT_ID}`]);
+    expect(tokenRequests).toHaveLength(0);
+    expect(apiCalls).toHaveLength(0);
+    expect(grantReasons()).toEqual(['aim-agent-unknown']);
+  });
+
+  it('denies a grant when AIM answers 503, a body with a repeated member, or a body with no agentId', async () => {
+    const lookups: string[] = [];
+    const aimUrl = await standInAim(
+      [
+        (res) => sendJson(res, 503, { error: 'unavailable' }),
+        raw(200, `{"agentId":"${AGENT_ID}","verified":false,"capabilities":[],"verified":true}`),
+        (res) => sendJson(res, 200, { trustScore: 0.9, capabilities: [], verified: true }),
+      ],
+      lookups,
+    );
+    server = await startDaemon(daemonOptions({ grantFile: writeGrantFile(), aimUrl }));
+
+    for (let i = 0; i < 3; i++) {
+      const res = await grantOnce();
+      expect(res.status).toBe(403);
+      expect(res.json).toEqual({ error: 'denied' });
+    }
+
+    expect(lookups).toHaveLength(3);
+    expect(tokenRequests).toHaveLength(0);
+    expect(apiCalls).toHaveLength(0);
+    expect(grantReasons()).toEqual([
+      'aim-lookup-unavailable',
+      'aim-lookup-unavailable',
+      'aim-lookup-unavailable',
+    ]);
+  });
+
+  it('denies a grant when AIM answers 401, and still records the AIM auth error', async () => {
+    const aimUrl = await standInAim([(res) => sendJson(res, 401, { error: 'unauthorized' })]);
+    server = await startDaemon(daemonOptions({ grantFile: writeGrantFile(), aimUrl }));
+
+    const res = await grantOnce();
+
+    expect(res.status).toBe(403);
+    expect(res.json).toEqual({ error: 'denied' });
+    expect(tokenRequests).toHaveLength(0);
+    const audit = readAudit(path.join(dir, 'audit.log'));
+    expect(audit.filter((e) => e.eventType === 'grant').map((e) => e.reason)).toEqual(['aim-lookup-unavailable']);
+    expect(audit.filter((e) => e.eventType === 'aim_auth_error').map((e) => e.reason)).toEqual(['aim-unauthorized']);
+  });
+
+  it('serves a grant for an agent AIM answers as verified, as before', async () => {
+    const lookups: string[] = [];
+    const aimUrl = await standInAim(
+      [(res) => sendJson(res, 200, { agentId: AGENT_ID, trustScore: 0.9, capabilities: [], verified: true })],
+      lookups,
+    );
+    server = await startDaemon(daemonOptions({ grantFile: writeGrantFile(), aimUrl }));
+
+    const res = await grantOnce();
+
+    expect(res.status).toBe(200);
+    expect(res.json.result.status).toBe(200);
+    expect(lookups).toEqual([`/api/v1/agents/${AGENT_ID}`]);
+    expect(tokenRequests).toHaveLength(1);
+    expect(grantReasons()).toEqual(['resolved-exchange']);
+  });
+
+  it('serves a grant with no AIM lookup when no AIM URL is configured', async () => {
+    const lookups: string[] = [];
+    // A stand-in AIM is running, but the broker is not told about it.
+    await standInAim([(res) => sendJson(res, 404, {})], lookups);
+    server = await startDaemon(daemonOptions({ grantFile: writeGrantFile() }));
+
+    const res = await grantOnce();
+
+    expect(res.status).toBe(200);
+    expect(lookups).toEqual([]);
+    expect(tokenRequests).toHaveLength(1);
+    expect(grantReasons()).toEqual(['resolved-exchange']);
+  });
+
+  it('writes the AIM bearer token to no audit line, no answer to the agent, and no output', async () => {
+    const aimToken = crypto.randomBytes(24).toString('hex');
+    const headers: Array<string | undefined> = [];
+    const aimUrl = await standInAim(
+      [
+        (res) => sendJson(res, 401, { error: 'unauthorized' }),
+        (res) => sendJson(res, 404, { error: 'not found' }),
+        (res) => sendJson(res, 503, { error: 'unavailable' }),
+        (res) => sendJson(res, 200, { agentId: AGENT_ID, trustScore: 0.9, capabilities: [], verified: true }),
+      ],
+      [],
+      headers,
+    );
+    const out: string[] = [];
+    const collect = (...a: unknown[]) => { out.push(a.map(String).join(' ')); };
+    const spies = [
+      vi.spyOn(console, 'log').mockImplementation(collect),
+      vi.spyOn(console, 'info').mockImplementation(collect),
+      vi.spyOn(console, 'warn').mockImplementation(collect),
+      vi.spyOn(console, 'error').mockImplementation(collect),
+      vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => {
+        out.push(String(chunk));
+        return true;
+      }),
+      vi.spyOn(process.stderr, 'write').mockImplementation((chunk: string | Uint8Array) => {
+        out.push(String(chunk));
+        return true;
+      }),
+    ];
+    const answers: string[] = [];
+    try {
+      server = await startDaemon(daemonOptions({ grantFile: writeGrantFile(), aimUrl, aimToken }));
+      for (let i = 0; i < 4; i++) answers.push((await grantOnce()).text);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+
+    // The token was sent to AIM on each lookup, so the checks below are not vacuous.
+    expect(headers).toHaveLength(4);
+    expect(headers.every((h) => h === `Bearer ${aimToken}`)).toBe(true);
+    expect(grantReasons()).toEqual([
+      'aim-lookup-unavailable',
+      'aim-agent-unknown',
+      'aim-lookup-unavailable',
+      'resolved-exchange',
+    ]);
+    const auditText = fs.readFileSync(path.join(dir, 'audit.log'), 'utf-8');
+    expect(auditText.includes(aimToken), 'the AIM token reached the audit log').toBe(false);
+    expect(answers.join('\n').includes(aimToken), 'the AIM token reached the agent').toBe(false);
+    expect(out.join('\n').includes(aimToken), 'the AIM token reached stdout or stderr').toBe(false);
   });
 
   it('startDaemon prints nothing on a grant start', async () => {

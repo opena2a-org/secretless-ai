@@ -12,7 +12,7 @@ import type {
   AtxVerifier,
   ResolutionContext,
 } from '@opena2a/atx-verify' with { 'resolution-mode': 'import' };
-import type { AimClient } from './aim-client';
+import type { AgentLookup, AimClient } from './aim-client';
 import type { AuditLogger } from './audit';
 import { generateBrokerSigningKey } from './cpi/assertion';
 import { ExchangeProvider } from './cpi/exchange';
@@ -78,8 +78,18 @@ function fails(): never {
 const verifying = (result: AtxVerificationResult): AtxVerifier => ({ verify: () => result });
 
 function aimSaying(verified: boolean): AimClient {
+  const identity = { agentId: CTX.agentId, trustScore: 0.9, capabilities: [], verified };
   return {
-    getAgentIdentity: async () => ({ agentId: CTX.agentId, trustScore: 0.9, capabilities: [], verified }),
+    getAgentIdentity: async () => identity,
+    lookupAgent: async (): Promise<AgentLookup> => ({ outcome: 'found', identity }),
+  } as unknown as AimClient;
+}
+
+/** An AIM whose lookup ends with `outcome`, and that has no identity to give. */
+function aimAnswering(outcome: 'unknown' | 'unavailable'): AimClient {
+  return {
+    getAgentIdentity: async () => undefined,
+    lookupAgent: async (): Promise<AgentLookup> => ({ outcome }),
   } as unknown as AimClient;
 }
 
@@ -168,9 +178,17 @@ const ENDINGS: Array<[string, () => Scenario, string]> = [
   ['an ATX that verifies with no context', () => ({ verifier: verifying({ valid: true }) }), 'atx-rejected'],
   ['a verifier that throws', () => ({ verifier: { verify: fails } }), 'atx-verifier-error'],
   ['an agent AIM reports as not verified', () => ({ aim: aimSaying(false) }), 'aim-agent-unverified'],
+  ['an agent AIM answers it does not know', () => ({ aim: aimAnswering('unknown') }), 'aim-agent-unknown'],
+  [
+    'an AIM that gives no usable answer for the agent',
+    () => ({ aim: aimAnswering('unavailable') }),
+    'aim-lookup-unavailable',
+  ],
   [
     'an AIM lookup that throws',
-    () => ({ aim: { getAgentIdentity: async () => fails() } as unknown as AimClient }),
+    () => ({
+      aim: { getAgentIdentity: async () => fails(), lookupAgent: async () => fails() } as unknown as AimClient,
+    }),
     'aim-lookup-error',
   ],
   ['a grant string that is not a grant reference', () => ({ grant: 'secret://vault/payments' }), 'grant-reference-invalid'],
