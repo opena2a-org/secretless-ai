@@ -20,6 +20,7 @@ const BROKER_CODES = [
   'auth-refused-http',
   'scanner-unavailable-resolve',
   'scanner-unavailable-grant',
+  'proxy-agent-credential-unreadable',
   'rule-allow',
   'rule-deny',
   'rule-default-deny',
@@ -42,11 +43,11 @@ const BROKER_CODES = [
 ];
 
 describe('AUDIT_REASONS', () => {
-  it('T1: is the 34 grant codes in their order, then the 31 broker codes', () => {
+  it('T1: is the 34 grant codes in their order, then the 32 broker codes', () => {
     expect(GRANT_AUDIT_REASONS).toHaveLength(34);
-    expect(BROKER_CODES).toHaveLength(31);
+    expect(BROKER_CODES).toHaveLength(32);
     expect(AUDIT_REASONS).toEqual([...GRANT_AUDIT_REASONS, ...BROKER_CODES]);
-    expect(AUDIT_REASONS).toHaveLength(65);
+    expect(AUDIT_REASONS).toHaveLength(66);
   });
 
   it('T1: every code is lowercase words joined by hyphens', () => {

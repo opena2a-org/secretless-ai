@@ -25,6 +25,7 @@ export async function runBroker(args: string[]): Promise<number> {
       let port: number | undefined;
       let policyFile: string | undefined;
       let grantFile: string | undefined;
+      let agentAtxFile: string | undefined;
       let noResolve = false;
 
       for (let i = 1; i < args.length; i++) {
@@ -46,6 +47,8 @@ export async function runBroker(args: string[]): Promise<number> {
           policyFile = path.resolve(args[++i]);
         } else if (args[i] === '--grant-file' && args[i + 1]) {
           grantFile = path.resolve(args[++i]);
+        } else if (args[i] === '--agent-atx' && args[i + 1]) {
+          agentAtxFile = path.resolve(args[++i]);
         } else if (args[i] === '--no-resolve') {
           noResolve = true;
         }
@@ -65,7 +68,9 @@ export async function runBroker(args: string[]): Promise<number> {
       console.log('  Starting credential broker daemon...');
 
       try {
-        const server = await startDaemon({ aimUrl, aimToken, httpPort: port, policyFile, grantFile, noResolve });
+        const server = await startDaemon({
+          aimUrl, aimToken, httpPort: port, policyFile, grantFile, noResolve, agentAtxFile,
+        });
         const info = server.getStatus();
         console.log('  Broker is running.\n');
         console.log(`  PID:          ${info.pid}`);
@@ -79,6 +84,7 @@ export async function runBroker(args: string[]): Promise<number> {
         for (const row of routeRows(info.routes, info.policyCount, { policyFileNamed: policyFile !== undefined })) {
           console.log(row);
         }
+        if (agentAtxFile !== undefined) console.log(proxyRow(info.routes, info.httpPort));
         console.log('\n  Press Ctrl+C to stop.\n');
         // The broker runs in this process, in the foreground. Returning here
         // would hand an exit code to the dispatcher, whose process.exit() ends
@@ -171,11 +177,15 @@ export async function runBroker(args: string[]): Promise<number> {
       console.log('    --aim-token <token>    Bearer token for AIM auth (or env SECRETLESS_AIM_TOKEN)');
       console.log('    --port <port>          HTTP port (default: 19421)');
       console.log('    --grant-file <path>    Grant file path (turns on POST /grant)');
+      console.log('    --agent-atx <path>     Agent credential file (turns on /g/<grant>/)');
       console.log('    --policy-file <path>   Policy file path (turns on POST /resolve)');
       console.log('    --no-resolve           Keep POST /resolve off (default policy file not read)\n');
       console.log(`${wrapWords(ROUTE_RULE, '  ', 80).join('\n')}\n`);
       console.log('  Serve grants only:');
       console.log('    secretless-ai broker start --grant-file <path> --no-resolve\n');
+      console.log('  Serve one agent\'s API calls under its grants. The agent sets its API base URL');
+      console.log('  to http://127.0.0.1:<port>/g/<grant> and sends the broker token as its bearer:');
+      console.log('    secretless-ai broker start --grant-file <path> --agent-atx <path>\n');
       console.log('  Watch a grant work, then watch one refused (no broker files are read or written):');
       console.log('    secretless-ai broker try');
       console.log('    secretless-ai broker try --replay-refusal\n');
@@ -255,6 +265,17 @@ export function routeRows(
   }
 
   return rows;
+}
+
+/**
+ * The `Proxy:` row of the start screen, printed when `--agent-atx` was passed. The proxy route
+ * is served only beside grants, so without them the row says why it is off. `/status` does not
+ * report the route, so `broker status` prints no such row.
+ */
+export function proxyRow(routes: BrokerRoutes, httpPort: number): string {
+  return routes.grant.served
+    ? `  Proxy:        on, http://127.0.0.1:${httpPort}/g/<grant>/`
+    : '  Proxy:        off, no grant file';
 }
 
 function countOf(n: number, noun: string): string {

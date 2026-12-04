@@ -1,0 +1,844 @@
+/**
+ * The proxy route, `/g/<grant>/<path>`, on the broker an operator starts.
+ *
+ * Every broker here is started by `startDaemon` from files on disk, as in daemon-grant.test.ts:
+ * a grant file, and the agent's credential in a file named with `agentAtxFile`. The token
+ * endpoint and the API are local HTTP servers, so the exchange and the downstream call travel
+ * over the transports a deployment uses. The API records the method, URL, headers and body of
+ * every request it receives.
+ *
+ * Every value that stands for a credential is made when the test runs, and a check on one
+ * compares to a boolean, so a failure prints the message and never the value.
+ */
+
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import * as crypto from 'crypto';
+import * as fs from 'fs';
+import * as http from 'http';
+import * as net from 'net';
+import * as os from 'os';
+import * as path from 'path';
+
+import { startDaemon, type DaemonOptions } from './daemon';
+import type { BrokerServer } from './server';
+import { parseProxyTarget } from './proxy';
+import type { Atx } from '@opena2a/atx-verify' with { 'resolution-mode': 'import' };
+
+// @opena2a/atx-verify is ESM-only and this file compiles as CommonJS, so its values load
+// through require(esm), as in daemon-grant.test.ts.
+const { canonicalPayloadV11 } = require('@opena2a/atx-verify') as typeof import(
+  '@opena2a/atx-verify',
+  { with: { 'resolution-mode': 'import' } }
+);
+
+const ISSUER = 'did:opena2a:authority:issuer.test';
+const AGENT_ID = 'aim_orders_reader';
+const AGENT_DID = 'did:opena2a:agent:acme/orders-reader';
+const ROWS = { rows: [{ id: 1, customer: 'c-1', total: 42 }] };
+
+interface IssuerKey {
+  privateKey: crypto.KeyObject;
+  pubHex: string;
+}
+
+function makeIssuerKey(): IssuerKey {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const jwk = publicKey.export({ format: 'jwk' }) as { x: string };
+  return { privateKey, pubHex: Buffer.from(jwk.x, 'base64url').toString('hex') };
+}
+
+function isoSeconds(offsetMs: number): string {
+  return new Date(Date.now() + offsetMs).toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+/** A signed credential that is valid on the wall clock, which is the clock a started daemon uses. */
+function signedAtx(key: IssuerKey, overrides: Partial<Atx> = {}): Atx {
+  const atx: Atx = {
+    atcVersion: '1.1',
+    agentId: AGENT_ID,
+    agentDid: AGENT_DID,
+    version: '1.0.0',
+    contentHash: 'sha256:abc123',
+    buildAttestation: 'sha256:def456',
+    issuerDid: ISSUER,
+    issuerChain: [ISSUER],
+    trustLevel: 4,
+    trustScore: 0.95,
+    issuedAt: isoSeconds(-3_600_000),
+    expiresAt: isoSeconds(3_600_000),
+    capabilities: ['orders:read'],
+    scanSummary: { oasbLevel: 'L2' },
+    signatures: [],
+    ...overrides,
+  };
+  const sig = crypto.sign(null, canonicalPayloadV11(atx), key.privateKey);
+  atx.signatures = [{ keyId: 'test#ed25519', algorithm: 'Ed25519', value: sig.toString('base64') }];
+  return atx;
+}
+
+type Handler = (req: http.IncomingMessage, body: string, res: http.ServerResponse) => void;
+
+/** Start a local HTTP server on an ephemeral loopback port. */
+async function listen(handler: Handler): Promise<{ server: http.Server; origin: string }> {
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => chunks.push(c));
+    req.on('end', () => handler(req, Buffer.concat(chunks).toString('utf-8'), res));
+  });
+  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  const { port } = server.address() as { port: number };
+  return { server, origin: `http://127.0.0.1:${port}` };
+}
+
+function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(body));
+}
+
+/** A loopback port nothing listens on. */
+async function freePort(): Promise<number> {
+  const probe = net.createServer();
+  await new Promise<void>((resolve) => { probe.listen(0, '127.0.0.1', resolve); });
+  const { port } = probe.address() as net.AddressInfo;
+  await new Promise<void>((resolve) => { probe.close(() => resolve()); });
+  return port;
+}
+
+interface Answer {
+  status: number;
+  text: string;
+  json: any;
+  headers: http.IncomingHttpHeaders;
+}
+
+/**
+ * One request to the broker as an agent's API client would send it: the method, path, headers
+ * and body are the caller's, and nothing is added but Content-Length.
+ */
+function request(
+  target: { socketPath: string } | { port: number },
+  method: string,
+  urlPath: string,
+  headers: Record<string, string>,
+  body?: string,
+): Promise<Answer> {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        ...('socketPath' in target ? { socketPath: target.socketPath } : { host: '127.0.0.1', port: target.port }),
+        path: urlPath,
+        method,
+        agent: false,
+        headers: body === undefined ? headers : { ...headers, 'Content-Length': String(Buffer.byteLength(body)) },
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf-8');
+          let json: unknown;
+          try {
+            json = JSON.parse(text);
+          } catch {
+            json = undefined;
+          }
+          resolve({ status: res.statusCode ?? 0, text, json, headers: res.headers });
+        });
+      },
+    );
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+function readAudit(file: string): Array<Record<string, unknown>> {
+  return fs
+    .readFileSync(file, 'utf-8')
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
+interface ApiCall {
+  method: string;
+  url: string;
+  headers: http.IncomingHttpHeaders;
+  body: string;
+}
+
+describe('the proxy route /g/<grant>/<path> on a broker started by startDaemon', () => {
+  let dir: string;
+  let issuerKey: IssuerKey;
+  let scopedToken: string;
+  let idp: { server: http.Server; origin: string };
+  let api: { server: http.Server; origin: string };
+  let tokenRequests: number;
+  let apiCalls: ApiCall[];
+  let server: BrokerServer | undefined;
+
+  const socketPath = () => path.join(dir, 'broker.sock');
+  const auditFile = () => path.join(dir, 'audit.log');
+  const atxFile = () => path.join(dir, 'agent.atx.json');
+
+  function daemonOptions(extra: Partial<DaemonOptions> = {}): DaemonOptions {
+    return {
+      httpPort: 0,
+      socketPath: socketPath(),
+      noResolve: true,
+      auditLog: auditFile(),
+      pidFile: path.join(dir, 'broker.pid'),
+      tokenFile: path.join(dir, 'broker.token'),
+      ...extra,
+    };
+  }
+
+  function writeGrantFile(): string {
+    const file = path.join(dir, 'grants.json');
+    fs.writeFileSync(file, JSON.stringify({
+      version: 1,
+      trust: {
+        trustedIssuers: [ISSUER],
+        publicKeys: [{ algorithm: 'Ed25519', publicKeyHex: issuerKey.pubHex }],
+      },
+      assertion: {
+        issuer: 'https://broker.example.test',
+        keyId: 'broker-key-1',
+        keyFile: path.join(dir, 'assertion.key'),
+      },
+      providers: {
+        'orders-idp': { mode: 'exchange', tokenEndpoint: `${idp.origin}/oauth2/v1/token` },
+      },
+      bindings: [
+        {
+          grant: 'grant://orders-db',
+          match: { trustClass: 'orders:read', minTrustLevel: 3, oasbLevel: '>=L2' },
+          resolve: {
+            mode: 'exchange',
+            providerId: 'orders-idp',
+            scope: 'orders.read',
+            audience: api.origin,
+            ttlSeconds: 300,
+          },
+        },
+      ],
+    }, null, 2));
+    return file;
+  }
+
+  /** The agent's credential, in a file only this user can read. */
+  function writeAtxFile(content: string = JSON.stringify(signedAtx(issuerKey)), mode = 0o600): string {
+    fs.writeFileSync(atxFile(), content, { mode });
+    fs.chmodSync(atxFile(), mode);
+    return atxFile();
+  }
+
+  /** A broker with the proxy route on: a grant file and the agent's credential file. */
+  async function startProxy(extra: Partial<DaemonOptions> = {}): Promise<void> {
+    server = await startDaemon(daemonOptions({
+      grantFile: writeGrantFile(),
+      agentAtxFile: writeAtxFile(),
+      ...extra,
+    }));
+  }
+
+  function brokerToken(): string {
+    return fs.readFileSync(path.join(dir, 'broker.token'), 'utf-8');
+  }
+
+  /** A proxied call over the socket with the broker token, as the guide tells a client to send it. */
+  function proxied(
+    method: string,
+    urlPath: string,
+    opts: { headers?: Record<string, string>; body?: string } = {},
+  ): Promise<Answer> {
+    return request(
+      { socketPath: socketPath() },
+      method,
+      urlPath,
+      { Authorization: `Bearer ${brokerToken()}`, ...opts.headers },
+      opts.body,
+    );
+  }
+
+  function auditReasons(eventType: string): unknown[] {
+    return readAudit(auditFile()).filter((e) => e.eventType === eventType).map((e) => e.reason);
+  }
+
+  beforeEach(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'proxy-daemon-'));
+    issuerKey = makeIssuerKey();
+    // Made here and never written to a file: the value that must reach the API and nothing else.
+    scopedToken = crypto.randomBytes(24).toString('hex');
+    tokenRequests = 0;
+    apiCalls = [];
+    server = undefined;
+
+    idp = await listen((req, _body, res) => {
+      if (req.method !== 'POST' || req.url !== '/oauth2/v1/token') {
+        sendJson(res, 404, { error: 'not_found' });
+        return;
+      }
+      tokenRequests++;
+      sendJson(res, 200, { access_token: scopedToken, token_type: 'Bearer', expires_in: 300 });
+    });
+    api = await listen((req, body, res) => {
+      apiCalls.push({ method: req.method ?? '', url: req.url ?? '', headers: req.headers, body });
+      const pathname = (req.url ?? '').split('?')[0];
+      if (pathname === '/plain') {
+        res.writeHead(200, { 'Content-Type': 'text/plain', 'X-Downstream-Trace': 'trace-1', 'Set-Cookie': 'sid=1' });
+        res.end('plain text answer');
+      } else if (pathname === '/missing') {
+        sendJson(res, 404, { error: 'no such order' });
+      } else if (pathname === '/empty') {
+        res.writeHead(204);
+        res.end();
+      } else {
+        res.writeHead(200, { 'Content-Type': 'application/json', 'X-Downstream-Trace': 'trace-1' });
+        res.end(JSON.stringify(ROWS));
+      }
+    });
+  });
+
+  afterEach(async () => {
+    if (server) await server.stop();
+    for (const s of [idp.server, api.server]) {
+      await new Promise<void>((resolve) => { s.close(() => resolve()); });
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const receivedScoped = (call: ApiCall) => call.headers.authorization === `Bearer ${scopedToken}`;
+
+  describe('a: the route', () => {
+    it('GET /g/orders-db/orders?customer=c-1 answers with the API\'s status and body, and the API saw the scoped credential', async () => {
+      await startProxy();
+
+      const res = await proxied('GET', '/g/orders-db/orders?customer=c-1');
+
+      expect(res.status).toBe(200);
+      expect(res.json).toEqual(ROWS);
+      expect(res.headers['content-type']).toBe('application/json');
+
+      expect(apiCalls.map((c) => `${c.method} ${c.url}`)).toEqual(['GET /orders?customer=c-1']);
+      expect(receivedScoped(apiCalls[0]), 'the API did not receive the scoped credential').toBe(true);
+      expect(tokenRequests).toBe(1);
+
+      // The record is the one a grant writes: the verified agent, the binding, the mode.
+      const granted = readAudit(auditFile()).filter((e) => e.eventType === 'grant');
+      expect(granted).toHaveLength(1);
+      expect(granted[0]).toMatchObject({
+        agentId: AGENT_DID,
+        credentialName: 'grant://orders-db',
+        policyId: 'grant://orders-db',
+        result: 'allowed',
+        reason: 'resolved-exchange',
+      });
+    });
+
+    it('answers on the loopback HTTP port as on the socket', async () => {
+      const port = await freePort();
+      await startProxy({ httpPort: port });
+
+      const res = await request(
+        { port }, 'GET', '/g/orders-db/orders?customer=c-1',
+        { Authorization: `Bearer ${brokerToken()}` },
+      );
+
+      expect(res.status).toBe(200);
+      expect(res.json).toEqual(ROWS);
+      expect(apiCalls.map((c) => `${c.method} ${c.url}`)).toEqual(['GET /orders?customer=c-1']);
+    });
+
+    it('sends the grant\'s root path when the URL names the grant alone', async () => {
+      await startProxy();
+
+      expect((await proxied('GET', '/g/orders-db')).status).toBe(200);
+      expect((await proxied('GET', '/g/orders-db/')).status).toBe(200);
+
+      expect(apiCalls.map((c) => `${c.method} ${c.url}`)).toEqual(['GET /', 'GET /']);
+    });
+
+    it('passes the API\'s own status through, a text body as text/plain, and no response header', async () => {
+      await startProxy();
+
+      const missing = await proxied('GET', '/g/orders-db/missing');
+      expect(missing.status).toBe(404);
+      expect(missing.json).toEqual({ error: 'no such order' });
+
+      const plain = await proxied('GET', '/g/orders-db/plain');
+      expect(plain.status).toBe(200);
+      expect(plain.text).toBe('plain text answer');
+      expect(plain.headers['content-type']).toBe('text/plain; charset=utf-8');
+      expect(plain.headers['x-downstream-trace']).toBeUndefined();
+      expect(plain.headers['set-cookie']).toBeUndefined();
+
+      const empty = await proxied('DELETE', '/g/orders-db/empty');
+      expect(empty.status).toBe(204);
+      expect(empty.text).toBe('');
+
+      expect(apiCalls.map((c) => `${c.method} ${c.url}`)).toEqual(['GET /missing', 'GET /plain', 'DELETE /empty']);
+    });
+
+    it('leaves /grant, /health and /status answering as before on the same broker', async () => {
+      await startProxy();
+      const headers = { Authorization: `Bearer ${brokerToken()}`, 'Content-Type': 'application/json' };
+      const target = { socketPath: socketPath() };
+
+      expect((await request(target, 'GET', '/health', headers)).status).toBe(200);
+      const status = await request(target, 'GET', '/status', headers);
+      expect(Object.keys(status.json.routes).sort()).toEqual(['grant', 'resolve']);
+
+      const grant = await request(target, 'POST', '/grant', headers, JSON.stringify({
+        agentId: AGENT_ID,
+        atx: signedAtx(issuerKey),
+        grant: 'grant://orders-db',
+        operation: { method: 'GET', path: '/orders', query: { customer: 'c-1' } },
+      }));
+      expect(grant.status).toBe(200);
+      expect(grant.json).toEqual({ result: { status: 200, body: ROWS } });
+
+      // A path that only resembles the prefix is not the route.
+      expect((await request(target, 'GET', '/g', headers)).status).toBe(404);
+      expect((await request(target, 'GET', '/grants/orders-db', headers)).status).toBe(404);
+    });
+  });
+
+  describe('b: bodies, queries and methods', () => {
+    it('a POST with a JSON body reaches the API as JSON', async () => {
+      await startProxy();
+      const sent = { customer: 'c-1', items: [{ sku: 'a', n: 2 }], note: null };
+
+      const res = await proxied('POST', '/g/orders-db/orders', {
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        body: JSON.stringify(sent),
+      });
+
+      expect(res.status).toBe(200);
+      expect(apiCalls).toHaveLength(1);
+      expect(apiCalls[0].method).toBe('POST');
+      expect(apiCalls[0].url).toBe('/orders');
+      expect(apiCalls[0].headers['content-type']).toBe('application/json');
+      expect(JSON.parse(apiCalls[0].body)).toEqual(sent);
+      expect(receivedScoped(apiCalls[0]), 'the API did not receive the scoped credential').toBe(true);
+    });
+
+    it('forwards PUT, PATCH and DELETE under their own method', async () => {
+      await startProxy();
+      const json = { headers: { 'Content-Type': 'application/json' }, body: '{"total":43}' };
+
+      expect((await proxied('PUT', '/g/orders-db/orders/1', json)).status).toBe(200);
+      expect((await proxied('PATCH', '/g/orders-db/orders/1', json)).status).toBe(200);
+      expect((await proxied('DELETE', '/g/orders-db/orders/1')).status).toBe(200);
+
+      expect(apiCalls.map((c) => `${c.method} ${c.url}`)).toEqual([
+        'PUT /orders/1', 'PATCH /orders/1', 'DELETE /orders/1',
+      ]);
+    });
+
+    it('answers 400 to a body that repeats a member, and the API counts zero requests', async () => {
+      await startProxy();
+
+      const res = await proxied('POST', '/g/orders-db/orders', {
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"customer":"c-1","total":1,"Total":9000}',
+      });
+
+      expect(res.status).toBe(400);
+      expect(res.json.error).toContain('Duplicate member');
+      expect(apiCalls).toHaveLength(0);
+      expect(tokenRequests).toBe(0);
+    });
+
+    it('answers 400 to a body that is not JSON, and the API counts zero requests', async () => {
+      await startProxy();
+
+      const res = await proxied('POST', '/g/orders-db/orders', {
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"customer":',
+      });
+
+      expect(res.status).toBe(400);
+      expect(res.json).toEqual({ error: 'Invalid JSON' });
+      expect(apiCalls).toHaveLength(0);
+    });
+
+    it('answers 415 to a body with another content type, or none, and the API counts zero requests', async () => {
+      await startProxy();
+
+      const form = await proxied('POST', '/g/orders-db/orders', {
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'customer=c-1',
+      });
+      const text = await proxied('POST', '/g/orders-db/orders', {
+        headers: { 'Content-Type': 'text/plain' },
+        body: '{"customer":"c-1"}',
+      });
+      const untyped = await proxied('POST', '/g/orders-db/orders', { body: '{"customer":"c-1"}' });
+
+      expect([form.status, text.status, untyped.status]).toEqual([415, 415, 415]);
+      expect(apiCalls).toHaveLength(0);
+      expect(tokenRequests).toBe(0);
+    });
+
+    it('answers 400 to a query key that appears twice, and the API counts zero requests', async () => {
+      await startProxy();
+
+      const res = await proxied('GET', '/g/orders-db/orders?customer=c-1&customer=c-2');
+
+      expect(res.status).toBe(400);
+      expect(res.json.error).toContain('Repeated query parameter "customer"');
+      expect(apiCalls).toHaveLength(0);
+      expect(tokenRequests).toBe(0);
+    });
+
+    it('answers 405 to a method it does not forward, and the API counts zero requests', async () => {
+      await startProxy();
+
+      const options = await proxied('OPTIONS', '/g/orders-db/orders');
+      const head = await proxied('HEAD', '/g/orders-db/orders');
+
+      expect(options.status).toBe(405);
+      expect(options.headers.allow).toBe('GET, POST, PUT, PATCH, DELETE');
+      expect(head.status).toBe(405);
+      expect(apiCalls).toHaveLength(0);
+      expect(tokenRequests).toBe(0);
+    });
+  });
+
+  describe('c: refused and denied', () => {
+    it('answers 401 without the broker token, or with another, and makes no call', async () => {
+      await startProxy();
+      const target = { socketPath: socketPath() };
+      const other = crypto.randomBytes(32).toString('hex');
+
+      const none = await request(target, 'GET', '/g/orders-db/orders', {});
+      const wrong = await request(target, 'GET', '/g/orders-db/orders', { Authorization: `Bearer ${other}` });
+
+      expect(none.status).toBe(401);
+      expect(none.json).toEqual({ error: 'Unauthorized' });
+      expect(wrong.status).toBe(401);
+      expect(apiCalls).toHaveLength(0);
+      expect(tokenRequests).toBe(0);
+      expect(auditReasons('auth')).toEqual(['auth-refused-socket', 'auth-refused-socket']);
+      expect(auditReasons('grant')).toEqual([]);
+    });
+
+    it('denies a grant the grant file does not name, recorded as policy-no-binding', async () => {
+      await startProxy();
+
+      const res = await proxied('GET', '/g/billing-db/invoices');
+
+      expect(res.status).toBe(403);
+      expect(res.json).toEqual({ error: 'denied' });
+      expect(apiCalls).toHaveLength(0);
+      expect(tokenRequests).toBe(0);
+      expect(auditReasons('grant')).toEqual(['policy-no-binding']);
+    });
+
+    it('denies a path that leaves the origin, recorded as operation-path-refused, with zero API requests', async () => {
+      await startProxy();
+
+      const res = await proxied('GET', '/g/orders-db//elsewhere.example/x');
+
+      expect(res.status).toBe(403);
+      expect(res.json).toEqual({ error: 'denied' });
+      expect(apiCalls).toHaveLength(0);
+      expect(auditReasons('grant')).toEqual(['operation-path-refused']);
+    });
+
+    it('denies a grant name outside the grant grammar, recorded as grant-reference-invalid', async () => {
+      await startProxy();
+
+      const at = await proxied('GET', '/g/orders@db/orders');
+      const encoded = await proxied('GET', '/g/orders%2Fdb/orders');
+      const empty = await proxied('GET', '/g//orders');
+
+      for (const res of [at, encoded, empty]) {
+        expect(res.status).toBe(403);
+        expect(res.json).toEqual({ error: 'denied' });
+      }
+      expect(apiCalls).toHaveLength(0);
+      expect(tokenRequests).toBe(0);
+      expect(auditReasons('grant')).toEqual([
+        'grant-reference-invalid', 'grant-reference-invalid', 'grant-reference-invalid',
+      ]);
+    });
+
+    it('denies a credential the grant file does not trust, like /grant does', async () => {
+      await startProxy();
+      // Renewed in place with a credential signed by a key the grant file does not name.
+      writeAtxFile(JSON.stringify(signedAtx(makeIssuerKey())));
+
+      const res = await proxied('GET', '/g/orders-db/orders');
+
+      expect(res.status).toBe(403);
+      expect(res.json).toEqual({ error: 'denied' });
+      expect(apiCalls).toHaveLength(0);
+      expect(tokenRequests).toBe(0);
+      expect(auditReasons('grant')).toHaveLength(1);
+    });
+  });
+
+  describe('d: the agent credential file', () => {
+    it('answers 404 on /g/ when the broker was started without an agent credential file', async () => {
+      server = await startDaemon(daemonOptions({ grantFile: writeGrantFile() }));
+
+      const res = await proxied('GET', '/g/orders-db/orders?customer=c-1');
+
+      expect(res.status).toBe(404);
+      expect(res.json).toEqual({ error: 'Not found' });
+      expect(apiCalls).toHaveLength(0);
+      expect(tokenRequests).toBe(0);
+    });
+
+    it('answers 404 on /g/ when the broker has an agent credential file and serves no grants', async () => {
+      // Its own HOME, so no default grant file is found, with a fresh copy of the module that
+      // resolves the default from it.
+      const savedHome = process.env.HOME;
+      process.env.HOME = dir;
+      vi.resetModules();
+      try {
+        const daemon = await import('./daemon.js');
+        server = await daemon.startDaemon(daemonOptions({ agentAtxFile: writeAtxFile() }));
+
+        const res = await proxied('GET', '/g/orders-db/orders');
+
+        expect(res.status).toBe(404);
+        expect(res.json).toEqual({ error: 'Not found' });
+        expect(apiCalls).toHaveLength(0);
+      } finally {
+        if (server) await server.stop();
+        server = undefined;
+        if (savedHome === undefined) delete process.env.HOME;
+        else process.env.HOME = savedHome;
+        vi.resetModules();
+      }
+    });
+
+    function expectNothingStarted(): void {
+      expect(fs.existsSync(path.join(dir, 'broker.pid'))).toBe(false);
+      expect(fs.existsSync(socketPath())).toBe(false);
+      expect(fs.existsSync(path.join(dir, 'broker.token'))).toBe(false);
+      expect(fs.existsSync(path.join(dir, 'assertion.key'))).toBe(false);
+    }
+
+    it('refuses to start when the agent credential file does not exist, and leaves nothing behind', async () => {
+      const missing = path.join(dir, 'no-such.atx.json');
+
+      await expect(
+        startDaemon(daemonOptions({ grantFile: writeGrantFile(), agentAtxFile: missing })),
+      ).rejects.toThrow(`Agent credential file ${missing} does not exist`);
+
+      expectNothingStarted();
+    });
+
+    it.skipIf(process.platform === 'win32')(
+      'refuses to start when other users can read the agent credential file, and leaves nothing behind',
+      async () => {
+        const file = writeAtxFile(undefined, 0o644);
+
+        await expect(
+          startDaemon(daemonOptions({ grantFile: writeGrantFile(), agentAtxFile: file })),
+        ).rejects.toThrow(/can be read or written by other users \(mode 644\)[\s\S]*chmod 600/);
+
+        expectNothingStarted();
+      },
+    );
+
+    it('answers 503 with fixed text and records the code when the file cannot be read at call time', async () => {
+      await startProxy();
+      const good = fs.readFileSync(atxFile(), 'utf-8');
+      const answers: Answer[] = [];
+
+      fs.rmSync(atxFile());
+      answers.push(await proxied('GET', '/g/orders-db/orders'));
+      writeAtxFile('not a credential');
+      answers.push(await proxied('GET', '/g/orders-db/orders'));
+      writeAtxFile(good.replace('{', '{"agentId":"aim_someone_else",'));
+      answers.push(await proxied('GET', '/g/orders-db/orders'));
+      writeAtxFile('{"version":"1.0.0"}');
+      answers.push(await proxied('GET', '/g/orders-db/orders'));
+
+      for (const res of answers) {
+        expect(res.status).toBe(503);
+        expect(res.json).toEqual({
+          error: 'The proxy route is unavailable on this broker (see the broker audit log)',
+        });
+        expect(res.text).not.toContain(dir);
+      }
+      expect(apiCalls).toHaveLength(0);
+      expect(tokenRequests).toBe(0);
+      const records = readAudit(auditFile()).filter((e) => e.eventType === 'proxy');
+      expect(records).toHaveLength(4);
+      for (const record of records) {
+        expect(record).toMatchObject({
+          agentId: 'broker',
+          credentialName: '',
+          result: 'denied',
+          reason: 'proxy-agent-credential-unreadable',
+        });
+      }
+      expect(fs.readFileSync(auditFile(), 'utf-8')).not.toContain(dir);
+      expect(auditReasons('grant')).toEqual([]);
+    });
+
+    it.skipIf(process.platform === 'win32')(
+      'answers 503 when the file has become readable by other users since the start',
+      async () => {
+        await startProxy();
+        fs.chmodSync(atxFile(), 0o644);
+
+        const res = await proxied('GET', '/g/orders-db/orders');
+
+        expect(res.status).toBe(503);
+        expect(apiCalls).toHaveLength(0);
+        expect(auditReasons('proxy')).toEqual(['proxy-agent-credential-unreadable']);
+      },
+    );
+
+    it('uses a credential renewed in place, without a restart', async () => {
+      await startProxy();
+      fs.rmSync(atxFile());
+      expect((await proxied('GET', '/g/orders-db/orders')).status).toBe(503);
+
+      // The renewed credential names another agent, and the record names that one.
+      const renewedDid = 'did:opena2a:agent:acme/orders-reader-2';
+      writeAtxFile(JSON.stringify(signedAtx(issuerKey, { agentId: 'aim_orders_reader_2', agentDid: renewedDid })));
+      const res = await proxied('GET', '/g/orders-db/orders');
+
+      expect(res.status).toBe(200);
+      expect(apiCalls).toHaveLength(1);
+      const granted = readAudit(auditFile()).filter((e) => e.eventType === 'grant');
+      expect(granted.map((e) => e.agentId)).toEqual([renewedDid]);
+    });
+  });
+
+  describe('e: secrets', () => {
+    it('keeps the broker token from the API, and the scoped token from every answer, audit line and output', async () => {
+      const out: string[] = [];
+      const collect = (...a: unknown[]) => { out.push(a.map(String).join(' ')); };
+      const spies = [
+        vi.spyOn(console, 'log').mockImplementation(collect),
+        vi.spyOn(console, 'info').mockImplementation(collect),
+        vi.spyOn(console, 'warn').mockImplementation(collect),
+        vi.spyOn(console, 'error').mockImplementation(collect),
+        vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => {
+          out.push(String(chunk));
+          return true;
+        }),
+        vi.spyOn(process.stderr, 'write').mockImplementation((chunk: string | Uint8Array) => {
+          out.push(String(chunk));
+          return true;
+        }),
+      ];
+      const answers: Answer[] = [];
+      let caller = '';
+      try {
+        await startProxy();
+        caller = brokerToken();
+        const json = { headers: { 'Content-Type': 'application/json' }, body: '{"customer":"c-1"}' };
+        // Allowed, passed through, text, denied after the exchange, denied before it, refused.
+        answers.push(await proxied('GET', '/g/orders-db/orders?customer=c-1'));
+        answers.push(await proxied('POST', '/g/orders-db/orders', json));
+        answers.push(await proxied('GET', '/g/orders-db/missing'));
+        answers.push(await proxied('GET', '/g/orders-db/plain'));
+        answers.push(await proxied('GET', '/g/orders-db//elsewhere.example/x'));
+        answers.push(await proxied('GET', '/g/billing-db/invoices'));
+        answers.push(await proxied('GET', '/g/orders-db/orders?a=1&a=2'));
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+      }
+
+      expect(answers.map((a) => a.status)).toEqual([200, 200, 404, 200, 403, 403, 400]);
+
+      // The scoped token was issued and did reach the API, so the checks below are not vacuous.
+      expect(tokenRequests).toBeGreaterThanOrEqual(4);
+      expect(apiCalls).toHaveLength(4);
+      expect(apiCalls.every(receivedScoped), 'an API call went without the scoped credential').toBe(true);
+
+      const received = JSON.stringify(apiCalls);
+      expect(caller.length).toBe(64);
+      expect(received.includes(caller), 'the broker token reached the API').toBe(false);
+
+      const answered = answers.map((a) => a.text + JSON.stringify(a.headers)).join('\n');
+      expect(answered.includes(scopedToken), 'the scoped token reached the agent').toBe(false);
+      const auditText = fs.readFileSync(auditFile(), 'utf-8');
+      expect(auditText.includes(scopedToken), 'the scoped token reached the audit log').toBe(false);
+      expect(auditText.includes(caller), 'the broker token reached the audit log').toBe(false);
+      const printed = out.join('\n');
+      expect(printed.includes(scopedToken), 'the scoped token reached stdout or stderr').toBe(false);
+      expect(printed.includes(caller), 'the broker token reached stdout or stderr').toBe(false);
+    });
+  });
+
+  describe('f: headers the agent sends', () => {
+    it('forwards no Authorization, Cookie or X-Api-Key from the agent, and no other header of its own', async () => {
+      await startProxy();
+      const cookie = `session=${crypto.randomBytes(16).toString('hex')}`;
+      const apiKey = crypto.randomBytes(16).toString('hex');
+      const marker = `marker-${crypto.randomBytes(8).toString('hex')}`;
+      const caller = brokerToken();
+
+      const res = await proxied('POST', '/g/orders-db/orders', {
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: cookie,
+          'X-Api-Key': apiKey,
+          'X-Request-Marker': marker,
+          'User-Agent': marker,
+        },
+        body: '{"customer":"c-1"}',
+      });
+
+      expect(res.status).toBe(200);
+      expect(apiCalls).toHaveLength(1);
+      const headers = apiCalls[0].headers;
+      // The one Authorization the API saw is the scoped credential, not the agent's.
+      expect(receivedScoped(apiCalls[0]), 'the API did not receive the scoped credential').toBe(true);
+      expect('cookie' in headers).toBe(false);
+      expect('x-api-key' in headers).toBe(false);
+      expect('x-request-marker' in headers).toBe(false);
+      const received = JSON.stringify(apiCalls);
+      expect(received.includes(caller), 'the broker token reached the API').toBe(false);
+      expect(received.includes(cookie), 'the agent\'s Cookie reached the API').toBe(false);
+      expect(received.includes(apiKey), 'the agent\'s X-Api-Key reached the API').toBe(false);
+      expect(received.includes(marker), 'a header of the agent reached the API').toBe(false);
+      // What the worker builds, and nothing else.
+      expect(Object.keys(headers).sort()).toEqual([
+        'accept', 'authorization', 'connection', 'content-length', 'content-type', 'host',
+      ]);
+    });
+  });
+});
+
+describe('parseProxyTarget', () => {
+  it('reads the grant as written, the path after it, and the decoded query', () => {
+    expect(parseProxyTarget('/g/orders-db/orders/1?customer=c%2D1&note=a+b')).toEqual({
+      grant: 'grant://orders-db',
+      path: '/orders/1',
+      query: { customer: 'c-1', note: 'a b' },
+    });
+    expect(parseProxyTarget('/g/orders-db')).toEqual({ grant: 'grant://orders-db', path: '/' });
+    expect(parseProxyTarget('/g/orders-db/?')).toEqual({ grant: 'grant://orders-db', path: '/' });
+  });
+
+  it('decodes nothing in the grant or the path, so neither can be rewritten on the way', () => {
+    expect(parseProxyTarget('/g/orders%2Ddb/a%2Fb/%2E%2E/c')).toEqual({
+      grant: 'grant://orders%2Ddb',
+      path: '/a%2Fb/%2E%2E/c',
+    });
+    expect(parseProxyTarget('/g/orders-db//elsewhere.example/x')).toEqual({
+      grant: 'grant://orders-db',
+      path: '//elsewhere.example/x',
+    });
+  });
+
+  it('refuses a repeated query key, and keeps a key named __proto__ as a key', () => {
+    expect(parseProxyTarget('/g/orders-db/orders?a=1&b=2&a=3')).toEqual({
+      error: 'Repeated query parameter "a" (an operation carries one value per parameter)',
+    });
+    const target = parseProxyTarget('/g/orders-db/orders?__proto__=x');
+    expect('error' in target).toBe(false);
+    expect(Object.keys((target as { query: Record<string, string> }).query)).toEqual(['__proto__']);
+  });
+});

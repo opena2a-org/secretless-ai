@@ -6,7 +6,7 @@ import * as http from 'http';
 import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
-import { AIM_UNREACHABLE_NOTE, formatAimStatus, routeRows } from './broker';
+import { AIM_UNREACHABLE_NOTE, formatAimStatus, proxyRow, routeRows } from './broker';
 import { socketPathMaxBytes } from '../broker/daemon';
 
 describe('formatAimStatus', () => {
@@ -240,6 +240,105 @@ describe('broker start --grant-file (built CLI)', () => {
     expect(child.exitCode).toBe(0);
     expect(fs.existsSync(path.join(configDir, 'broker.pid'))).toBe(false);
   }, 40_000);
+
+  it('refuses to start on an --agent-atx file that does not exist: exit 1, the file named, no broker left', () => {
+    const missing = path.join(home, 'agent.atx.json');
+
+    const res = brokerStart(['--agent-atx', missing]);
+
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain(`Agent credential file ${missing} does not exist`);
+    expect(res.stderr).not.toContain('Unknown option');
+    expect(res.stdout).not.toContain('Broker is running');
+    expect(fs.existsSync(path.join(home, '.secretless-ai'))).toBe(false);
+  });
+
+  it('with --agent-atx and a grant file, prints the Proxy: row and decides /g/ requests', async () => {
+    const issuer = crypto.generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }) as { x: string };
+    const grantFile = path.join(home, 'grants.json');
+    fs.writeFileSync(
+      grantFile,
+      JSON.stringify({
+        trust: {
+          trustedIssuers: ['did:opena2a:authority:issuer.test'],
+          publicKeys: [
+            { algorithm: 'Ed25519', publicKeyHex: Buffer.from(issuer.x, 'base64url').toString('hex') },
+          ],
+        },
+        assertion: { issuer: 'https://broker.example.test', keyId: 'broker-key-1' },
+        providers: {},
+        bindings: [],
+      }),
+    );
+    // Not a credential any issuer signed: the route is on, and the answer is the uniform denial.
+    const atxFile = path.join(home, 'agent.atx.json');
+    fs.writeFileSync(atxFile, JSON.stringify({ agentId: 'orders-reader' }), { mode: 0o600 });
+    const configDir = path.join(home, '.secretless-ai');
+    const port = await freePort();
+
+    const child = spawn(
+      process.execPath,
+      [CLI, 'broker', 'start', '--port', String(port), '--grant-file', grantFile, '--agent-atx', atxFile],
+      { env: { ...process.env, HOME: home, OPENA2A_TELEMETRY: 'off' }, stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (c: Buffer) => { stdout += c.toString('utf-8'); });
+    child.stderr.on('data', (c: Buffer) => { stderr += c.toString('utf-8'); });
+    const exited = new Promise<void>((resolve) => { child.once('exit', () => resolve()); });
+
+    try {
+      const deadline = Date.now() + 20_000;
+      while (!stdout.includes('Press Ctrl+C to stop.')) {
+        if (child.exitCode !== null || Date.now() > deadline) {
+          throw new Error(`the broker did not start (exit code ${child.exitCode}):\n${stdout}\n${stderr}`);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+
+      // One row, the last of the block, naming the base URL an agent is pointed at.
+      expect(stdout).toContain(
+        '\n  Resolve:      off, no policy file\n' +
+        `  Proxy:        on, http://127.0.0.1:${port}/g/<grant>/\n` +
+        '\n  Press Ctrl+C to stop.\n',
+      );
+      expect(stdout.split('\n').filter((l) => l.includes('Proxy:'))).toHaveLength(1);
+
+      // A broker without the route answers 404 here instead.
+      const res = await post(
+        path.join(configDir, 'broker.sock'),
+        '/g/orders-db/orders',
+        fs.readFileSync(path.join(configDir, 'broker.token'), 'utf-8'),
+        { customer: 'c-1' },
+      );
+      expect(res.status).toBe(403);
+      expect(res.text).toBe('{"error":"denied"}');
+    } finally {
+      // Stop the one process this test started, by its pid.
+      if (child.pid !== undefined && child.exitCode === null) process.kill(child.pid, 'SIGTERM');
+      const forced = setTimeout(() => {
+        if (child.pid !== undefined && child.exitCode === null) process.kill(child.pid, 'SIGKILL');
+      }, 10_000);
+      await exited;
+      clearTimeout(forced);
+    }
+
+    expect(child.exitCode).toBe(0);
+  }, 40_000);
+});
+
+describe('proxyRow: the Proxy: row of the start screen', () => {
+  const resolve = { served: false, reason: 'disabled' } as const;
+
+  it('names the base URL on the broker\'s port when grants are served', () => {
+    expect(proxyRow({ grant: { served: true, source: null }, resolve }, 19421)).toBe(
+      '  Proxy:        on, http://127.0.0.1:19421/g/<grant>/',
+    );
+  });
+
+  it('says why the route is off when --agent-atx was passed and no grant file loaded', () => {
+    expect(proxyRow({ grant: { served: false }, resolve }, 19421)).toBe('  Proxy:        off, no grant file');
+  });
 });
 
 describe('routeRows: the Grants: and Resolve: rows', () => {
@@ -671,7 +770,7 @@ describe('broker help names the switch and the rule (built CLI)', () => {
     );
     // Option descriptions start at column 28; the paragraph's lines stay inside 80 columns.
     const options = res.stdout.split('\n').filter((l) => l.startsWith('    --'));
-    expect(options).toHaveLength(6);
+    expect(options).toHaveLength(7);
     for (const l of options) expect(l[26] === ' ' && l[27] !== ' ').toBe(true);
     const paragraph = res.stdout.split('\n').filter((l) => /^ {2}(POST|given|~|command)/.test(l));
     expect(paragraph).toHaveLength(4);

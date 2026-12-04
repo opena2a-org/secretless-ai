@@ -129,6 +129,7 @@ ${banner}${description}
 
   Credential Broker:
     ${CLI} broker start        Start the credential broker daemon
+    ${CLI} broker start --agent-atx <path>   Serve /g/<grant>/ as one agent's API base URL
     ${CLI} broker stop         Stop the running broker daemon
     ${CLI} broker status       Show broker daemon status
     ${CLI} broker issuer export --out <dir>  Write the discovery document and key set

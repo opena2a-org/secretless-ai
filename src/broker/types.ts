@@ -160,6 +160,8 @@ export const AUDIT_REASONS = [
   // The duplicate-member scanner did not load, by endpoint; the request was refused.
   'scanner-unavailable-resolve',
   'scanner-unavailable-grant',
+  // The proxy route could not read the agent credential file named at start; the call was refused.
+  'proxy-agent-credential-unreadable',
   // A /resolve policy evaluation, by the check that decided.
   'rule-allow',
   'rule-deny',

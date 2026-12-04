@@ -17,6 +17,7 @@ import { AuditLogger } from './audit';
 import { GrantResolver } from './grant-resolver';
 import { EphemeralWorker, HttpsDownstreamCaller } from './worker';
 import { loadGrantConfig, type GrantConfig } from './grant-config';
+import { assertAgentCredentialFile } from './proxy';
 
 const SECRETLESS_DIR = path.join(os.homedir(), '.secretless-ai');
 const DEFAULT_PID_FILE = path.join(SECRETLESS_DIR, 'broker.pid');
@@ -134,6 +135,13 @@ export interface DaemonOptions {
    * `/grant` answers 404 when it does not.
    */
   grantFile?: string;
+  /**
+   * The file holding one agent's credential. With it, and a grant file, the broker serves the
+   * proxy route: `/g/<grant>/<path>` runs the request as an operation under that grant, for
+   * this agent. The file must exist at start and must not be readable by other users. It is
+   * read again on each proxied call. Left unset, `/g/` answers 404.
+   */
+  agentAtxFile?: string;
   /** Audit log path. */
   auditLog?: string;
   /** PID file path. */
@@ -160,6 +168,10 @@ export async function startDaemon(options?: DaemonOptions): Promise<BrokerServer
       'so the file would not be read. Remove policyFile, or remove noResolve.',
     );
   }
+
+  // Checked before the config directory, a PID file, a key or a token exists: a refused agent
+  // credential file leaves nothing behind.
+  if (options?.agentAtxFile !== undefined) assertAgentCredentialFile(options.agentAtxFile);
 
   fs.mkdirSync(SECRETLESS_DIR, { recursive: true, mode: 0o700 });
 
@@ -194,6 +206,7 @@ export async function startDaemon(options?: DaemonOptions): Promise<BrokerServer
   const server = new BrokerServer(config, {
     ...(grants ? grantDependencies(config, grants) : {}),
     ...('off' in resolve ? { resolver: null, resolveOff: resolve.off } : {}),
+    ...(options?.agentAtxFile !== undefined ? { agentAtxFile: options.agentAtxFile } : {}),
   });
 
   // Write PID file before starting (TOCTOU protection via O_EXCL)
