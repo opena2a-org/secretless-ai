@@ -18,6 +18,7 @@ import * as path from 'path';
 
 import { startDaemon, type DaemonOptions } from './daemon';
 import type { BrokerServer } from './server';
+import { HttpsTokenExchangeTransport, TokenExchangeRefusedError } from './cpi/http-transport';
 import type { Atx } from '@opena2a/atx-verify' with { 'resolution-mode': 'import' };
 
 // @opena2a/atx-verify is ESM-only and this file compiles as CommonJS, so its values load
@@ -669,6 +670,251 @@ describe('POST /grant on a broker started by startDaemon', () => {
     expect(fs.existsSync(path.join(dir, 'broker.pid'))).toBe(false);
     expect(fs.existsSync(path.join(dir, 'broker.sock'))).toBe(false);
     expect(fs.existsSync(path.join(dir, 'broker.token'))).toBe(false);
+  });
+
+  describe('client authentication at the token endpoint', () => {
+    const CLIENT_ID = 'broker-client-orders';
+    // Free text the stand-in puts in its refusal: it must reach no output of the broker.
+    const PLANTED = 'planted-description-words-lantern-meadow';
+    const PLANTED_URI = 'https://idp.example.test/planted-error-page';
+
+    interface StandIn {
+      origin: string;
+      endpoint: string;
+      /** Every client assertion the stand-in received. */
+      assertions: string[];
+      /** Every token the stand-in issued. */
+      issued: string[];
+      /** When set, the stand-in refuses with this code after the client assertion verified. */
+      refuseVerifiedWith?: string;
+    }
+
+    /**
+     * A stand-in token endpoint that requires client authentication: a client assertion signed by
+     * the key whose public half the broker wrote to `<keyFile>.pub.json`, with `iss` and `sub`
+     * equal to the client id, `aud` equal to this endpoint's URL, and `exp` in the future.
+     * Without one it answers 401 `invalid_client`, with a description and an error page.
+     */
+    async function clientAuthStandIn(): Promise<StandIn> {
+      const state: StandIn = { origin: '', endpoint: '', assertions: [], issued: [] };
+      const refuse = (res: http.ServerResponse, status: number, error: string) =>
+        sendJson(res, status, { error, error_description: PLANTED, error_uri: PLANTED_URI });
+      const standIn = await listen((req, body, res) => {
+        if (req.method !== 'POST' || req.url !== '/oauth2/v1/token') {
+          sendJson(res, 404, { error: 'not_found' });
+          return;
+        }
+        const form = new URLSearchParams(body);
+        const assertion = form.get('client_assertion');
+        if (assertion !== null) state.assertions.push(assertion);
+        if (!clientAssertionVerifies(form, state.endpoint)) {
+          refuse(res, 401, 'invalid_client');
+          return;
+        }
+        if (state.refuseVerifiedWith) {
+          refuse(res, 400, state.refuseVerifiedWith);
+          return;
+        }
+        const token = crypto.randomBytes(24).toString('hex');
+        state.issued.push(token);
+        sendJson(res, 200, { access_token: token, token_type: 'Bearer', expires_in: 300 });
+      });
+      extraServers.push(standIn.server);
+      state.origin = standIn.origin;
+      state.endpoint = `${standIn.origin}/oauth2/v1/token`;
+      return state;
+    }
+
+    /** True when the form carries a client assertion the broker's published key verifies. */
+    function clientAssertionVerifies(form: URLSearchParams, endpoint: string): boolean {
+      const assertion = form.get('client_assertion');
+      if (
+        assertion === null ||
+        form.get('client_assertion_type') !== 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer' ||
+        form.get('client_id') !== CLIENT_ID
+      ) {
+        return false;
+      }
+      try {
+        const [headerPart, claimsPart, signaturePart] = assertion.split('.');
+        const jwk = JSON.parse(fs.readFileSync(path.join(dir, 'assertion.key.pub.json'), 'utf-8'));
+        const header = JSON.parse(Buffer.from(headerPart, 'base64url').toString('utf-8'));
+        const claims = JSON.parse(Buffer.from(claimsPart, 'base64url').toString('utf-8'));
+        const signed = crypto.verify(
+          null,
+          Buffer.from(`${headerPart}.${claimsPart}`),
+          crypto.createPublicKey({ key: jwk, format: 'jwk' }),
+          Buffer.from(signaturePart, 'base64url'),
+        );
+        return (
+          signed &&
+          header.alg === 'EdDSA' &&
+          header.kid === jwk.kid &&
+          claims.iss === CLIENT_ID &&
+          claims.sub === CLIENT_ID &&
+          claims.aud === endpoint &&
+          typeof claims.exp === 'number' &&
+          claims.exp > Math.floor(Date.now() / 1000)
+        );
+      } catch {
+        return false;
+      }
+    }
+
+    function withProvider(provider: Record<string, unknown>): Record<string, unknown> {
+      return grantFileContent({ providers: { 'orders-idp': { mode: 'exchange', ...provider } } });
+    }
+
+    /** Everything the daemon writes to the console, stdout and stderr while `body` runs. */
+    async function capturingOutput(body: () => Promise<void>): Promise<string> {
+      const out: string[] = [];
+      const collect = (...a: unknown[]) => { out.push(a.map(String).join(' ')); };
+      const spies = [
+        vi.spyOn(console, 'log').mockImplementation(collect),
+        vi.spyOn(console, 'info').mockImplementation(collect),
+        vi.spyOn(console, 'warn').mockImplementation(collect),
+        vi.spyOn(console, 'error').mockImplementation(collect),
+        vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => {
+          out.push(String(chunk));
+          return true;
+        }),
+        vi.spyOn(process.stderr, 'write').mockImplementation((chunk: string | Uint8Array) => {
+          out.push(String(chunk));
+          return true;
+        }),
+      ];
+      try {
+        await body();
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+      }
+      return out.join('\n');
+    }
+
+    it('(a) sends a client assertion the token endpoint verifies with the broker public key', async () => {
+      const standIn = await clientAuthStandIn();
+      const grantFile = writeGrantFile(withProvider({ tokenEndpoint: standIn.endpoint, clientId: CLIENT_ID }));
+      server = await startDaemon(daemonOptions({ grantFile }));
+
+      const res = await grantOnce();
+
+      expect(res.status).toBe(200);
+      expect(res.json.result.status).toBe(200);
+      expect(standIn.assertions).toHaveLength(1);
+      expect(standIn.issued).toHaveLength(1);
+      expect(apiCalls).toEqual([
+        { method: 'GET', url: '/orders?customer=c-123', authorization: `Bearer ${standIn.issued[0]}` },
+      ]);
+      expect(grantReasons()).toEqual(['resolved-exchange']);
+    });
+
+    it('(b) records a refusal of the client as provider-refused-client, and keeps none of its text', async () => {
+      const standIn = await clientAuthStandIn();
+      const grantFile = writeGrantFile(withProvider({ tokenEndpoint: standIn.endpoint }));
+      const answers: string[] = [];
+
+      const out = await capturingOutput(async () => {
+        server = await startDaemon(daemonOptions({ grantFile }));
+        answers.push((await grantOnce()).text);
+      });
+
+      expect(answers.map((a) => JSON.parse(a))).toEqual([{ error: 'denied' }]);
+      expect(standIn.assertions).toHaveLength(0);
+      expect(standIn.issued).toHaveLength(0);
+      expect(apiCalls).toHaveLength(0);
+      expect(grantReasons()).toEqual(['provider-refused-client']);
+
+      const auditText = fs.readFileSync(path.join(dir, 'audit.log'), 'utf-8');
+      for (const words of [PLANTED, PLANTED_URI]) {
+        expect(auditText.includes(words), 'the refusal text reached the audit log').toBe(false);
+        expect(answers.join('\n').includes(words), 'the refusal text reached the agent').toBe(false);
+        expect(out.includes(words), 'the refusal text reached stdout or stderr').toBe(false);
+      }
+
+      // The error the transport throws keeps the status and the code, and no text of the answer.
+      let thrown: unknown;
+      try {
+        await new HttpsTokenExchangeTransport().exchange({
+          tokenEndpoint: standIn.endpoint,
+          params: { grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange' },
+        });
+      } catch (err) {
+        thrown = err;
+      }
+      expect(thrown).toBeInstanceOf(TokenExchangeRefusedError);
+      const refused = thrown as TokenExchangeRefusedError;
+      expect(refused.status).toBe(401);
+      expect(refused.errorCode).toBe('invalid_client');
+      expect(refused.message).toBe('token exchange failed (status 401)');
+      const kept = `${refused.message}\n${refused.stack ?? ''}\n${JSON.stringify(refused)}\n${String(refused)}`;
+      for (const words of [PLANTED, PLANTED_URI]) {
+        expect(kept.includes(words), 'the refusal text reached the error').toBe(false);
+      }
+    });
+
+    it('(g) writes the client assertion and the issued token to no audit line, answer, error or output', async () => {
+      const standIn = await clientAuthStandIn();
+      const grantFile = writeGrantFile(withProvider({ tokenEndpoint: standIn.endpoint, clientId: CLIENT_ID }));
+      const answers: string[] = [];
+
+      const out = await capturingOutput(async () => {
+        server = await startDaemon(daemonOptions({ grantFile }));
+        answers.push((await grantOnce()).text);
+        standIn.refuseVerifiedWith = 'invalid_scope';
+        answers.push((await grantOnce()).text);
+      });
+
+      // Two assertions were sent and one token issued, so the checks below are not vacuous.
+      expect(standIn.assertions).toHaveLength(2);
+      expect(standIn.issued).toHaveLength(1);
+      expect(JSON.parse(answers[0]).result.status).toBe(200);
+      expect(JSON.parse(answers[1])).toEqual({ error: 'denied' });
+      expect(grantReasons()).toEqual(['resolved-exchange', 'provider-refused-scope']);
+
+      // An error the transport throws for a refused request that carried an assertion.
+      let thrown: unknown;
+      try {
+        await new HttpsTokenExchangeTransport().exchange({
+          tokenEndpoint: standIn.endpoint,
+          params: { client_id: CLIENT_ID, client_assertion: standIn.assertions[0] },
+        });
+      } catch (err) {
+        thrown = err;
+      }
+      expect(thrown).toBeInstanceOf(TokenExchangeRefusedError);
+      const refused = thrown as TokenExchangeRefusedError;
+      const errorText = `${refused.message}\n${refused.stack ?? ''}\n${JSON.stringify(refused)}`;
+
+      const auditText = fs.readFileSync(path.join(dir, 'audit.log'), 'utf-8');
+      const secrets = [...standIn.assertions, ...standIn.issued];
+      for (const secret of secrets) {
+        expect(auditText.includes(secret), 'a secret reached the audit log').toBe(false);
+        expect(answers.join('\n').includes(secret), 'a secret reached the agent').toBe(false);
+        expect(errorText.includes(secret), 'a secret reached an error').toBe(false);
+        expect(out.includes(secret), 'a secret reached stdout or stderr').toBe(false);
+      }
+    });
+
+    it('serves a grant through the adapter the grant file names', async () => {
+      const grantFile = writeGrantFile(withProvider({ adapter: 'okta', adapterOptions: { orgUrl: idp.origin } }));
+      server = await startDaemon(daemonOptions({ grantFile }));
+
+      const res = await grantOnce();
+
+      // The adapter built `<orgUrl>/oauth2/v1/token`, the one path the default stand-in serves.
+      expect(res.status).toBe(200);
+      expect(tokenRequests).toHaveLength(1);
+      // No client id, so no client authentication: the form is the six members of the exchange.
+      expect([...tokenRequests[0].keys()]).toEqual([
+        'grant_type',
+        'subject_token',
+        'subject_token_type',
+        'scope',
+        'audience',
+        'requested_token_type',
+      ]);
+      expect(grantReasons()).toEqual(['resolved-exchange']);
+    });
   });
 });
 

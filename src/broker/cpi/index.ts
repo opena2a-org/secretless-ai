@@ -17,17 +17,20 @@ export {
   TOKEN_EXCHANGE_GRANT_TYPE,
   SUBJECT_TOKEN_TYPE_JWT,
   REQUESTED_TOKEN_TYPE_ACCESS,
+  CLIENT_ASSERTION_TYPE_JWT_BEARER,
   type ExchangeProviderConfig,
   type TokenExchangeRequest,
   type TokenExchangeResponse,
   type TokenExchangeTransport,
 } from './exchange';
 
-export { HttpsTokenExchangeTransport } from './http-transport';
-export { createOktaExchangeProvider, type OktaAdapterOptions } from './okta-adapter';
+export { HttpsTokenExchangeTransport, TokenExchangeRefusedError } from './http-transport';
+export { EXCHANGE_ADAPTERS, type ExchangeAdapter } from './adapters';
 export { MapProviderRegistry } from './registry';
 export {
   mintBrokerAssertion,
+  mintClientAssertion,
+  CLIENT_ASSERTION_TTL_SECONDS,
   generateBrokerSigningKey,
   brokerPublicJwk,
   mintBrokerAssertionMlDsa65,

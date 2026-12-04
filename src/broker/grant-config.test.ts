@@ -356,8 +356,107 @@ describe('loadGrantConfig', () => {
 
   describe('providers', () => {
     it('refuses a provider field it does not read', async () => {
-      const message = await refusal((c) => { c.providers['orders-idp'].clientId = 'orders'; });
-      expect(message).toContain('providers["orders-idp"]: unknown field "clientId"');
+      const message = await refusal((c) => { c.providers['orders-idp'].clientSecret = 'orders'; });
+      expect(message).toContain('providers["orders-idp"]: unknown field "clientSecret"');
+    });
+
+    it('accepts a clientId, and an adapter with its options in place of tokenEndpoint', async () => {
+      const content = validContent();
+      content.providers['orders-idp'].clientId = 'broker-client';
+      content.providers['payments-idp'] = {
+        mode: 'exchange',
+        adapter: 'okta',
+        adapterOptions: { orgUrl: 'https://idp.example.test', authorizationServerId: 'aus123' },
+        clientId: 'broker-client',
+      };
+      content.providers['loopback-idp'] = {
+        mode: 'exchange',
+        adapter: 'okta',
+        adapterOptions: { orgUrl: 'http://127.0.0.1:8080' },
+      };
+
+      const config = await loadGrantConfig(write(content));
+
+      expect(config.providerCount).toBe(3);
+      for (const id of ['orders-idp', 'payments-idp', 'loopback-idp']) {
+        expect(config.providers.get(id)?.modes).toEqual(['exchange']);
+      }
+    });
+
+    it.each([
+      ['an empty string', ''],
+      ['a number', 42],
+      ['null', null],
+      ['an object', { id: 'broker-client' }],
+    ])('refuses a clientId that is %s', async (_label, clientId) => {
+      const message = await refusal((c) => { c.providers['orders-idp'].clientId = clientId; });
+      expect(message).toContain('providers["orders-idp"]: clientId must be a non-empty string');
+    });
+
+    it('refuses a provider with both tokenEndpoint and adapter', async () => {
+      const message = await refusal((c) => {
+        c.providers['orders-idp'].adapter = 'okta';
+        c.providers['orders-idp'].adapterOptions = { orgUrl: 'https://idp.example.test' };
+      });
+      expect(message).toContain('providers["orders-idp"]: takes either tokenEndpoint or adapter, not both');
+    });
+
+    it('refuses a provider with neither tokenEndpoint nor adapter', async () => {
+      const message = await refusal((c) => { delete c.providers['orders-idp'].tokenEndpoint; });
+      expect(message).toContain('providers["orders-idp"]: needs tokenEndpoint');
+      expect(message).toContain('It has neither');
+    });
+
+    it('refuses adapterOptions without an adapter', async () => {
+      const message = await refusal((c) => {
+        c.providers['orders-idp'].adapterOptions = { orgUrl: 'https://idp.example.test' };
+      });
+      expect(message).toContain('providers["orders-idp"]: adapterOptions is read only with adapter');
+    });
+
+    it('refuses an unknown adapter, naming only the value written and pointing to the guide', async () => {
+      const message = await refusal((c) => {
+        delete c.providers['orders-idp'].tokenEndpoint;
+        c.providers['orders-idp'].adapter = 'no-such-adapter';
+        c.providers['orders-idp'].adapterOptions = {};
+      });
+      expect(message).toContain('providers["orders-idp"]: adapter "no-such-adapter" is not an adapter this build has');
+      expect(message).toContain('docs/use-cases/run-broker.md');
+      expect(message.toLowerCase()).not.toContain('okta');
+    });
+
+    it.each([
+      ['a string', 'https://idp.example.test'],
+      ['an array', ['https://idp.example.test']],
+      ['null', null],
+      ['absent', undefined],
+    ])('refuses adapterOptions that is %s', async (_label, adapterOptions) => {
+      const message = await refusal((c) => {
+        delete c.providers['orders-idp'].tokenEndpoint;
+        c.providers['orders-idp'].adapter = 'okta';
+        if (adapterOptions !== undefined) c.providers['orders-idp'].adapterOptions = adapterOptions;
+      });
+      expect(message).toContain('providers["orders-idp"]: adapterOptions must be an object');
+    });
+
+    it('refuses an adapter option the adapter does not know', async () => {
+      const message = await refusal((c) => {
+        delete c.providers['orders-idp'].tokenEndpoint;
+        c.providers['orders-idp'].adapter = 'okta';
+        c.providers['orders-idp'].adapterOptions = { orgUrl: 'https://idp.example.test', tenant: 'acme' };
+      });
+      expect(message).toContain('providers["orders-idp"]: adapterOptions: unknown option "tenant"');
+    });
+
+    it('refuses an adapter endpoint that is http to a host that is not loopback', async () => {
+      const message = await refusal((c) => {
+        delete c.providers['orders-idp'].tokenEndpoint;
+        c.providers['orders-idp'].adapter = 'okta';
+        c.providers['orders-idp'].adapterOptions = { orgUrl: 'http://idp.example.test' };
+      });
+      expect(message).toContain(
+        'providers["orders-idp"]: the token endpoint the adapter builds from adapterOptions must be an https URL',
+      );
     });
 
     it.each(['retrieve', 'assume'])('refuses the %s mode, which has no provider in this build', async (mode) => {

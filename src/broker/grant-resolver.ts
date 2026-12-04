@@ -46,6 +46,7 @@ import type { AimClient } from './aim-client';
 import { canonicalizeJson } from './jcs';
 import { GRANT_AUDIT_REASONS, type CodedAuditEntry, type GrantAuditReason } from './types';
 import { DID, unparsed } from './parsed-form';
+import { TokenExchangeRefusedError } from './cpi/http-transport';
 import { parseGrantRef } from '../grant';
 
 export interface GrantResolverDeps {
@@ -102,6 +103,28 @@ const RESOLVED: Record<CpiMode, GrantAuditReason> = {
   assume: 'resolved-assume',
   exchange: 'resolved-exchange',
 };
+
+/**
+ * The code a token endpoint's refusal is recorded under, by the `error` code of its answer
+ * (RFC 6749 §5.2, RFC 8693 §2.2.2). Any other code, or none, is `provider-refused`.
+ */
+const REFUSED: ReadonlyMap<string, GrantAuditReason> = new Map([
+  ['invalid_client', 'provider-refused-client'],
+  ['invalid_grant', 'provider-refused-grant'],
+  ['invalid_scope', 'provider-refused-scope'],
+  ['invalid_target', 'provider-refused-scope'],
+]);
+
+/**
+ * The code a failure in the provider step is recorded under: a refusal by the token endpoint
+ * by its code, any other failure as `provider-error`. Only the closed code is read from the
+ * refusal; no text of it is recorded.
+ */
+function providerFailure(err: unknown): GrantAuditReason {
+  if (!(err instanceof TokenExchangeRefusedError)) return 'provider-error';
+  const code = err.errorCode;
+  return (code === undefined ? undefined : REFUSED.get(code)) ?? 'provider-refused';
+}
 
 /** The agent-supplied id when it parses as a DID; otherwise the marker. */
 function parsedDid(value: unknown): string {
@@ -308,10 +331,11 @@ export class GrantResolver {
       // 6. Audit success. Note: no token, no credential, no backend secret, no salt is logged.
       audit('allowed', RESOLVED[binding.resolve.mode], binding.grant);
       return { ok: true, result };
-    } catch {
+    } catch (err) {
       // Any provider/worker/transport failure collapses to the same opaque denial, recorded as
-      // the step that failed, under the binding that matched, if one had.
-      audit('denied', failure, matchedGrant);
+      // the step that failed, under the binding that matched, if one had. A refusal by the token
+      // endpoint is recorded by its code; the agent's answer is the same denial.
+      audit('denied', failure === 'provider-error' ? providerFailure(err) : failure, matchedGrant);
       return DENIED;
     }
   }

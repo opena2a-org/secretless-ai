@@ -27,7 +27,7 @@ import { GrantResolver } from './grant-resolver';
 import type { Atx, AtxTrustAnchors } from '@opena2a/atx-verify' with { 'resolution-mode': 'import' };
 import { GrantPolicy, type GrantBinding } from './grant-policy';
 import { MapProviderRegistry } from './cpi/registry';
-import { createOktaExchangeProvider } from './cpi/okta-adapter';
+import { createOktaExchangeProvider } from './cpi/adapters/okta';
 import { generateBrokerSigningKey } from './cpi/assertion';
 import { EphemeralWorker, type DownstreamCaller, type AgentOperation, type OperationResult } from './worker';
 import { AuditLogger, verifyAuditLog } from './audit';

@@ -117,6 +117,12 @@ export const GRANT_AUDIT_REASONS = [
   'provider-not-registered',
   'provider-mode-unsupported',
   'provider-error',
+  // The token endpoint refused the exchange, by the `error` code of its answer: invalid_client,
+  // invalid_grant, invalid_scope or invalid_target, and any other code or none.
+  'provider-refused-client',
+  'provider-refused-grant',
+  'provider-refused-scope',
+  'provider-refused',
   'provider-returned-no-credential',
   // The operation path would leave the binding's origin; nothing was forwarded.
   'operation-path-refused',

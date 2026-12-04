@@ -264,6 +264,31 @@ Reload by restarting the daemon. Or pass `--policy-file <path>` on start to use 
 | `providers` | Identity providers by id. Each is an OAuth token endpoint that accepts an RFC 8693 token exchange with the broker's assertion as the subject token. `exchange` is the only mode with a provider in this version, and the endpoint must be `https` (`http` is accepted for a loopback address). |
 | `bindings` | One entry per grant. `match` is what the agent's verified credential must carry; `resolve` names the provider, the scope and lifetime of the token, and the `audience` the operation is sent to. A grant with no binding is denied. |
 
+A provider under `providers` names its token endpoint in one of two ways, and can authenticate the broker as a client:
+
+| Provider field | What it holds |
+|----------------|---------------|
+| `tokenEndpoint` | The URL of the token endpoint, as written. |
+| `adapter`, `adapterOptions` | In place of `tokenEndpoint`: the name of an adapter, and the options it builds the token endpoint URL from. A provider takes `tokenEndpoint` or `adapter`, not both. The URL the adapter builds takes the same checks as one written: `https`, or `http` to a loopback address. An adapter name or an option this version does not have stops the start. |
+| `clientId` | Optional. The client id the identity provider registered for the broker. With it, each exchange also carries `client_id` and a client assertion (RFC 7523): a JWT signed with the broker's assertion key, whose `iss` and `sub` are the client id, whose `aud` is the token endpoint URL, and which lives 60 seconds. Register the broker's public key for that client. Without `clientId`, the exchange carries no client authentication. The grant file holds no client secret. |
+
+The adapters in this version:
+
+| `adapter` | `adapterOptions` | Token endpoint it builds |
+|-----------|------------------|--------------------------|
+| `okta` | `orgUrl` (required), `authorizationServerId` (optional) | `<orgUrl>/oauth2/v1/token`, or `<orgUrl>/oauth2/<authorizationServerId>/v1/token` |
+
+```json
+{
+  "orders-idp": {
+    "mode": "exchange",
+    "adapter": "okta",
+    "adapterOptions": { "orgUrl": "https://example.okta.com" },
+    "clientId": "<the client id registered for the broker>"
+  }
+}
+```
+
 Start the broker. The `Grants:` and `Public key:` rows report what was loaded:
 
 ```bash
@@ -325,6 +350,12 @@ Things to know:
 - The grant file is read at start. Restart the broker after any edit, including adding an agent to `crl.entries`.
 - A file the broker cannot apply as written stops the start with the reason: a key it does not read, a repeated key, a misspelled predicate, an OASB floor it cannot rank. It does not start without the part it could not read.
 - A binding whose `providerId` is not under `providers` loads, and every request for that grant is denied. The audit log records `provider-not-registered`.
+- A token endpoint that refuses the exchange is recorded by the `error` code of its answer. The agent gets the same `403 {"error":"denied"}`, and the answer's description and error page are not recorded or shown anywhere:
+  - `provider-refused-client`: `invalid_client`. The endpoint did not accept the broker as a client. Check `clientId`, and that the broker's public key is registered for that client.
+  - `provider-refused-grant`: `invalid_grant`. The endpoint did not accept the broker assertion. Check that it trusts the broker's public key and `assertion.issuer`.
+  - `provider-refused-scope`: `invalid_scope` or `invalid_target`. The endpoint does not grant the binding's `scope` or `audience` to this client.
+  - `provider-refused`: any other code, or none.
+  A token endpoint that cannot be reached, or that answers with no token, is recorded as `provider-error`.
 - `broker status` does not report grants. The two start lines above are where the loaded counts appear.
 
 ## Publish the broker's keys at its issuer URL

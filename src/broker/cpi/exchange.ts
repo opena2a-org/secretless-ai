@@ -7,8 +7,8 @@
  * only its one rotating signing key.
  *
  * This module is the reusable CORE. It is vendor-free: the token endpoint and the wire
- * transport are injected by a thin provider adapter (see okta-adapter.ts). A vendor name
- * appearing in this file would be a bug against AAP Principle 4.
+ * transport are injected by configuration or by a thin provider adapter (see adapters/). A
+ * vendor name appearing in this file would be a bug against AAP Principle 4.
  */
 
 import * as crypto from 'crypto';
@@ -20,11 +20,14 @@ import {
   type ResourceBinding,
   type ScopedCredential,
 } from './types';
-import { mintBrokerAssertion, type BrokerSigningKey } from './assertion';
+import { mintBrokerAssertion, mintClientAssertion, type BrokerSigningKey } from './assertion';
 
 export const TOKEN_EXCHANGE_GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:token-exchange';
 export const SUBJECT_TOKEN_TYPE_JWT = 'urn:ietf:params:oauth:token-type:jwt';
 export const REQUESTED_TOKEN_TYPE_ACCESS = 'urn:ietf:params:oauth:token-type:access_token';
+/** The client assertion type of a JWT that authenticates the client (RFC 7523 §2.2). */
+export const CLIENT_ASSERTION_TYPE_JWT_BEARER =
+  'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
 
 /** A single RFC 8693 token-exchange call. */
 export interface TokenExchangeRequest {
@@ -54,6 +57,12 @@ export interface ExchangeProviderConfig {
   subjectTokenType?: string;
   /** Requested downstream token type. */
   requestedTokenType?: string;
+  /**
+   * The client id the token endpoint registered for the broker. With it, each exchange
+   * authenticates the broker as that client with a client assertion signed by the broker key
+   * (RFC 7523 §2.2). Without it, the exchange carries no client authentication.
+   */
+  clientId?: string;
 }
 
 export class ExchangeProvider implements CredentialProvider {
@@ -96,6 +105,19 @@ export class ExchangeProvider implements CredentialProvider {
       audience: bound.audience,
       requested_token_type: this.config.requestedTokenType ?? REQUESTED_TOKEN_TYPE_ACCESS,
     };
+    // Client authentication, only when the provider is configured with a client id: without
+    // one the form stays the six members above. The assertion's audience is the endpoint it
+    // is sent to.
+    const clientId = this.config.clientId;
+    if (clientId !== undefined) {
+      params.client_id = clientId;
+      params.client_assertion_type = CLIENT_ASSERTION_TYPE_JWT_BEARER;
+      params.client_assertion = mintClientAssertion(
+        this.signingKey,
+        clientId,
+        this.config.tokenEndpoint,
+      );
+    }
 
     const res = await this.transport.exchange({ tokenEndpoint: this.config.tokenEndpoint, params });
     if (!res || typeof res.access_token !== 'string' || res.access_token.length === 0) {

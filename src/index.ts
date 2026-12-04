@@ -85,6 +85,17 @@ export {
   type CredentialEvent, type CredentialEventAnchor, type CredentialEventType, type AlertLevel,
 } from './broker';
 
+// Kept for callers of the package entry. A grant file chooses its provider's adapter by name
+// (`adapter` and `adapterOptions`), so the core exports no vendor's factory.
+import {
+  createOktaExchangeProvider as adapterFactory,
+  type OktaAdapterOptions as AdapterFactoryOptions,
+} from './broker/cpi/adapters/okta';
+/** @deprecated Name the adapter in the grant file instead: `"adapter"` and `"adapterOptions"`. */
+export const createOktaExchangeProvider = adapterFactory;
+/** @deprecated Name the adapter in the grant file instead: `"adapter"` and `"adapterOptions"`. */
+export type OktaAdapterOptions = AdapterFactoryOptions;
+
 // Phantom references (secret:// URI scheme)
 export {
   parseSecretRef, isSecretRef, findSecretRefs, buildSecretRef,
@@ -103,7 +114,7 @@ export {
 // only their types are re-exported here, via ./broker.
 export {
   GrantPolicy, EphemeralWorker, HttpsDownstreamCaller, GrantResolver,
-  ExchangeProvider, HttpsTokenExchangeTransport, createOktaExchangeProvider,
+  ExchangeProvider, HttpsTokenExchangeTransport, TokenExchangeRefusedError,
   MapProviderRegistry, mintBrokerAssertion, generateBrokerSigningKey, brokerPublicJwk,
   mintBrokerAssertionMlDsa65, mintHybridBrokerAssertion, generateBrokerPqcSigningKey,
   brokerPublicAkpJwk,
@@ -117,7 +128,7 @@ export {
   type CpiMode, type ResourceBinding, type ScopedCredential,
   type CredentialProvider, type ProviderRegistry,
   type ExchangeProviderConfig, type TokenExchangeRequest, type TokenExchangeResponse,
-  type TokenExchangeTransport, type OktaAdapterOptions, type BrokerSigningKey,
+  type TokenExchangeTransport, type BrokerSigningKey,
   type BrokerPqcSigningKey, type PqcMintOptions, type JwsGeneralJson,
 } from './broker';
 
