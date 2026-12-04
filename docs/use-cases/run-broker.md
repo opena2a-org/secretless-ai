@@ -326,6 +326,53 @@ Things to know:
 - A binding whose `providerId` is not under `providers` loads, and every request for that grant is denied. The audit log records `provider-not-registered`.
 - `broker status` does not report grants. The two start lines above are where the loaded counts appear.
 
+## Publish the broker's keys at its issuer URL
+
+Registering the public key by hand works for an identity provider that stores a key. One that trusts the broker by its issuer URL reads two files from that URL instead: a discovery document that says where the keys are, and the key set. `broker issuer export` writes both from the grant file and the signing key:
+
+```bash
+npx secretless-ai broker issuer export --out ./issuer-site
+```
+
+```
+
+  Secretless Broker: issuer export
+
+  Grant file:    /Users/you/.secretless-ai/broker-grants.json
+  Issuer:        https://broker.example.com
+  Current key:   broker-key-1
+  Previous key:  none on record
+
+  Publish each file at its URL, unchanged:
+
+    /Users/you/issuer-site/.well-known/openid-configuration
+      https://broker.example.com/.well-known/openid-configuration
+    /Users/you/issuer-site/.well-known/jwks.json
+      https://broker.example.com/.well-known/jwks.json
+
+```
+
+The command loads the grant file as `broker start` does (`--grant-file <path>` names another than the default), writes the two files, and serves nothing. Publish `issuer-site/.well-known/` on the host of `assertion.issuer`, so that each file answers at the URL printed under it. The files hold public keys only.
+
+The export is refused, and writes nothing, when `assertion.issuer` is not an `https` URL, or carries a user name, a password, a query, a fragment or a trailing slash. A verifier compares the `iss` of an assertion with the issuer character for character. The broker itself still starts with such an issuer.
+
+### Change the signing key
+
+1. Put the new key in the key file, or delete the key file to have the broker create one, and give the new key a new `assertion.keyId` in the grant file.
+2. Restart the broker. It finds the new key and keeps the old public key beside the key file, in `broker-assertion.key.previous.pub.json`, with the time.
+3. Run `broker issuer export` again.
+4. Publish both files.
+
+For 24 hours from the restart the key set holds both keys, so an assertion the old key signed verifies until it expires. An export made after that holds the current key alone, so export and publish once more to take the old key down. The export is refused when the key changed and `assertion.keyId` did not: a verifier finds a key by its id, and one that holds the old key under that id refuses the new key's assertions.
+
+If the old key may have been exposed, do not publish it. Whoever holds it could sign as the broker for as long as it is in the key set:
+
+```bash
+npx secretless-ai broker issuer export --out ./issuer-site --no-previous
+```
+
+The key set then holds the current key alone, and an assertion the old key signed stops verifying once the files are published. The output says that the previous key was left out. Its file is kept.
+
 ## AIM-connected mode
 
 If you run an AIM server and want trust-score / capability policy constraints to work:
