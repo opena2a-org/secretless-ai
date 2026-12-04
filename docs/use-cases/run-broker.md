@@ -5,6 +5,58 @@
 
 The broker is a local daemon that mediates credential access for one or more agents. Policy rules gate every resolve: agent ID, credential name, time window, rate limit, optional AIM trust score and capabilities.
 
+## See one grant work first
+
+One command shows a grant work end to end on this machine. It needs only Node:
+
+```bash
+npx secretless-ai broker try
+```
+
+It makes a temporary folder with a test issuer key, a signed agent credential and a grant file. It starts the broker, a stand-in token endpoint and a stand-in API on loopback, each on a free port. Then it runs one grant through the broker's own grant path, prints what happened, stops everything and removes the folder. It does not use the broker's usual port or socket, and it does not read or write `~/.secretless-ai`, so a broker that is already running is left alone.
+
+This is the output of a real run:
+
+```
+  Secretless Broker: try
+
+  The stand-in answers are documented examples of the token exchange standard (RFC 8693), not recordings from a live identity provider.
+
+  Started on loopback, each on a free port:
+    broker                   127.0.0.1:56639
+    stand-in token endpoint  127.0.0.1:56637
+    stand-in API             127.0.0.1:56638
+
+  The agent asked for:
+    grant       grant://orders-db
+    operation   GET /orders?customer=c-123
+    agent       did:opena2a:agent:example/orders-reader
+    credential  signed by did:opena2a:authority:stand-in-issuer, trust level 4, capabilities orders:read
+
+  The broker signed an assertion and sent it to the stand-in token endpoint. Its claims:
+    iss           https://broker.example
+    sub           did:opena2a:agent:example/orders-reader
+    aud           http://127.0.0.1:56638
+    scope         orders.read
+    trust_class   orders:read
+    issuer_chain  did:opena2a:authority:stand-in-issuer
+    trust_level   4
+    iat           1796358887 (2026-12-04T04:34:47Z)
+    exp           1796359187 (2026-12-04T04:39:47Z)
+    jti           e35c79890bcbc53367db74fac11b91cb
+
+  The stand-in API answered (status 200):
+    {"orders":[{"id":1,"customer":"c-123","total":42}]}
+
+  The agent's side received the API's answer and nothing else. It did not receive the token.
+```
+
+In order, you see what the agent asked for, the claims of the assertion the broker signed and sent to the token endpoint, the API's answer, and what the agent's side received. The broker traded the agent's signed credential for a short-lived token and called the API with it. The token stayed with the broker: it is not printed, and the agent never held it.
+
+To see a grant refused, run `npx secretless-ai broker try --replay-refusal`. The stand-in token endpoint gives its refusal, the command prints the refusal's words and the reason in the broker's audit log, the agent gets `403 {"error":"denied"}`, and the command exits 1.
+
+What this does not prove: no live identity provider is contacted. The stand-in answers from documented examples of the token exchange standard (RFC 8693). They are not recordings from a live provider, and the command was not checked against one. To use a real provider, write a grant file as [Grants](#grants-run-an-operation-without-handing-over-the-credential) shows.
+
 ## When do I need the broker?
 
 For most workflows you don't: `vault exec` (Tier 2) is enough. Reach for the broker when:

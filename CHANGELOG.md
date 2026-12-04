@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+**`broker try` shows one grant work end to end on this machine, against a
+local stand-in.** `npx secretless-ai broker try` makes a temporary folder with
+a test issuer key, a signed agent credential and a grant file, starts the
+broker, a stand-in token endpoint and a stand-in API on loopback, each on a
+free port, and runs one grant through the broker's grant path. It prints what
+the agent asked for, the claims of the assertion the broker sent to the token
+endpoint, the API's answer, and that the agent's side did not receive the
+token. It then stops everything and removes the folder, also on a failed step
+or Ctrl-C. It does not use the broker's usual port or socket and does not read
+or write `~/.secretless-ai`. `--replay-refusal` replays the stand-in's
+refusal and exits 1. The stand-in answers from
+`src/broker/stand-in/answers/exchange.json`, documented examples of the token
+exchange standard (RFC 8693) that are not recordings from a live identity
+provider, and the command says so on every run. `daemon.ts` exports
+`grantDependencies` (marked internal, not in the package's exports) so the run
+builds its broker the way `startDaemon` does. `src/broker/try.test.ts` covers
+it.
+
 **A directory scan reads README.md (#410).** `scan README.md` found a key
 that `scan` of its directory skipped as an unsupported file type, so the tree
 was reported clean. `README.md` is now on the built-in config list beside
