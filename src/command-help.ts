@@ -644,6 +644,36 @@ function description(doc: FlagDoc | undefined): string {
 }
 
 /**
+ * The short usage an unknown command gets on stdout, in place of the whole
+ * help it once printed there (#410). `near` is the closest command, when one
+ * is close: a verb gets its own summary and synopses, so the line to type is
+ * on screen; anything else (no match, or a top-level flag) gets the general
+ * synopsis and the three commands the quick start names.
+ */
+export function printUnknownCommandUsage(near: string | undefined): void {
+  const lines: string[] = [''];
+  if (near && VERBS[near]) {
+    const doc = DOCS[near] ?? { summary: `Run \`${near}\`.`, usage: ['[options]'] };
+    lines.push(`  Did you mean \`${CLI} ${near}\`? ${doc.summary}`);
+    lines.push('');
+    lines.push('  Usage:');
+    for (const u of doc.usage) lines.push(`    ${CLI} ${near}${u ? ` ${u}` : ''}`);
+  } else {
+    if (near) lines.push(`  Did you mean \`${CLI} ${near}\`?`, '');
+    lines.push(`  Usage: ${CLI} <command> [options]`);
+    lines.push('');
+    lines.push('  Common commands:');
+    lines.push(`    ${CLI} scan       Find hardcoded credentials`);
+    lines.push(`    ${CLI} init       Set up AI tool protections`);
+    lines.push(`    ${CLI} verify     Confirm secrets are hidden from AI`);
+  }
+  lines.push('');
+  lines.push(`  Run \`${CLI} --help\` for every command.`);
+  lines.push('');
+  console.log(lines.join('\n'));
+}
+
+/**
  * Print help for one registered verb. A token that is not a key of `VERBS`
  * (`--help` itself, `-h`, or an unknown command) gets the global help, which is
  * what the interception printed for everything before this module existed.

@@ -28,6 +28,25 @@ import { runProtectMcp } from '../commands/mcp';
 
 const standIn = vi.hoisted(() => ({ security: '', secretTool: '' }));
 
+/**
+ * Every child started, as node started it. The stand-ins' own call log is
+ * written by perl once it runs, and a run that ends the first call at its
+ * 500 ms bound can end it before perl has run a line, on a loaded runner, so
+ * which calls were started and whether each is gone is read from here.
+ */
+const spawned = vi.hoisted(() => [] as Array<{ program: string; args: readonly string[]; child: import('child_process').ChildProcess }>);
+
+vi.mock('child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('child_process')>();
+  const spawn = ((...args: Parameters<typeof actual.spawn>) => {
+    const child = (actual.spawn as (...a: unknown[]) => ReturnType<typeof actual.spawn>)(...args);
+    const [program, argv] = args as unknown as [string, readonly string[] | undefined];
+    spawned.push({ program, args: Array.isArray(argv) ? argv : [], child });
+    return child;
+  }) as typeof actual.spawn;
+  return { ...actual, spawn };
+});
+
 vi.mock('../backends/keychain-macos', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../backends/keychain-macos')>();
   // Every argument the factory passes is passed on; only the program is the stand-in.
@@ -169,6 +188,7 @@ function standInDirectory(): string {
 }
 
 beforeEach(() => {
+  spawned.length = 0;
   savedHome = process.env.HOME;
   savedPath = process.env.PATH;
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'secretless-no-terminal-home-'));
@@ -192,8 +212,9 @@ beforeEach(() => {
 afterEach(() => {
   Object.defineProperty(process, 'platform', savedPlatform);
   // A stand-in still waiting (a run the alarm ended) is stopped before its files go.
-  const pid = hangPid();
-  if (pid !== null && alive(pid)) process.kill(pid, 'SIGKILL');
+  for (const { child } of standInsStarted()) {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+  }
   for (const [name, value] of [['HOME', savedHome], ['PATH', savedPath]] as const) {
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
@@ -219,6 +240,11 @@ function neverAnswers(): void {
 function calls(): string[] {
   const file = path.join(standInDir, 'calls.log');
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf-8').split('\n').filter((line) => line.length > 0) : [];
+}
+
+/** Each stand-in node started in this test, in order, whether or not perl got as far as logging it. */
+function standInsStarted(): typeof spawned {
+  return spawned.filter((call) => call.program === standIn.security || call.program === standIn.secretTool);
 }
 
 function hangPid(): number | null {
@@ -321,11 +347,19 @@ describe('protect-mcp with stdin not a terminal and a keychain that never answer
         expect(outcome.lines.filter((line) => /^\s+at /.test(line))).toEqual([]);
 
         // The run stopped at its first keychain call, the write that waits on
-        // the dialog: it alone was started, and it is gone.
-        expect(calls()).toEqual([firstCall]);
+        // the dialog: it alone was started, and it is gone. What was started
+        // is read from node's spawn, not the stand-in's own log: the bound can
+        // end the call before perl has run a line, and the log is then empty.
+        const started = standInsStarted();
+        expect(started.map((call) => call.args[0])).toEqual([firstCall]);
+        const { child } = started[0];
+        expect(child.pid).toBeDefined();
+        expect(child.signalCode ?? child.exitCode, 'the first call has ended').not.toBeNull();
+        expect(alive(child.pid!)).toBe(false);
+        // As far as perl got before it was ended: the first call, or nothing.
+        expect([[], [firstCall]]).toContainEqual(calls());
         const pid = hangPid();
-        expect(pid).not.toBeNull();
-        expect(alive(pid!)).toBe(false);
+        if (pid !== null) expect(pid).toBe(child.pid);
 
         // Nothing was stored anywhere, and the config is as it was.
         expect(storedValues()).toEqual([]);

@@ -38,6 +38,14 @@ name is named with the command that reads it from there; a value is never
 read for this or printed. A store that cannot be read adds no hint.
 `src/profile-hints.test.ts` covers each case.
 
+**An unknown command prints a short usage (#410).** `secretless-ai scna`
+printed the suggestion and a pointer to `--help` on stderr and nothing on
+stdout. It now also prints, on stdout, a short usage: for a command that is
+close, its summary and synopses (`secretless-ai scan [dir] [options]`); for
+one that is not, `Usage: secretless-ai <command> [options]` and the three
+commands of the quick start. It still exits 2. `src/followups-410.test.ts`
+holds both.
+
 **Named profiles, part 1 of 3 (#181): a profile is chosen for use, and the
 checks compare against every profile.** The user config
 (`~/.secretless-ai/config.json`) can define `profiles`, each with a `backend`,
