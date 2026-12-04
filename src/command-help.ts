@@ -572,6 +572,7 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
     summary: 'Control the credential broker daemon.',
     usage: [
       'start [options]', 'stop', 'status', 'try [--replay-refusal]',
+      'check <id> [--grant <grant://name>] [--path <path>] [--grant-file <path>]',
       'issuer export --out <dir> [--grant-file <path>] [--no-previous]',
     ],
     flags: {
@@ -583,6 +584,8 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
       '--policy-file': ['<path>', 'Policy file path (turns on POST /resolve)'],
       '--no-resolve': 'Keep POST /resolve off (default policy file not read)',
       '--replay-refusal': 'try only: replay the stand-in token endpoint\'s refusal',
+      '--grant': ['<grant>', 'check only: the grant to check, when the provider has several'],
+      '--path': ['<path>', 'check only: the path of the audience the GET is made on (default: /)'],
       '--out': ['<dir>', 'issuer export only: folder the two files are written under'],
       '--no-previous': 'issuer export only: leave the previous key out of the key set',
     },
@@ -604,6 +607,10 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
       'token endpoint and API, then watch one refused:',
       `  ${CLI} broker try`,
       `  ${CLI} broker try --replay-refusal`,
+      '',
+      'Test one provider of the grant file against its real token endpoint and API.',
+      'It prints ok only after a token and a 2xx answer from the API:',
+      `  ${CLI} broker check <id> --path /orders`,
       '',
       'Write the discovery document and key set a verifier reads the broker\'s keys',
       'from, for the grant file named or ~/.secretless-ai/broker-grants.json:',

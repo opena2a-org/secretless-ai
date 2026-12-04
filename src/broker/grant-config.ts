@@ -60,6 +60,8 @@ export interface GrantConfig {
   policy: GrantPolicy;
   /** The file's `providers`, each signing with the broker's assertion key. */
   providers: ProviderRegistry;
+  /** Each provider's token endpoint, by provider id: as written, or as its adapter built it. */
+  tokenEndpoints: ReadonlyMap<string, string>;
   bindingCount: number;
   providerCount: number;
   /** The private key the broker signs assertions with. Never leaves the broker. */
@@ -125,8 +127,15 @@ const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
  *
  * Nothing is written until the whole file has been accepted: the assertion key is created
  * last, so a refused file leaves no key behind.
+ *
+ * With `readOnly`, nothing is written at all: a missing assertion key is refused rather than
+ * created, and the public JWK beside it is left as it is. `broker check` loads this way.
  */
-export async function loadGrantConfig(file: string): Promise<GrantConfig> {
+export async function loadGrantConfig(
+  file: string,
+  options: { readOnly?: boolean } = {},
+): Promise<GrantConfig> {
+  const readOnly = options.readOnly === true;
   if (!fs.existsSync(file)) {
     throw new Error(
       `Grant file ${file} does not exist. The broker was not started: a grant file that was ` +
@@ -200,6 +209,13 @@ export async function loadGrantConfig(file: string): Promise<GrantConfig> {
     const policy = new GrantPolicy(root.bindings);
 
     // Only now, with the whole file accepted, is anything written.
+    if (readOnly && !fs.existsSync(assertion.keyFile)) {
+      throw new Error(
+        `the assertion key ${assertion.keyFile} does not exist, and this command creates no ` +
+        `file. No provider can know a key that does not exist yet: start the broker once to ` +
+        `create it, and register its public key with each provider.`,
+      );
+    }
     const key = loadOrCreateAssertionKey(assertion.keyFile);
     const signingKey: BrokerSigningKey = {
       kid: assertion.keyId,
@@ -207,7 +223,9 @@ export async function loadGrantConfig(file: string): Promise<GrantConfig> {
       privateKey: key.privateKey,
     };
     const publicKeyFile = `${assertion.keyFile}.pub.json`;
-    writePublicJwk(publicKeyFile, previousPublicKeyFile(assertion.keyFile), signingKey);
+    if (!readOnly) {
+      writePublicJwk(publicKeyFile, previousPublicKeyFile(assertion.keyFile), signingKey);
+    }
 
     const transport = new HttpsTokenExchangeTransport();
     const providers = new MapProviderRegistry();
@@ -223,6 +241,7 @@ export async function loadGrantConfig(file: string): Promise<GrantConfig> {
       verifier: new LocalAtxVerifier(anchors),
       policy,
       providers,
+      tokenEndpoints: new Map([...entries].map(([id, entry]) => [id, entry.tokenEndpoint])),
       bindingCount: policy.size,
       providerCount: entries.size,
       assertionKeyFile: assertion.keyFile,

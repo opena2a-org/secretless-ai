@@ -358,6 +358,38 @@ Things to know:
   A token endpoint that cannot be reached, or that answers with no token, is recorded as `provider-error`.
 - `broker status` does not report grants. The two start lines above are where the loaded counts appear.
 
+## Check a provider against the real system
+
+`broker check` tells you whether a provider in the grant file works, from the answers of the provider and the API themselves. It takes the provider's binding from the grant file, exchanges a broker assertion at the provider's token endpoint as a grant would, and makes one `GET` on the binding's `audience` with the token it got:
+
+```bash
+npx secretless-ai broker check orders-idp --path /orders
+```
+
+```
+  ok: orders-idp exchanged the broker assertion for a token (expires in 300 s), and https://api.orders.example.com answered 200. The provider's log shows this check as did:opena2a:agent:example/broker-check.
+```
+
+| Option | What it does |
+|--------|--------------|
+| `<id>` | The provider to check, by its id under `providers`. |
+| `--grant <grant://name>` | The binding to check. Needed when several bindings name the provider; the refusal without it lists their grants. |
+| `--path <path>` | The path of the `audience` the `GET` is made on, starting with one `/`. Default `/`. A path that would leave the audience's origin, such as `//other.example/x`, is refused before any request. |
+| `--grant-file <path>` | The grant file. Default `~/.secretless-ai/broker-grants.json`. |
+
+The check needs no running broker and changes nothing. Its one API call is a `GET`. It writes no file: it refuses a grant file whose assertion key does not exist yet rather than create one. It writes nothing to the broker's audit log. The provider's own log is where a check shows: every check's assertion has the `sub` `did:opena2a:agent:example/broker-check`, the binding's `match.trustClass` as `trust_class`, the binding's `match.minTrustLevel` (or 0) as `trust_level`, and an empty `issuer_chain`. That is what the least trusted agent the binding admits would send.
+
+`ok:` is printed only when both answers were good: the provider gave a token, and the API answered 2xx. The command exits 0 then, 1 on a `failed:` line, and 2 on an argument it cannot act on, before any request. No token, assertion or API response body is printed; of the API's answer you see only its status.
+
+| Line | What to look at next |
+|------|----------------------|
+| `failed: <id> could not be reached at <tokenEndpoint> (connection refused)`, or `(timeout)` | The provider's `tokenEndpoint` (or `adapterOptions`) in the grant file, and that this machine can reach it. |
+| `failed: <id> refused the client (invalid_client).` | The provider's `clientId`, and that the broker's public key is registered with the provider for that client. |
+| `failed: <id> refused the broker assertion (invalid_grant).` | That the provider trusts `assertion.issuer` and the broker's public key, that it accepts the binding's `audience`, and that this machine's clock is right. |
+| `failed: <id> refused the scope (invalid_scope).` | The binding's `scope`: the provider must grant it to this client. |
+| `failed: <id> refused the exchange (status <status>).` | Any other refusal, by its status and `error` code if it has one. Find the request in the provider's log by its `sub`. |
+| `failed: <audience> answered <status> to the issued token.` | The binding's `audience` and `scope`: the token was issued, and the API did not accept it for that path. A 404 can mean only that `--path` names nothing; give a path the API serves. |
+
 ## Publish the broker's keys at its issuer URL
 
 Registering the public key by hand works for an identity provider that stores a key. One that trusts the broker by its issuer URL reads two files from that URL instead: a discovery document that says where the keys are, and the key set. `broker issuer export` writes both from the grant file and the signing key:
