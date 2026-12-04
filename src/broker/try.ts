@@ -296,6 +296,9 @@ export async function runTry(options: TryOptions = {}): Promise<number> {
   const refusal = options.replayRefusal === true;
 
   let dir: string | undefined;
+  // Kept after `dir` is cleared: a step still in flight when a signal arrives can make files in
+  // it again (the broker makes its token file's folder), so it is removed once more at exit.
+  let madeDir: string | undefined;
   let broker: BrokerServer | undefined;
   const standIns: http.Server[] = [];
 
@@ -322,7 +325,12 @@ export async function runTry(options: TryOptions = {}): Promise<number> {
   // Ctrl-C or a TERM ends the run, after what it started is stopped and its folder is removed.
   const onSignal = (signal: NodeJS.Signals) => {
     err(`\n  Stopped by ${signal}. Stopping what this run started and removing its folder.`);
-    void cleanUp().finally(() => process.exit(signal === 'SIGINT' ? 130 : 143));
+    void cleanUp().finally(() => {
+      if (madeDir !== undefined) {
+        try { fs.rmSync(madeDir, { recursive: true, force: true }); } catch { /* reported above */ }
+      }
+      process.exit(signal === 'SIGINT' ? 130 : 143);
+    });
   };
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
@@ -341,6 +349,7 @@ export async function runTry(options: TryOptions = {}): Promise<number> {
       () => {
         const made = fs.mkdtempSync(path.join(tmpRoot, 'secretless-broker-try-'));
         dir = made;
+        madeDir = made;
         assertSocketPathFits(path.join(made, 'broker.sock'));
         return made;
       },
