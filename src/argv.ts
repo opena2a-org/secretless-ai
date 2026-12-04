@@ -317,6 +317,9 @@ export const VERBS: Readonly<Record<string, VerbSpec>> = {
       '--policy-file': true,
       '--no-resolve': false,
       '--replay-refusal': false,
+      // `broker check` (broker/check.ts).
+      '--grant': true,
+      '--path': true,
       // `broker issuer export` (commands/broker-issuer.ts).
       '--out': true,
       '--no-previous': false,

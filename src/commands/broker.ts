@@ -1,12 +1,17 @@
 import * as path from 'path';
 import { startDaemon, stopDaemon, getLiveDaemonStatus } from '../broker/daemon';
 import { runTry } from '../broker/try';
+import { runCheck } from '../broker/check';
 import { runBrokerIssuer } from './broker-issuer';
 import { TOKEN_FILE } from '../broker/server';
 import type { BrokerRoutes } from '../broker/types';
 import { formatUptime } from './utils';
 import { escapeForDisplay } from '../display-safe';
 import { EXIT_USAGE } from '../argv';
+
+/** What `broker check` takes, said after each refusal of its arguments. */
+const CHECK_USAGE =
+  'Usage: secretless-ai broker check <id> [--grant <grant://name>] [--path <path>] [--grant-file <path>]';
 
 /** The rule the usage states under the start options, wrapped to the terminal when printed. */
 const ROUTE_RULE =
@@ -158,6 +163,50 @@ export async function runBroker(args: string[]): Promise<number> {
       return runTry({ replayRefusal });
     }
 
+    case 'check': {
+      // Test one provider of the grant file against the real token endpoint and API
+      // (src/broker/check.ts). A bad argument is refused here, before any request.
+      const valueFlags = new Map<string, string | undefined>([
+        ['--grant', undefined], ['--path', undefined], ['--grant-file', undefined],
+      ]);
+      let providerId: string | undefined;
+      for (let i = 1; i < args.length; i++) {
+        const arg = args[i];
+        if (valueFlags.has(arg)) {
+          const value = args[i + 1];
+          if (value === undefined) {
+            console.error(`\n  ${arg} needs a value. ${CHECK_USAGE}\n`);
+            return EXIT_USAGE;
+          }
+          valueFlags.set(arg, value);
+          i++;
+        } else if (arg.startsWith('-')) {
+          console.error(
+            `\n  broker check does not take ${escapeForDisplay(arg)}. ${CHECK_USAGE}\n`,
+          );
+          return EXIT_USAGE;
+        } else if (providerId === undefined) {
+          providerId = arg;
+        } else {
+          console.error(
+            `\n  broker check takes one provider id, and ${escapeForDisplay(arg)} is a second. ` +
+            `${CHECK_USAGE}\n`,
+          );
+          return EXIT_USAGE;
+        }
+      }
+      if (providerId === undefined) {
+        console.error(`\n  broker check needs the id of a provider in the grant file. ${CHECK_USAGE}\n`);
+        return EXIT_USAGE;
+      }
+      const grantFile = valueFlags.get('--grant-file');
+      return runCheck(providerId, {
+        grant: valueFlags.get('--grant'),
+        path: valueFlags.get('--path'),
+        grantFile: grantFile === undefined ? undefined : path.resolve(grantFile),
+      });
+    }
+
     case '--help':
     case '-h':
     default: {
@@ -165,13 +214,15 @@ export async function runBroker(args: string[]): Promise<number> {
       if (isUnknown) {
         console.error(`\n  Unknown broker command: ${escapeForDisplay(subcommand)}`);
       }
-      console.log('\n  Usage: secretless-ai broker <start|stop|status|try>\n');
+      console.log('\n  Usage: secretless-ai broker <start|stop|status|issuer|try|check>\n');
       console.log('  Commands:');
       console.log('    start    Start the credential broker daemon (foreground)');
       console.log('    stop     Stop the running broker daemon');
       console.log('    status   Show broker daemon status');
       console.log('    issuer   Write the files a verifier reads the broker\'s keys from (issuer export --out <dir>)');
-      console.log('    try      Run one grant end to end on this machine, against local stand-ins\n');
+      console.log('    try      Run one grant end to end on this machine, against local stand-ins');
+      console.log('    check    Test one provider against its real token endpoint and API');
+      console.log('             (check <id> [--grant <grant://name>] [--path <path>] [--grant-file <path>])\n');
       console.log('  Start options:');
       console.log('    --aim-url <url>        AIM server URL for identity verification');
       console.log('    --aim-token <token>    Bearer token for AIM auth (or env SECRETLESS_AIM_TOKEN)');

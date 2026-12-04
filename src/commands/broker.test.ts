@@ -777,3 +777,107 @@ describe('broker help names the switch and the rule (built CLI)', () => {
     for (const l of paragraph) expect(l.length).toBeLessThanOrEqual(80);
   });
 });
+
+/**
+ * `broker check` through the built CLI: each argument it cannot act on exits EXIT_USAGE with
+ * one line that says what to give, before any request. The grant file's endpoints are closed
+ * loopback ports, so a request that was made would fail, not pass.
+ */
+describe('broker check refuses what it cannot act on (built CLI)', () => {
+  const CLI = path.resolve(__dirname, '..', '..', 'dist', 'cli.js');
+  let home: string;
+  let grantFile: string;
+
+  beforeEach(() => {
+    home = fs.mkdtempSync(path.join(os.tmpdir(), 'broker-check-cli-'));
+    const keyFile = path.join(home, 'assertion.key');
+    const { privateKey } = crypto.generateKeyPairSync('ed25519');
+    fs.writeFileSync(keyFile, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
+    const issuer = crypto.generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }) as { x: string };
+    const binding = (grant: string, providerId: string) => ({
+      grant,
+      match: { trustClass: 'orders:read' },
+      resolve: { mode: 'exchange', providerId, scope: 'orders.read', audience: 'http://127.0.0.1:1', ttlSeconds: 60 },
+    });
+    grantFile = path.join(home, 'grants.json');
+    fs.writeFileSync(grantFile, JSON.stringify({
+      version: 1,
+      trust: {
+        trustedIssuers: ['did:opena2a:authority:stand-in-issuer'],
+        publicKeys: [{ algorithm: 'Ed25519', publicKeyHex: Buffer.from(issuer.x, 'base64url').toString('hex') }],
+      },
+      assertion: { issuer: 'https://broker.example', keyId: 'k1', keyFile },
+      providers: {
+        one: { mode: 'exchange', tokenEndpoint: 'http://127.0.0.1:1/token' },
+        many: { mode: 'exchange', tokenEndpoint: 'http://127.0.0.1:1/token' },
+      },
+      bindings: [binding('grant://a', 'one'), binding('grant://b', 'many'), binding('grant://c', 'many')],
+    }), { mode: 0o600 });
+  });
+
+  afterEach(() => {
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  function run(args: string[]): { status: number | null; lines: string[]; stdout: string } {
+    const res = spawnSync(process.execPath, [CLI, 'broker', 'check', ...args], {
+      env: { ...process.env, HOME: home, OPENA2A_TELEMETRY: 'off', NO_COLOR: '1' },
+      encoding: 'utf-8',
+      timeout: 30_000,
+    });
+    const lines = `${res.stdout}\n${res.stderr}`.split('\n').filter((l) => l.trim() !== '');
+    return { status: res.status, lines, stdout: res.stdout };
+  }
+
+  it('no provider id: EXIT_USAGE, one line that asks for one', () => {
+    const res = run(['--grant-file', grantFile]);
+
+    expect(res.status).toBe(2);
+    expect(res.lines).toHaveLength(1);
+    expect(res.lines[0]).toContain('broker check needs the id of a provider in the grant file.');
+    expect(res.lines[0]).toContain('broker check <id>');
+  });
+
+  it('an option it does not know: EXIT_USAGE, one line', () => {
+    // A flag no broker command has is refused by the dispatcher, in its own words, before
+    // runBroker runs.
+    const unknown = run(['one', '--grant-file', grantFile, '--nosuch']);
+    expect(unknown.status).toBe(2);
+    expect(unknown.lines[0]).toBe('  Unknown option: --nosuch');
+
+    // A flag of another broker command is not one of check's.
+    const other = run(['one', '--grant-file', grantFile, '--port', '9']);
+    expect(other.status).toBe(2);
+    expect(other.lines).toEqual([
+      '  broker check does not take --port. Usage: secretless-ai broker check <id> ' +
+        '[--grant <grant://name>] [--path <path>] [--grant-file <path>]',
+    ]);
+  });
+
+  it('a provider id the grant file does not hold: EXIT_USAGE, one line', () => {
+    const res = run(['nobody', '--grant-file', grantFile]);
+
+    expect(res.status).toBe(2);
+    expect(res.lines).toEqual([
+      `  ${grantFile} has no provider "nobody" under providers. Give the id of a provider the ` +
+        'grant file holds: broker check <id>',
+    ]);
+  });
+
+  it('a provider with several bindings and no --grant: EXIT_USAGE, one line that lists them', () => {
+    const res = run(['many', '--grant-file', grantFile]);
+
+    expect(res.status).toBe(2);
+    expect(res.lines).toEqual([
+      '  many resolves 2 grants: grant://b, grant://c. Give the one to check: --grant <grant://name>',
+    ]);
+  });
+
+  it('--path off the audience\'s origin: EXIT_USAGE, one line', () => {
+    const res = run(['one', '--grant-file', grantFile, '--path', '//other.example/x']);
+
+    expect(res.status).toBe(2);
+    expect(res.lines).toHaveLength(1);
+    expect(res.lines[0]).toContain('--path //other.example/x is not a path on http://127.0.0.1:1.');
+  });
+});

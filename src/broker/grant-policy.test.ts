@@ -932,3 +932,37 @@ describe('GrantPolicy: evaluate() denies rather than throwing', () => {
     expect(new GrantPolicy([BINDING]).evaluate('orders-db', CTX).allowed).toBe(true);
   });
 });
+
+describe('GrantPolicy.bindingsFor: the bindings of one provider, as copies', () => {
+  const other = { ...binding({ grant: 'grant://ledger' }), resolve: { ...BINDING.resolve, providerId: 'ledger-idp' } };
+  const second = binding({ grant: 'grant://orders-archive' });
+
+  it('returns the bindings of the provider asked for and none of another\'s', () => {
+    const policy = new GrantPolicy([binding(), other, second]);
+
+    expect(policy.bindingsFor('orders-idp').map((b) => b.grant)).toEqual(['grant://orders-db', 'grant://orders-archive']);
+    expect(policy.bindingsFor('ledger-idp').map((b) => b.grant)).toEqual(['grant://ledger']);
+    expect(policy.bindingsFor('nobody')).toEqual([]);
+    expect(policy.bindingsFor('orders-idp')[0]).toEqual(BINDING);
+  });
+
+  it('a changed copy changes nothing in the policy: a second call returns the first values, and evaluate decides as before', () => {
+    const policy = new GrantPolicy([binding()]);
+    const low = { ...CTX, trustLevel: 1 };
+    expect(policy.evaluate('orders-db', low).allowed).toBe(false);
+
+    const [copy] = policy.bindingsFor('orders-idp');
+    copy.grant = 'grant://changed';
+    delete copy.match.minTrustLevel;
+    delete copy.match.oasbLevel;
+    copy.match.trustClass = 'anything';
+    copy.resolve.audience = 'https://elsewhere.example';
+    copy.resolve.providerId = 'ledger-idp';
+
+    expect(policy.bindingsFor('orders-idp')).toEqual([BINDING]);
+    expect(policy.bindingsFor('ledger-idp')).toEqual([]);
+    expect(policy.evaluate('orders-db', low)).toMatchObject({ allowed: false, code: 'policy-trust-level-below-minimum' });
+    expect(policy.evaluate('orders-db', CTX)).toMatchObject({ allowed: true, binding: BINDING });
+    expect(policy.configures('grant://changed')).toBe(false);
+  });
+});

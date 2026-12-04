@@ -216,6 +216,17 @@ export class GrantPolicy {
   }
 
   /**
+   * Copies of the bindings that resolve through `providerId` (`resolve.providerId`), in the
+   * order they were loaded. Each is a new object with its own `match` and `resolve`, so a
+   * caller that changes one changes nothing this class decides on.
+   */
+  bindingsFor(providerId: string): GrantBinding[] {
+    return this.bindings
+      .filter((b) => b.resolve.providerId === providerId)
+      .map((b) => ({ grant: b.grant, match: { ...b.match }, resolve: { ...b.resolve } }));
+  }
+
+  /**
    * Evaluate a grant name against the policy and a verified-ATX context. Default-deny.
    * `grantName` is the logical name (without the `grant://` scheme).
    */
