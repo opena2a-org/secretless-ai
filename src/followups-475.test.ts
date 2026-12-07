@@ -95,8 +95,8 @@ describe('a value that cannot be stored: the remark is a line of its own (#475)'
 
     expect(lines.slice(-4)).toEqual([
       '  Verify:  secretless-ai secret list',
-      '  Give the value as an argument, not a paste:',
-      '  Fix:     secretless-ai secret set API_KEY=<value>',
+      '  Read the value from the clipboard or a file, not a paste:',
+      '  Fix:     secretless-ai secret set API_KEY --from-clipboard',
       '           or pipe it:  cat token.txt | secretless-ai secret set API_KEY',
     ]);
   });

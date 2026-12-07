@@ -39,7 +39,7 @@ ${banner}${description}
     ${CLI} watch     Monitor transcripts in real-time
 
   Secret Management:
-    ${CLI} secret set <NAME[=VALUE]>  Store a secret (prompts with input hidden)
+    ${CLI} secret set <NAME>          Store a secret (prompts with input hidden)
     ${CLI} secret set NAME --from-clipboard
                                       Store a key copied from a web page, then clear the clipboard
     ${CLI} secret set NAME --description TEXT --meta key=value

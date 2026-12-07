@@ -480,8 +480,11 @@ export async function runSecret(args: string[], options: RunSecretOptions = {}):
       // A missing NAME is a usage error: exit 2 here and in `show`, `get` and
       // `rm`, as in `exposed` and `push`. `secret --help` names the code (#254).
       if (!nameArg) {
-        console.error(`\n  Usage: ${CLI_BARE} secret set <NAME[=VALUE]> [--description <text>] [--meta <key=value>]...`);
-        console.error(`  Or:    ${CLI_BARE} secret set <NAME> --from-clipboard [--keep-clipboard]\n`);
+        console.error(`\n  Usage: ${CLI_BARE} secret set <NAME> [--description <text>] [--meta <key=value>]...`);
+        console.error(`  Or:    ${CLI_BARE} secret set <NAME> --from-clipboard [--keep-clipboard]`);
+        // The usage names no NAME=VALUE form: that one puts the value on the
+        // command line, where shell history and `ps` keep it.
+        console.error('  The value is asked for with input hidden, or read from a pipe.\n');
         return 2;
       }
 
@@ -532,7 +535,8 @@ export async function runSecret(args: string[], options: RunSecretOptions = {}):
         // `secret set` with no argument at all (#471).
         if (!name || !value) {
           console.error(`  Error: no ${name ? 'value' : 'name'} provided.`);
-          console.error(`  Usage: ${CLI_BARE} secret set NAME=VALUE\n`);
+          console.error(`  Usage: ${CLI_BARE} secret set NAME`);
+          console.error('  The value is asked for with input hidden, or read from a pipe.\n');
           return 2;
         }
         if (!isSettableSecretName(name)) {

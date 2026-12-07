@@ -442,17 +442,11 @@ The key set then holds the current key alone, and an assertion the old key signe
 If you run an AIM server and want trust-score / capability policy constraints to work:
 
 ```bash
-export SECRETLESS_AIM_TOKEN=<bearer-token>
-npx secretless-ai broker start --aim-url https://aim.oa2a.org
+npx secretless-ai secret set SECRETLESS_AIM_TOKEN
+npx secretless-ai run --only SECRETLESS_AIM_TOKEN -- npx secretless-ai broker start --aim-url https://aim.oa2a.org
 ```
 
-Or on the flag:
-
-```bash
-npx secretless-ai broker start --aim-url https://aim.oa2a.org --aim-token <bearer-token>
-```
-
-Prefer the env var: CLI tokens are visible in `ps aux`.
+`secret set` asks for the token with input hidden (or reads it from a pipe), and `run --only` gives it to the broker in its environment. `--aim-token` also takes the token, but a value on the command line shows in `ps aux` and stays in shell history.
 
 Check AIM wiring:
 

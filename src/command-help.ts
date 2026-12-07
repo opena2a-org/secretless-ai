@@ -372,7 +372,7 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
   secret: {
     summary: 'Store, list, describe, retrieve, remove, sync or push secrets, and track exposed ones until rotated.',
     usage: [
-      'set <NAME[=VALUE]> [--description <text>] [--meta <key=value>]... [--no-shell-hook]',
+      'set <NAME> [--description <text>] [--meta <key=value>]... [--no-shell-hook]',
       'set <NAME> --from-clipboard [--keep-clipboard] [--description <text>] [--meta <key=value>]... [--no-shell-hook]',
       'list [--long] [--json] [--app <name>] [--needs-rotation]',
       'list --all-profiles [--json]',
@@ -577,7 +577,7 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
     ],
     flags: {
       '--aim-url': ['<url>', 'AIM server URL for identity verification'],
-      '--aim-token': ['<token>', 'Bearer token for AIM auth (or env SECRETLESS_AIM_TOKEN)'],
+      '--aim-token': ['<token>', 'Bearer token for AIM auth; prefer env SECRETLESS_AIM_TOKEN (a flag value shows in ps and shell history)'],
       '--port': ['<port>', 'HTTP port (default: 19421)'],
       '--grant-file': ['<path>', 'Grant file path (turns on POST /grant)'],
       '--agent-atx': ['<path>', 'Agent credential file (turns on /g/<grant>/)'],

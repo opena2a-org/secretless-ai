@@ -60,11 +60,11 @@ npx secretless-ai backend
 ## Step 3: Round-trip a credential
 
 ```bash
-npx secretless-ai secret set GITHUB_TOKEN=ghp_<your-real-token>
+npx secretless-ai secret set GITHUB_TOKEN --from-clipboard
 npx secretless-ai run --only GITHUB_TOKEN -- sh -c 'printf "Authorization: Bearer %s\n" "$GITHUB_TOKEN" | curl -s -H @- https://api.github.com/user'
 ```
 
-The token is injected into the environment of `sh`, and `printf` is a shell builtin, so it reaches curl on stdin (`-H @-`). Passing it as `-H "Authorization: Bearer $GITHUB_TOKEN"` would put it on curl's command line, where `ps` shows it to every local process; `run` refuses that shape unless `--allow-argv` is given.
+`--from-clipboard` reads the token you copied, so it is never on a command line or in shell history; without it, `secret set` asks for the value with input hidden, or reads it from a pipe. The token is injected into the environment of `sh`, and `printf` is a shell builtin, so it reaches curl on stdin (`-H @-`). Passing it as `-H "Authorization: Bearer $GITHUB_TOKEN"` would put it on curl's command line, where `ps` shows it to every local process; `run` refuses that shape unless `--allow-argv` is given.
 
 The credential is stored in Vault under `<mount>/secret/GITHUB_TOKEN`. Default mount is `secret`, so full Vault path is `secret/secret/GITHUB_TOKEN`. Read it back with stock Vault tooling to confirm:
 
@@ -92,7 +92,7 @@ Then:
 
 ```bash
 npx secretless-ai backend set <name>
-npx secretless-ai secret set MY_KEY=<value>
+npx secretless-ai secret set MY_KEY
 npx secretless-ai run --only MY_KEY -- <command>
 ```
 
