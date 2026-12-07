@@ -225,7 +225,8 @@ export async function runBroker(args: string[]): Promise<number> {
       console.log('             (check <id> [--grant <grant://name>] [--path <path>] [--grant-file <path>])\n');
       console.log('  Start options:');
       console.log('    --aim-url <url>        AIM server URL for identity verification');
-      console.log('    --aim-token <token>    Bearer token for AIM auth (or env SECRETLESS_AIM_TOKEN)');
+      console.log('    --aim-token <token>    Bearer token for AIM auth; prefer env SECRETLESS_AIM_TOKEN:');
+      console.log('                           a flag value shows in ps and shell history');
       console.log('    --port <port>          HTTP port (default: 19421)');
       console.log('    --grant-file <path>    Grant file path (turns on POST /grant)');
       console.log('    --agent-atx <path>     Agent credential file (turns on /g/<grant>/)');

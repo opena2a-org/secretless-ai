@@ -642,7 +642,7 @@ describe('a usage refusal exits 2, the code docs/scanning.md gives a command lin
     const res = await captured(() => runSecret(['set', arg], { createStore: () => { throw new Error('the store was opened'); } }));
     expect(res.code).toBe(2);
     expect(res.text).toContain(refusal);
-    expect(res.text).toContain(`  Usage: ${CLI_BARE} secret set NAME=VALUE\n`);
+    expect(res.text).toContain(`  Usage: ${CLI_BARE} secret set NAME\n`);
   });
 
   it('CONTROL: `secret set a;b=bar`, a name the store cannot hold, is still exit 1', async () => {

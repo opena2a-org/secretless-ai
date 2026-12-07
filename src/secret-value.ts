@@ -81,8 +81,10 @@ export function unstorableSecretError(name: string, problem: SecretValueProblem)
       '  Verify:  secretless-ai secret list',
       // The remark is a line of its own, above the Fix: pasted, a remark in
       // parentheses after the command is part of it, and bash refuses the `(`.
-      '  Give the value as an argument, not a paste:',
-      `  Fix:     secretless-ai secret set ${name}=<value>`,
+      // Neither way puts the value on the command line, where shell history
+      // and `ps` would keep it.
+      '  Read the value from the clipboard or a file, not a paste:',
+      `  Fix:     secretless-ai secret set ${name} --from-clipboard`,
       '           or pipe it:  cat token.txt | secretless-ai secret set ' + name,
     ].join('\n'),
   );
