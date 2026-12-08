@@ -4,6 +4,8 @@ This page takes a project from nothing to a first command that receives a stored
 
 The steps write `secretless-ai`. Without a global install ([Install](install.md)), put `npx` in front of each command.
 
+When a step prints a message this page does not show, [Troubleshooting](troubleshooting.md) lists the messages a first run can meet, what each means and the command that fixes it.
+
 ## Step 1: set up the project
 
 You need Node.js 20.19 or later. In the root of your project, run:
