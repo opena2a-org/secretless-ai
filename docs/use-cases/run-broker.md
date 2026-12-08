@@ -53,9 +53,13 @@ This is the output of a real run:
 
 In order, you see what the agent asked for, the claims of the assertion the broker signed and sent to the token endpoint, the API's answer, and what the agent's side received. The broker traded the agent's signed credential for a short-lived token and called the API with it. The token stayed with the broker: it is not printed, and the agent never held it.
 
+The saved output of another run is in [docs/captures/broker-try.txt](../captures/broker-try.txt). That run used the built CLI in a new temporary HOME, with no account and no real credential. Its output differs from the sample above only in the ports, the times and the jti, and the saved file shows the jti as a placeholder.
+
 To see a grant refused, run `npx secretless-ai broker try --replay-refusal`. The stand-in token endpoint gives its refusal, the command prints the refusal's words and the reason in the broker's audit log, the agent gets `403 {"error":"denied"}`, and the command exits 1.
 
 What this does not prove: no live identity provider is contacted. The stand-in answers from documented examples of the token exchange standard (RFC 8693). They are not recordings from a live provider, and the command was not checked against one. To use a real provider, write a grant file as [Grants](#grants-run-an-operation-without-handing-over-the-credential) shows.
+
+To run the broker for real, go on to [Start the broker](#start-the-broker) below, then [Grants](#grants-run-an-operation-without-handing-over-the-credential) and [Check a provider against the real system](#check-a-provider-against-the-real-system).
 
 ## When do I need the broker?
 
