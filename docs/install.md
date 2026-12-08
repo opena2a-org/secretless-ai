@@ -27,7 +27,7 @@ npm run build && npm test
 node dist/cli.js verify
 ```
 
-Next: [Getting started](getting-started.md) takes a project from `init` to a first command that receives a stored secret, one confirmed step at a time.
+Next: [Getting started](getting-started.md) takes a project from `init` to a first command that receives a stored secret, one confirmed step at a time. [Troubleshooting](troubleshooting.md) covers a first-run message that page does not show, and the command that fixes it.
 
 ## Upgrading
 

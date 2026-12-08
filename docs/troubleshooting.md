@@ -1,0 +1,229 @@
+# Troubleshooting
+
+This page lists messages a new user meets on a first run, what each one means and the command that fixes it. [Getting started](getting-started.md) shows what each step prints when it works; come here when a step prints something else.
+
+Run this first:
+
+```bash
+secretless-ai doctor
+```
+
+`doctor` reads your shell profiles, the API key variables set in this shell and the plaintext git credential files, and ends with a line that names the next step. Before any secret is stored, it ends:
+
+```
+  No keys stored yet. Store one: npx secretless-ai secret set NAME
+```
+
+The commands below write `secretless-ai`. Without a global install ([Install](install.md)), put `npx` in front of each command.
+
+## `init` exits 1 and says it could not update .claude/settings.json
+
+`init` prints, trimmed:
+
+```
+  Configured: none
+
+  Could not update .claude/settings.json
+
+    Secretless did not modify the file, so nothing was lost:
+      Expected double-quoted property name in JSON at position 31 (line 1 column 32)
+
+    Claude Code settings must be strict JSON. Comments (//) and
+    trailing commas are not valid, though some editors write them.
+
+    No deny patterns and no hook wiring were installed, so Claude Code
+    is not protected in this project yet.
+
+  Verify: node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' .claude/settings.json
+  Fix:    remove the comments and trailing commas, then re-run: secretless-ai init
+```
+
+The project's `.claude/settings.json` holds a comment or a trailing comma, so `init` left Claude Code not configured and exits 1, as [step 1 of Getting started](getting-started.md#step-1-set-up-the-project) says. Remove them until the `Verify:` command prints nothing and exits 0, then run:
+
+```bash
+secretless-ai init
+```
+
+```
+  Configured: Claude Code (1 of 1 detected)
+    Enforced: Claude Code (guard hook and deny patterns)
+
+  Modified:
+    ~ .claude/settings.json (added 147 deny patterns)
+```
+
+## `status` says Not protected
+
+```
+  ── Verdict ─────────────────────────────────────────────────
+  Not protected. Run `secretless-ai init` to install hooks.
+```
+
+`init` has not been run in this folder, so no hook, deny rule or instruction file is in place. Run it in the root of the project:
+
+```bash
+secretless-ai init
+secretless-ai status
+```
+
+```
+  ── Verdict ─────────────────────────────────────────────────
+  Protected (3 observations need attention)
+```
+
+## `status` says Advisory only, not Protected
+
+In a project holding a `.cursor/` directory, trimmed:
+
+```
+  ⚠ Claude Code hook not installed                                                     → for Claude Code: mkdir -p .claude && secretless-ai init
+  ✓ Tool instructions: Cursor (advisory, not enforced)
+
+  ── Verdict ─────────────────────────────────────────────────
+  Advisory only: instructions for Cursor, which nothing enforces (7 observations need attention)
+```
+
+The project was set up through instruction files alone, which the tool is asked to follow and nothing enforces; [step 2 of Getting started](getting-started.md#step-2-confirm-the-setup) says what each verdict means. Only Claude Code gets `Protected`. If you use Claude Code in this project, give it a `.claude/` directory and run `init` again:
+
+```bash
+mkdir -p .claude && secretless-ai init
+secretless-ai status
+```
+
+```
+  Configured: Claude Code, Cursor (2 of 2 detected)
+    Enforced: Claude Code (guard hook and deny patterns)
+    Advisory: Cursor (instruction file, nothing enforces it)
+```
+
+```
+  ── Verdict ─────────────────────────────────────────────────
+  Protected (3 observations need attention)
+```
+
+If you use only Cursor, GitHub Copilot, Windsurf or Cline, `Advisory only` is the verdict that setup gets, and no command changes it.
+
+## `secret set` says the keychain was not started
+
+```
+  Error: /usr/bin/security was not started: SECRETLESS_OS_KEYCHAIN=off is set in this process.
+
+  Nothing was read from or written to any store.
+
+  Verify:  printenv SECRETLESS_OS_KEYCHAIN
+  Fix:     unset SECRETLESS_OS_KEYCHAIN
+```
+
+With no backend set, a Mac stores secrets in its keychain, and `SECRETLESS_OS_KEYCHAIN=off` in your environment stops Secretless from opening it, so nothing was stored. Run `unset SECRETLESS_OS_KEYCHAIN` to use the keychain, or keep the keychain out of it and store secrets in the AES-256-GCM encrypted file:
+
+```bash
+secretless-ai backend set local
+secretless-ai secret set DEMO_WORD
+```
+
+```
+  Backend set to: local
+```
+
+```
+  Stored: DEMO_WORD (7 chars, alphanumeric)
+```
+
+`secretless-ai backend` prints the backend in use and why it was chosen.
+
+## A stored secret is empty in a new terminal
+
+`secret set` leaves your shell profile as it is when the value is piped in, when its question is answered no, or when `--no-shell-hook` is given. With the value piped in, it prints:
+
+```
+  Stored: DEMO_WORD (7 chars, alphanumeric)
+  Shell profile not changed: there is no terminal to ask on before editing ~/.zshenv.
+  To give one command this secret:  secretless-ai run --only DEMO_WORD -- <command>
+  The next `secretless-ai secret set` run in a terminal asks again.
+```
+
+A new terminal then prints `DEMO_WORD has 0 characters` for `echo "DEMO_WORD has ${#DEMO_WORD} characters"`. The secret is in the store; nothing exports it into new shells. To give it to one command, which needs no hook:
+
+```bash
+secretless-ai run --only DEMO_WORD -- sh -c 'echo "DEMO_WORD has ${#DEMO_WORD} characters"'
+```
+
+```
+DEMO_WORD has 7 characters
+```
+
+To have every new terminal receive every stored secret, store the secret again in a terminal, type the value at the hidden prompt and answer `y`, trimmed:
+
+```bash
+secretless-ai secret set DEMO_WORD
+```
+
+```
+  Enter value for DEMO_WORD (input hidden): 
+  Stored: DEMO_WORD (7 chars, alphanumeric)
+  Add a hook to ~/.zshenv that exports every stored secret in each new shell? [y/N] y
+  Shell hook installed in ~/.zshenv
+  Run: source ~/.zshenv   (or open a new terminal)
+```
+
+The hook exports every stored secret in each new shell, as its question says; `run --only` gives one command only the secrets it names.
+
+## `run --only` says the secret is not found
+
+```
+  Error: Requested secret not found in the store: DEMO_WROD
+
+  Nothing was injected and the command was not run.
+
+  Did you mean:  DEMO_WROD -> DEMO_WORD
+
+  Verify:  secretless-ai secret list
+  Fix:     secretless-ai secret set DEMO_WROD
+```
+
+A name after `--only` is not in the store, so the command did not run; [step 4 of Getting started](getting-started.md#step-4-run-one-command-with-the-secret) covers this case. The `Did you mean:` line appears when a stored name is close. Correct the name to one that `secretless-ai secret list` prints, or store the missing one with `secretless-ai secret set NAME`:
+
+```bash
+secretless-ai run --only DEMO_WORD -- sh -c 'echo "DEMO_WORD has ${#DEMO_WORD} characters"'
+```
+
+```
+DEMO_WORD has 7 characters
+```
+
+## Unknown command
+
+```
+Unknown command: protect
+Run `secretless-ai --help` for the list of commands.
+```
+
+The word after `secretless-ai` is not a command, so nothing ran and the exit code is 2. List the commands and run the one you meant, here `protect-mcp`:
+
+```bash
+secretless-ai --help
+secretless-ai protect-mcp
+```
+
+[Commands](commands.md) describes them, and [Exit codes and scan coverage](commands.md#exit-codes-and-scan-coverage) says what each exit code means.
+
+## `verify` warns that no API keys were found
+
+```
+  AI context: clean (no credentials found)
+
+  WARN No API keys found in env vars.
+
+  ── Next Steps ──────────────────────────────────────────────
+  Diagnose: npx secretless-ai doctor
+```
+
+`verify` exits 1 because no known API key variable is set in this shell, which is expected before you store one; [step 2 of Getting started](getting-started.md#step-2-confirm-the-setup) explains it. The line that says the setup works is `AI context: clean`. To see what this machine holds, run:
+
+```bash
+secretless-ai doctor
+```
+
+## How these outputs were captured
+
+Every output block on this page was captured from the CLI built from this repository, version 0.23.1, run in temporary project directories with a temporary `HOME`, `OPENA2A_TELEMETRY=off` so no usage event was sent, and `SECRETLESS_OS_KEYCHAIN=off` so the machine's keychain was not touched. Most blocks show the part of an output that the entry is about, and a block marked trimmed also leaves out lines between the ones it shows; no line was changed. The page has no entry for a Node.js older than 20.19, because no such version was available to capture its output; [Install](install.md#npm) names the version required.
