@@ -1,0 +1,41 @@
+# Output of a real run of 'broker try', captured on 2026-12-08 from the built CLI
+# in a new temporary HOME and a new temporary folder, with SECRETLESS_OS_KEYCHAIN=off
+# and OPENA2A_TELEMETRY=off. No account and no real credential were used.
+# Credential-shaped values were replaced with placeholders before saving: the
+# assertion's jti (a random 32-hex-digit ID) reads <jti>. The run printed no key,
+# token or signed assertion; everything else is exactly as printed.
+
+$ HOME=$(mktemp -d) SECRETLESS_OS_KEYCHAIN=off OPENA2A_TELEMETRY=off node dist/cli.js broker try
+
+  Secretless Broker: try
+
+  The stand-in answers are documented examples of the token exchange standard (RFC 8693), not recordings from a live identity provider.
+
+  Started on loopback, each on a free port:
+    broker                   127.0.0.1:59202
+    stand-in token endpoint  127.0.0.1:59200
+    stand-in API             127.0.0.1:59201
+
+  The agent asked for:
+    grant       grant://orders-db
+    operation   GET /orders?customer=c-123
+    agent       did:opena2a:agent:example/orders-reader
+    credential  signed by did:opena2a:authority:stand-in-issuer, trust level 4, capabilities orders:read
+
+  The broker signed an assertion and sent it to the stand-in token endpoint. Its claims:
+    iss           https://broker.example
+    sub           did:opena2a:agent:example/orders-reader
+    aud           http://127.0.0.1:59201
+    scope         orders.read
+    trust_class   orders:read
+    issuer_chain  did:opena2a:authority:stand-in-issuer
+    trust_level   4
+    iat           1796719337 (2026-12-08T08:42:17Z)
+    exp           1796719637 (2026-12-08T08:47:17Z)
+    jti           <jti>
+
+  The stand-in API answered (status 200):
+    {"orders":[{"id":1,"customer":"c-123","total":42}]}
+
+  The agent's side received the API's answer and nothing else. It did not receive the token.
+
