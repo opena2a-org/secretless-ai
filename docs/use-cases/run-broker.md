@@ -61,6 +61,8 @@ What this does not prove: no live identity provider is contacted. The stand-in a
 
 To run the broker for real, go on to [Start the broker](#start-the-broker) below, then [Grants](#grants-run-an-operation-without-handing-over-the-credential) and [Check a provider against the real system](#check-a-provider-against-the-real-system).
 
+Next step for a real provider: [Check an exchange provider before you rely on it](broker-check.md) tests your own token endpoint and API with `broker check`.
+
 ## When do I need the broker?
 
 For most workflows you don't: `vault exec` (Tier 2) is enough. Reach for the broker when:
