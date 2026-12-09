@@ -295,6 +295,8 @@ The adapters in this version:
 }
 ```
 
+Step by step, with what the broker sends, how it authenticates as a client, and the output of a real exchange and of a refusal: [Connect the broker to your identity provider: the token exchange](broker-exchange.md).
+
 Start the broker. The `Grants:` and `Public key:` rows report what was loaded:
 
 ```bash
