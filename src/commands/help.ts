@@ -135,6 +135,7 @@ ${banner}${description}
     ${CLI} broker issuer export --out <dir>  Write the discovery document and key set
     ${CLI} broker try          Watch one grant work end to end, against local stand-ins
     ${CLI} broker check <id>   Test one provider against its real token endpoint and API
+    ${CLI} broker connect <id> Add one exchange provider and one binding to the grant file
 
   Session Management:
     ${CLI} warm                Warm biometric session (Touch ID)

@@ -320,6 +320,15 @@ export const VERBS: Readonly<Record<string, VerbSpec>> = {
       // `broker check` (broker/check.ts).
       '--grant': true,
       '--path': true,
+      // `broker connect` (broker/connect.ts), which also takes `--grant` and `--grant-file`.
+      '--token-endpoint': true,
+      '--client-id': true,
+      '--trust-class': true,
+      '--min-trust-level': true,
+      '--oasb-level': true,
+      '--scope': true,
+      '--audience': true,
+      '--ttl': true,
       // `broker issuer export` (commands/broker-issuer.ts).
       '--out': true,
       '--no-previous': false,

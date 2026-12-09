@@ -2,6 +2,7 @@ import * as path from 'path';
 import { startDaemon, stopDaemon, getLiveDaemonStatus } from '../broker/daemon';
 import { runTry } from '../broker/try';
 import { runCheck } from '../broker/check';
+import { CONNECT_USAGE, runConnect } from '../broker/connect';
 import { runBrokerIssuer } from './broker-issuer';
 import { TOKEN_FILE } from '../broker/server';
 import type { BrokerRoutes } from '../broker/types';
@@ -207,6 +208,64 @@ export async function runBroker(args: string[]): Promise<number> {
       });
     }
 
+    case 'connect': {
+      // Add one exchange provider and one binding to the grant file (src/broker/connect.ts).
+      // A bad argument is refused here, before the grant file is read.
+      const required = ['--token-endpoint', '--grant', '--trust-class', '--scope', '--audience', '--ttl'];
+      const valueFlags = new Map<string, string | undefined>([
+        ...required, '--client-id', '--min-trust-level', '--oasb-level', '--grant-file',
+      ].map((flag) => [flag, undefined]));
+      let providerId: string | undefined;
+      for (let i = 1; i < args.length; i++) {
+        const arg = args[i];
+        if (valueFlags.has(arg)) {
+          const value = args[i + 1];
+          if (value === undefined) {
+            console.error(`\n  ${arg} needs a value. ${CONNECT_USAGE}\n`);
+            return EXIT_USAGE;
+          }
+          valueFlags.set(arg, value);
+          i++;
+        } else if (arg.startsWith('-')) {
+          console.error(
+            `\n  broker connect does not take ${escapeForDisplay(arg)}. ${CONNECT_USAGE}\n`,
+          );
+          return EXIT_USAGE;
+        } else if (providerId === undefined) {
+          providerId = arg;
+        } else {
+          console.error(
+            `\n  broker connect takes one provider id, and ${escapeForDisplay(arg)} is a second. ` +
+            `${CONNECT_USAGE}\n`,
+          );
+          return EXIT_USAGE;
+        }
+      }
+      if (providerId === undefined) {
+        console.error(`\n  broker connect needs an id for the new provider. ${CONNECT_USAGE}\n`);
+        return EXIT_USAGE;
+      }
+      const given = (flag: string): string => valueFlags.get(flag) as string;
+      const missing = required.filter((flag) => valueFlags.get(flag) === undefined);
+      if (missing.length > 0) {
+        console.error(`\n  broker connect needs ${missing.join(', ')}. ${CONNECT_USAGE}\n`);
+        return EXIT_USAGE;
+      }
+      const grantFile = valueFlags.get('--grant-file');
+      return runConnect(providerId, {
+        tokenEndpoint: given('--token-endpoint'),
+        clientId: valueFlags.get('--client-id'),
+        grant: given('--grant'),
+        trustClass: given('--trust-class'),
+        minTrustLevel: valueFlags.get('--min-trust-level'),
+        oasbLevel: valueFlags.get('--oasb-level'),
+        scope: given('--scope'),
+        audience: given('--audience'),
+        ttl: given('--ttl'),
+        grantFile: grantFile === undefined ? undefined : path.resolve(grantFile),
+      });
+    }
+
     case '--help':
     case '-h':
     default: {
@@ -214,7 +273,7 @@ export async function runBroker(args: string[]): Promise<number> {
       if (isUnknown) {
         console.error(`\n  Unknown broker command: ${escapeForDisplay(subcommand)}`);
       }
-      console.log('\n  Usage: secretless-ai broker <start|stop|status|issuer|try|check>\n');
+      console.log('\n  Usage: secretless-ai broker <start|stop|status|issuer|try|check|connect>\n');
       console.log('  Commands:');
       console.log('    start    Start the credential broker daemon (foreground)');
       console.log('    stop     Stop the running broker daemon');
@@ -222,7 +281,12 @@ export async function runBroker(args: string[]): Promise<number> {
       console.log('    issuer   Write the files a verifier reads the broker\'s keys from (issuer export --out <dir>)');
       console.log('    try      Run one grant end to end on this machine, against local stand-ins');
       console.log('    check    Test one provider against its real token endpoint and API');
-      console.log('             (check <id> [--grant <grant://name>] [--path <path>] [--grant-file <path>])\n');
+      console.log('             (check <id> [--grant <grant://name>] [--path <path>] [--grant-file <path>])');
+      console.log('    connect  Add one exchange provider and one binding to the grant file');
+      console.log('             (connect <id> --token-endpoint <url> [--client-id <id>]');
+      console.log('             --grant <grant://name> --trust-class <class> [--min-trust-level <n>]');
+      console.log('             [--oasb-level <floor>] --scope <scope> --audience <url>');
+      console.log('             --ttl <seconds> [--grant-file <path>])\n');
       console.log('  Start options:');
       console.log('    --aim-url <url>        AIM server URL for identity verification');
       console.log('    --aim-token <token>    Bearer token for AIM auth; prefer env SECRETLESS_AIM_TOKEN:');
@@ -241,6 +305,12 @@ export async function runBroker(args: string[]): Promise<number> {
       console.log('  Watch a grant work, then watch one refused (no broker files are read or written):');
       console.log('    secretless-ai broker try');
       console.log('    secretless-ai broker try --replay-refusal\n');
+      console.log('  Add a provider and a binding to the grant file, then test them. The file is');
+      console.log('  replaced only by one that loads, and no request is made:');
+      console.log('    secretless-ai broker connect orders-idp --token-endpoint https://idp.example.com/token \\');
+      console.log('      --grant grant://orders-db --trust-class orders:read --scope orders.read \\');
+      console.log('      --audience https://api.example.com --ttl 300');
+      console.log('    secretless-ai broker check orders-idp\n');
       // Asked for, the usage is the answer. With no subcommand nothing ran,
       // so that exits EXIT_USAGE as an unknown one does (#127).
       return subcommand === '--help' || subcommand === '-h' ? 0 : EXIT_USAGE;
