@@ -1,0 +1,41 @@
+# Secretless documentation
+
+The pages in this folder, in the order a new user reads them. Each line says what question the page answers.
+
+## Start here
+
+- [Getting started](getting-started.md): how do I take a project from nothing to a first command that receives a stored secret, and what do I see at each step when it worked?
+- [Install](install.md): how do I run Secretless with `npx`, install it from npm or Homebrew, or build it from source, and how do I check what a release installed?
+- [Troubleshooting](troubleshooting.md): what does a message I meet on a first run mean, and which command fixes it?
+
+## Using Secretless
+
+- [Commands](commands.md): how do I run the scan command, protect MCP servers, triage findings, read exit codes and run Secretless through `opena2a-cli`?
+- [Scan coverage and exit codes](scanning.md): what does a scan open, which gaps fail a build, and how is a command line the tool cannot bind refused?
+- [Store and use secrets](managing-secrets.md): how do I put a key in a storage backend, use it by name, record what it is for, move it to another machine, track it after an exposure, hand it to git and push it to a cloud secret store?
+
+## How it works
+
+- [How it works](how-it-works.md): what does Secretless do (scan, migrate, gate and broker), and what are its layers, supported tools, storage backends and the things it does not cover?
+
+## Use cases
+
+- [Use cases](USE-CASES.md): which step-by-step guide fits my workflow, and which one should I start with?
+
+The guides themselves are in [use-cases/](use-cases/):
+
+- [I want to keep my API keys out of AI tools](use-cases/protect-my-credentials.md): how do I stop AI coding tools from reading the credential files in my project?
+- [I want to protect MCP server credentials](use-cases/secure-mcp-configs.md): how do I protect the API keys that MCP client configs hold in plaintext JSON?
+- [I already have a vault](use-cases/bring-your-own-vault.md): how do I point Secretless at the HashiCorp Vault, GCP Secret Manager or 1Password I already run?
+- [I want to migrate from .env files](use-cases/migrate-from-dotenv.md): how do I import my `.env` contents into encrypted storage and block AI tools from reading the files?
+- [I want to set up secretless for my team](use-cases/team-setup.md): how does every team member resolve secrets from the same shared backend?
+- [Run the broker](use-cases/run-broker.md): how do I run the local daemon that mediates credential access for one or more agents under policy rules?
+- [Point an agent's API base URL at the broker](use-cases/broker-proxy.md): how does an agent keep calling its API the way it always has while the broker adds a short-lived scoped token?
+- [Connect the broker to your identity provider: the token exchange](use-cases/broker-exchange.md): how does the grant file name my token endpoint, how does the broker prove it is the client I registered, and what do I see when the token endpoint says yes or no?
+- [Check an exchange provider before you rely on it](use-cases/broker-check.md): does one exchange provider of my grant file work against its real token endpoint and the real API?
+- [Publish the broker's discovery document and key set](use-cases/broker-issuer-export.md): what does a verifier need to check the signature on the assertions the broker signs?
+- [Grants checked against AIM](use-cases/broker-aim-grants.md): why is every grant refused after I turned AIM on, how do I recognise each case in my terminal and audit log, and what fixes it?
+
+## For coding assistants
+
+- [Instructions for coding assistants](llm-instructions.md): what is the tool for, which rules does an AI coding assistant follow around secrets, which commands do the common jobs, and where are things in this repository?
