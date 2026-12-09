@@ -29,6 +29,7 @@ The guides themselves are in [use-cases/](use-cases/):
 - [I already have a vault](use-cases/bring-your-own-vault.md): how do I point Secretless at the HashiCorp Vault, GCP Secret Manager or 1Password I already run?
 - [I want to migrate from .env files](use-cases/migrate-from-dotenv.md): how do I import my `.env` contents into encrypted storage and block AI tools from reading the files?
 - [I want to set up secretless for my team](use-cases/team-setup.md): how does every team member resolve secrets from the same shared backend?
+- [Named profiles](use-cases/named-profiles.md): how do I choose which store a command uses, list the names in every profile, and read a miss that says another profile holds the name?
 - [Run the broker](use-cases/run-broker.md): how do I run the local daemon that mediates credential access for one or more agents under policy rules?
 - [Point an agent's API base URL at the broker](use-cases/broker-proxy.md): how does an agent keep calling its API the way it always has while the broker adds a short-lived scoped token?
 - [Connect the broker to your identity provider: the token exchange](use-cases/broker-exchange.md): how does the grant file name my token endpoint, how does the broker prove it is the client I registered, and what do I see when the token endpoint says yes or no?
