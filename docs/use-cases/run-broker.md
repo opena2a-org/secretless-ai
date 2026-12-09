@@ -480,6 +480,8 @@ With `--aim-url` set, every grant is denied while AIM cannot answer for the agen
 
 If AIM returns 4xx on agent identity lookups (typically 401 from a missing or bad token), an `aim_auth_error` event lands in `~/.secretless-ai/broker-audit.log` with the status and URL. Check the audit log if your trust-score rules appear to never match.
 
+Every grant refused while AIM is down or does not know the agent, how to recognise each case and the step that fixes it: [Grants checked against AIM](broker-aim-grants.md).
+
 ## Audit log
 
 Every resolve, every auth failure, every startup and shutdown: `~/.secretless-ai/broker-audit.log`, one JSON event per line.

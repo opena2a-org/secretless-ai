@@ -12,6 +12,7 @@ Step-by-step guides for common secretless-ai workflows. Each guide takes 2-5 min
 | [Run the Broker](use-cases/run-broker.md) | Policy-gated credential daemon for multi-agent runtimes | 3 min |
 | [Point an Agent's API Base URL at the Broker](use-cases/broker-proxy.md) | The agent keeps calling its API; the broker adds the credential (source build) | 5 min |
 | [Publish the Broker's Discovery Document and Key Set](use-cases/broker-issuer-export.md) | Let an identity provider that trusts an issuer URL verify the broker's assertions (source build) | 5 min |
+| [Grants Checked Against AIM](use-cases/broker-aim-grants.md) | What a deny means when AIM is unreachable or does not know the agent, and the step that fixes each | 5 min |
 | [Team Setup](use-cases/team-setup.md) | Set up secretless for a team with shared backend | 5 min |
 | [Migrate from .env](use-cases/migrate-from-dotenv.md) | Move from .env files to secure storage | 3 min |
 
