@@ -422,6 +422,8 @@ npx secretless-ai broker issuer export --out ./issuer-site
 
 ```
 
+Step by step, with the files it writes, a key change and its refusals: [Publish the broker's discovery document and key set](broker-issuer-export.md).
+
 The command loads the grant file as `broker start` does (`--grant-file <path>` names another than the default), writes the two files, and serves nothing. Publish `issuer-site/.well-known/` on the host of `assertion.issuer`, so that each file answers at the URL printed under it. The files hold public keys only.
 
 The export is refused, and writes nothing, when `assertion.issuer` is not an `https` URL, or carries a user name, a password, a query, a fragment or a trailing slash. A verifier compares the `iss` of an assertion with the issuer character for character. The broker itself still starts with such an issuer.
