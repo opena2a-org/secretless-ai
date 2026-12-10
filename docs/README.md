@@ -26,6 +26,7 @@ The guides themselves are in [use-cases/](use-cases/):
 
 - [I want to keep my API keys out of AI tools](use-cases/protect-my-credentials.md): how do I stop AI coding tools from reading the credential files in my project?
 - [I want to protect MCP server credentials](use-cases/secure-mcp-configs.md): how do I protect the API keys that MCP client configs hold in plaintext JSON?
+- [Protect an MCP config, check it, undo it](use-cases/protect-mcp-config.md): what does each step print when I move a plaintext key out of one MCP config, check the result and put the file back?
 - [I already have a vault](use-cases/bring-your-own-vault.md): how do I point Secretless at the HashiCorp Vault, GCP Secret Manager or 1Password I already run?
 - [I want to migrate from .env files](use-cases/migrate-from-dotenv.md): how do I import my `.env` contents into encrypted storage and block AI tools from reading the files?
 - [I want to set up secretless for my team](use-cases/team-setup.md): how does every team member resolve secrets from the same shared backend?
