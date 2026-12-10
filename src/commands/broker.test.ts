@@ -6,7 +6,7 @@ import * as http from 'http';
 import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
-import { AIM_UNREACHABLE_NOTE, formatAimStatus, proxyRow, routeRows } from './broker';
+import { AIM_UNREACHABLE_NOTE, formatAimStatus, proxyRow, routeRows, runBroker } from './broker';
 import { socketPathMaxBytes } from '../broker/daemon';
 
 describe('formatAimStatus', () => {
@@ -739,15 +739,20 @@ describe('broker help names the switch and the rule (built CLI)', () => {
     expect(res.status).toBe(0);
     expect(collapse(res.stdout)).toContain(RULE);
     expect(res.stdout).toContain('\n      npx secretless-ai broker start --grant-file <path> --no-resolve\n');
-    expect(res.stdout).toContain('    --policy-file <path>   Policy file path (turns on POST /resolve)\n');
-    expect(res.stdout).toContain('    --no-resolve           Keep POST /resolve off (default policy file not read)\n');
+    // The column is three past the longest flag of the broker's table, `--token-endpoint <url>`,
+    // and at that column the description of --no-resolve wraps.
+    expect(res.stdout).toContain('    --policy-file <path>     Policy file path (turns on POST /resolve)\n');
+    expect(res.stdout).toContain(
+      '    --no-resolve             Keep POST /resolve off (default policy file not\n' +
+      '                             read)\n',
+    );
     expect(res.stdout.split('\n').filter((l) => l.includes('--no-resolve'))).toHaveLength(2);
   });
 
   it('`broker start --help` describes --no-resolve once and gives it no value', () => {
     const res = run(['broker', 'start', '--help']);
 
-    expect(res.stdout.split('Keep POST /resolve off (default policy file not read)')).toHaveLength(2);
+    expect(collapse(res.stdout).split('Keep POST /resolve off (default policy file not read)')).toHaveLength(2);
     expect(res.stdout).not.toContain('--no-resolve <value>');
   });
 
@@ -879,5 +884,185 @@ describe('broker check refuses what it cannot act on (built CLI)', () => {
     expect(res.status).toBe(2);
     expect(res.lines).toHaveLength(1);
     expect(res.lines[0]).toContain('--path //other.example/x is not a path on http://127.0.0.1:1.');
+  });
+});
+
+/**
+ * `broker connect` through the built CLI, so each flag crosses the argument table the
+ * dispatcher checks before `runBroker` sees it. The grant file and its key are planted in a
+ * temporary folder that is also HOME; the endpoints are closed loopback ports.
+ */
+describe('broker connect (built CLI)', () => {
+  const CLI = path.resolve(__dirname, '..', '..', 'dist', 'cli.js');
+  const USAGE =
+    'Usage: secretless-ai broker connect <id> --token-endpoint <url> [--client-id <id>] ' +
+    '--grant <grant://name> --trust-class <class> [--min-trust-level <n>] [--oasb-level <floor>] ' +
+    '--scope <scope> --audience <url> --ttl <seconds> [--grant-file <path>]';
+  const NEW_FLAGS = [
+    '--token-endpoint', '--client-id', '--trust-class', '--min-trust-level', '--oasb-level',
+    '--scope', '--audience', '--ttl',
+  ];
+  let home: string;
+  let grantFile: string;
+  let planted: Buffer;
+
+  /** A full command line for the id `orders-idp`, less the flags named. */
+  function full(without: string[] = []): string[] {
+    const flags: Array<[string, string]> = [
+      ['--token-endpoint', 'http://127.0.0.1:1/token'],
+      ['--client-id', 'broker-client'],
+      ['--grant', 'grant://orders-db'],
+      ['--trust-class', 'orders:read'],
+      ['--min-trust-level', '3'],
+      ['--oasb-level', '>=L2'],
+      ['--scope', 'orders.read'],
+      ['--audience', 'http://127.0.0.1:1'],
+      ['--ttl', '300'],
+      ['--grant-file', grantFile],
+    ];
+    return flags.filter(([flag]) => !without.includes(flag)).flat();
+  }
+
+  beforeEach(() => {
+    home = fs.mkdtempSync(path.join(os.tmpdir(), 'broker-connect-cli-'));
+    const keyFile = path.join(home, 'assertion.key');
+    const { privateKey } = crypto.generateKeyPairSync('ed25519');
+    fs.writeFileSync(keyFile, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
+    const issuer = crypto.generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }) as { x: string };
+    grantFile = path.join(home, 'grants.json');
+    fs.writeFileSync(grantFile, JSON.stringify({
+      version: 1,
+      trust: {
+        trustedIssuers: ['did:opena2a:authority:stand-in-issuer'],
+        publicKeys: [{ algorithm: 'Ed25519', publicKeyHex: Buffer.from(issuer.x, 'base64url').toString('hex') }],
+      },
+      assertion: { issuer: 'https://broker.example', keyId: 'k1', keyFile },
+      providers: {},
+      bindings: [],
+    }), { mode: 0o600 });
+    planted = fs.readFileSync(grantFile);
+  });
+
+  afterEach(() => {
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  function run(args: string[]): { status: number | null; lines: string[]; stdout: string } {
+    const res = spawnSync(process.execPath, [CLI, 'broker', ...args], {
+      env: { ...process.env, HOME: home, OPENA2A_TELEMETRY: 'off', NO_COLOR: '1' },
+      encoding: 'utf-8',
+      timeout: 30_000,
+    });
+    const lines = `${res.stdout}\n${res.stderr}`.split('\n').filter((l) => l.trim() !== '');
+    return { status: res.status, lines, stdout: res.stdout };
+  }
+
+  /** The planted file has its bytes, and the folder holds it and the key only. */
+  function expectUnchanged(): void {
+    expect(fs.readFileSync(grantFile).equals(planted)).toBe(true);
+    expect(fs.readdirSync(home).sort()).toEqual(['assertion.key', 'grants.json']);
+  }
+
+  it('arguments it cannot act on exit EXIT_USAGE with the usage line, and the planted file is unchanged', async () => {
+    // No id.
+    const noId = run(['connect', ...full()]);
+    expect(noId.status).toBe(2);
+    expect(noId.lines).toEqual([`  broker connect needs an id for the new provider. ${USAGE}`]);
+    expectUnchanged();
+
+    // A second id.
+    const second = run(['connect', 'orders-idp', 'billing-idp', ...full()]);
+    expect(second.status).toBe(2);
+    expect(second.lines).toEqual([
+      `  broker connect takes one provider id, and billing-idp is a second. ${USAGE}`,
+    ]);
+    expectUnchanged();
+
+    // A flag no broker command has is refused by the dispatcher, in its own words, before
+    // runBroker runs. A flag of another broker command is not one of connect's.
+    const unknown = run(['connect', 'orders-idp', ...full(), '--nosuch']);
+    expect(unknown.status).toBe(2);
+    expect(unknown.lines[0]).toBe('  Unknown option: --nosuch');
+    expect(unknown.lines.join('\n')).toContain('broker --help');
+    expectUnchanged();
+    const other = run(['connect', 'orders-idp', ...full(), '--port', '9']);
+    expect(other.status).toBe(2);
+    expect(other.lines).toEqual([`  broker connect does not take --port. ${USAGE}`]);
+    expectUnchanged();
+
+    // A flag with no value: the dispatcher refuses the last token of a command line, and
+    // runBroker refuses the same when it is called with one.
+    const noValue = run(['connect', 'orders-idp', ...full(['--scope']), '--scope']);
+    expect(noValue.status).toBe(2);
+    expect(noValue.lines[0]).toBe('  --scope needs a value, but none was given.');
+    expectUnchanged();
+    const said: string[] = [];
+    const realError = console.error;
+    console.error = (...a: unknown[]) => { said.push(a.join(' ')); };
+    let direct: number;
+    try {
+      direct = await runBroker(['connect', 'orders-idp', ...full(['--scope']), '--scope']);
+    } finally {
+      console.error = realError;
+    }
+    expect(direct).toBe(2);
+    expect(said).toEqual([`\n  --scope needs a value. ${USAGE}\n`]);
+    expectUnchanged();
+
+    // A number that is not digits only.
+    const ttl = run(['connect', 'orders-idp', ...full(['--ttl']), '--ttl', 'abc']);
+    expect(ttl.status).toBe(2);
+    expect(ttl.lines).toHaveLength(1);
+    expect(ttl.lines[0]).toContain('--ttl abc is not a whole number');
+    expect(ttl.lines[0]).toContain(USAGE);
+    expectUnchanged();
+
+    // A required flag missing, one at a time.
+    for (const flag of ['--token-endpoint', '--grant', '--trust-class', '--scope', '--audience', '--ttl']) {
+      const missing = run(['connect', 'orders-idp', ...full([flag])]);
+      expect(missing.status, flag).toBe(2);
+      expect(missing.lines, flag).toEqual([`  broker connect needs ${flag}. ${USAGE}`]);
+      expectUnchanged();
+    }
+  });
+
+  it('`broker --help` names connect and each of its flags', () => {
+    const res = run(['--help']);
+
+    expect(res.status).toBe(0);
+    expect(res.stdout).toContain(
+      'broker connect <id> --token-endpoint <url> [--client-id <id>] --grant <grant://name>',
+    );
+    for (const flag of NEW_FLAGS) {
+      expect(res.stdout.split('\n').some((l) => l.startsWith(`    ${flag} <`)), flag).toBe(true);
+    }
+    // And the usage a bare `broker` prints names it too.
+    const bare = run([]);
+    expect(bare.status).toBe(2);
+    expect(bare.stdout).toContain('Usage: secretless-ai broker <start|stop|status|issuer|try|check|connect>');
+    for (const flag of NEW_FLAGS) expect(bare.stdout, flag).toContain(flag);
+  });
+
+  it('one whole run: connect writes the provider, and check on the same id gets past loading', () => {
+    const connected = run(['connect', 'orders-idp', ...full()]);
+
+    expect(connected.status).toBe(0);
+    expect(connected.lines[0]).toBe(
+      `  ok: added the provider orders-idp and the binding of grant://orders-db to ${grantFile}.`,
+    );
+    expect(connected.lines.join('\n')).toContain(`broker check orders-idp --grant-file ${grantFile}`);
+    expect(fs.readdirSync(home).sort()).toEqual(['assertion.key', 'grants.json']);
+    const root = JSON.parse(fs.readFileSync(grantFile, 'utf-8'));
+    expect(Object.keys(root.providers)).toEqual(['orders-idp']);
+    expect(root.bindings).toHaveLength(1);
+
+    // The check loads the file, finds the provider and its one binding, and fails only where
+    // it asks the token endpoint, which is a closed port.
+    const checked = run(['check', 'orders-idp', '--grant-file', grantFile]);
+    expect(checked.status).toBe(1);
+    expect(checked.lines).toHaveLength(1);
+    expect(checked.lines[0]).toContain(
+      '  failed: orders-idp could not be reached at http://127.0.0.1:1/token',
+    );
   });
 });

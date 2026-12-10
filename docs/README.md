@@ -34,6 +34,7 @@ The guides themselves are in [use-cases/](use-cases/):
 - [Run the broker](use-cases/run-broker.md): how do I run the local daemon that mediates credential access for one or more agents under policy rules?
 - [Point an agent's API base URL at the broker](use-cases/broker-proxy.md): how does an agent keep calling its API the way it always has while the broker adds a short-lived scoped token?
 - [Connect the broker to your identity provider: the token exchange](use-cases/broker-exchange.md): how does the grant file name my token endpoint, how does the broker prove it is the client I registered, and what do I see when the token endpoint says yes or no?
+- [Add a provider and its binding to the grant file](use-cases/broker-connect.md): how do I add one exchange provider and one binding to my grant file with one command, and never leave a file the broker would refuse?
 - [Check an exchange provider before you rely on it](use-cases/broker-check.md): does one exchange provider of my grant file work against its real token endpoint and the real API?
 - [Publish the broker's discovery document and key set](use-cases/broker-issuer-export.md): what does a verifier need to check the signature on the assertions the broker signs?
 - [Grants checked against AIM](use-cases/broker-aim-grants.md): why is every grant refused after I turned AIM on, how do I recognise each case in my terminal and audit log, and what fixes it?
