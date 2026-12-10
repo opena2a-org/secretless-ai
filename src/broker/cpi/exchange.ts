@@ -20,7 +20,8 @@ import {
   type ResourceBinding,
   type ScopedCredential,
 } from './types';
-import { mintBrokerAssertion, mintClientAssertion, type BrokerSigningKey } from './assertion';
+import { mintBrokerAssertion, type BrokerSigningKey } from './assertion';
+import { localKeySigner, type ClientAssertionSigner } from './signer';
 
 export const TOKEN_EXCHANGE_GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:token-exchange';
 export const SUBJECT_TOKEN_TYPE_JWT = 'urn:ietf:params:oauth:token-type:jwt';
@@ -72,6 +73,8 @@ export class ExchangeProvider implements CredentialProvider {
     private readonly config: ExchangeProviderConfig,
     private readonly signingKey: BrokerSigningKey,
     private readonly transport: TokenExchangeTransport,
+    /** Signs the client assertion. By default, the signing key above. */
+    private readonly clientSigner: ClientAssertionSigner = localKeySigner(signingKey),
   ) {}
 
   async resolve(ctx: ResolutionContext, binding: ResourceBinding): Promise<ScopedCredential> {
@@ -110,13 +113,16 @@ export class ExchangeProvider implements CredentialProvider {
     // is sent to.
     const clientId = this.config.clientId;
     if (clientId !== undefined) {
-      params.client_id = clientId;
-      params.client_assertion_type = CLIENT_ASSERTION_TYPE_JWT_BEARER;
-      params.client_assertion = mintClientAssertion(
-        this.signingKey,
+      const clientAssertion: unknown = await this.clientSigner.clientAssertion(
         clientId,
         this.config.tokenEndpoint,
       );
+      if (typeof clientAssertion !== 'string' || clientAssertion.length === 0) {
+        throw new Error('token exchange: the client assertion signer returned no assertion');
+      }
+      params.client_id = clientId;
+      params.client_assertion_type = CLIENT_ASSERTION_TYPE_JWT_BEARER;
+      params.client_assertion = clientAssertion;
     }
 
     const res = await this.transport.exchange({ tokenEndpoint: this.config.tokenEndpoint, params });

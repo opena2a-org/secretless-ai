@@ -24,6 +24,7 @@ export {
   type TokenExchangeTransport,
 } from './exchange';
 
+export { localKeySigner, type ClientAssertionSigner } from './signer';
 export { HttpsTokenExchangeTransport, TokenExchangeRefusedError } from './http-transport';
 export { EXCHANGE_ADAPTERS, type ExchangeAdapter } from './adapters';
 export { MapProviderRegistry } from './registry';
