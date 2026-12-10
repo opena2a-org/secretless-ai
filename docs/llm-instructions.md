@@ -54,6 +54,7 @@ Every command below is run as `npx secretless-ai <command>` or, after a global i
 - [docs/troubleshooting.md](troubleshooting.md): a message met on a first run, what it means and the command that fixes it.
 - [use-cases/protect-my-credentials.md](use-cases/protect-my-credentials.md): stopping AI coding tools from reading credential files in a project.
 - [use-cases/secure-mcp-configs.md](use-cases/secure-mcp-configs.md): API keys that MCP client configs hold in plaintext JSON.
+- [use-cases/protect-mcp-config.md](use-cases/protect-mcp-config.md): one MCP config protected, checked and restored, with the real output of each step.
 - [use-cases/migrate-from-dotenv.md](use-cases/migrate-from-dotenv.md): moving `.env` contents into encrypted storage and blocking AI tools from the files.
 - [use-cases/bring-your-own-vault.md](use-cases/bring-your-own-vault.md): pointing Secretless at an existing HashiCorp Vault, GCP Secret Manager or 1Password.
 - [use-cases/team-setup.md](use-cases/team-setup.md): a team that resolves secrets from one shared backend.
