@@ -47,3 +47,22 @@ Every command below is run as `npx secretless-ai <command>` or, after a global i
 - [docs/commands.md](commands.md): the commands, MCP server protection and exit codes.
 - [docs/scanning.md](scanning.md): what a scan opens, which gaps fail a build, and scanning in CI.
 - [docs/managing-secrets.md](managing-secrets.md): storing secrets, using them by name, moving them and asking an assistant to use one.
+
+## Which page to open
+
+- [docs/getting-started.md](getting-started.md): taking a project from nothing to a first command that receives a stored secret.
+- [docs/troubleshooting.md](troubleshooting.md): a message met on a first run, what it means and the command that fixes it.
+- [use-cases/protect-my-credentials.md](use-cases/protect-my-credentials.md): stopping AI coding tools from reading credential files in a project.
+- [use-cases/secure-mcp-configs.md](use-cases/secure-mcp-configs.md): API keys that MCP client configs hold in plaintext JSON.
+- [use-cases/migrate-from-dotenv.md](use-cases/migrate-from-dotenv.md): moving `.env` contents into encrypted storage and blocking AI tools from the files.
+- [use-cases/bring-your-own-vault.md](use-cases/bring-your-own-vault.md): pointing Secretless at an existing HashiCorp Vault, GCP Secret Manager or 1Password.
+- [use-cases/team-setup.md](use-cases/team-setup.md): a team that resolves secrets from one shared backend.
+- [use-cases/storage-backends.md](use-cases/storage-backends.md): which backend is in use, switching it, and a refusal or "not read" line for a backend this version does not implement.
+- [use-cases/named-profiles.md](use-cases/named-profiles.md): choosing which store a command uses, listing every profile, and a miss that names another profile.
+- [use-cases/run-broker.md](use-cases/run-broker.md): running the local daemon that mediates credential access for agents under policy rules.
+- [use-cases/broker-proxy.md](use-cases/broker-proxy.md): pointing an agent's API base URL at the broker's proxy route.
+- [use-cases/broker-exchange.md](use-cases/broker-exchange.md): how the broker exchanges a signed assertion at an identity provider's token endpoint.
+- [use-cases/broker-connect.md](use-cases/broker-connect.md): adding one exchange provider and its binding to the grant file.
+- [use-cases/broker-check.md](use-cases/broker-check.md): testing one exchange provider against its real token endpoint and the real API.
+- [use-cases/broker-issuer-export.md](use-cases/broker-issuer-export.md): publishing what a verifier needs to check the broker's assertion signature.
+- [use-cases/broker-aim-grants.md](use-cases/broker-aim-grants.md): every grant refused after AIM was turned on, and what fixes each case.
