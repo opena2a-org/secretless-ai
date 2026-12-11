@@ -29,6 +29,7 @@ The guides themselves are in [use-cases/](use-cases/):
 - [Protect an MCP config, check it, undo it](use-cases/protect-mcp-config.md): what does each step print when I move a plaintext key out of one MCP config, check the result and put the file back?
 - [I already have a vault](use-cases/bring-your-own-vault.md): how do I point Secretless at the HashiCorp Vault, GCP Secret Manager or 1Password I already run?
 - [I want to migrate from .env files](use-cases/migrate-from-dotenv.md): how do I import my `.env` contents into encrypted storage and block AI tools from reading the files?
+- [Move a project off its .env file](use-cases/import-env.md): what does `import .env` print and leave in the file, how do I list the stored names, run one command with one of them, read the error for a name that is not stored, and undo the import?
 - [I want to set up secretless for my team](use-cases/team-setup.md): how does every team member resolve secrets from the same shared backend?
 - [Storage backends](use-cases/storage-backends.md): how do I see which backend is in use, switch it, and read the refusal or "not read" line for a backend this version does not support?
 - [Named profiles](use-cases/named-profiles.md): how do I choose which store a command uses, list the names in every profile, and read a miss that says another profile holds the name?
