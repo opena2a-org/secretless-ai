@@ -7,6 +7,7 @@ Step-by-step guides for common secretless-ai workflows. Each guide takes 2-5 min
 | Guide | Scenario | Time |
 |-------|----------|------|
 | [Protect My Credentials](use-cases/protect-my-credentials.md) | Keep API keys out of AI tools | 2 min |
+| [Claude Code Was Blocked](use-cases/claude-code-blocked.md) | What a guard-hook refusal means, and giving the command the secret by name instead (source build) | 5 min |
 | [Secure MCP Configs](use-cases/secure-mcp-configs.md) | Encrypt credentials in MCP server configurations | 3 min |
 | [Bring Your Own Vault](use-cases/bring-your-own-vault.md) | Point Secretless at HashiCorp Vault, GCP SM, or 1Password | 3 min |
 | [Named Profiles](use-cases/named-profiles.md) | Choose which store a command uses, list every profile, read a miss that names another profile (source build) | 5 min |
