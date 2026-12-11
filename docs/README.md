@@ -25,6 +25,7 @@ The pages in this folder, in the order a new user reads them. Each line says wha
 The guides themselves are in [use-cases/](use-cases/):
 
 - [I want to keep my API keys out of AI tools](use-cases/protect-my-credentials.md): how do I stop AI coding tools from reading the credential files in my project?
+- [Claude Code was blocked from a file or a command](use-cases/claude-code-blocked.md): what does a `Secretless: blocked` message from the guard hook mean, how do I give the command the secret by name instead, and how do I confirm the project is still protected?
 - [I want to protect MCP server credentials](use-cases/secure-mcp-configs.md): how do I protect the API keys that MCP client configs hold in plaintext JSON?
 - [Protect an MCP config, check it, undo it](use-cases/protect-mcp-config.md): what does each step print when I move a plaintext key out of one MCP config, check the result and put the file back?
 - [I already have a vault](use-cases/bring-your-own-vault.md): how do I point Secretless at the HashiCorp Vault, GCP Secret Manager or 1Password I already run?
