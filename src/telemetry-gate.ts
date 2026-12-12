@@ -61,8 +61,8 @@ export function automatedRunVariable(env: NodeJS.ProcessEnv): string | undefined
  * id and write it to the setting file when the file has none, whatever
  * OPENA2A_TELEMETRY says: the opt-out only stopped sending. cli.ts calls them
  * on a run that starts with telemetry on, and uses the functions below
- * otherwise, with one exception: `telemetry on` with a stored `telemetry off`
- * and none of OPENA2A_TELEMETRY=off, CI or a test runner set calls the SDK's
+ * otherwise (DO_NOT_TRACK counts as OPENA2A_TELEMETRY=off here), with one exception: `telemetry on` with a stored `telemetry off`
+ * and none of OPENA2A_TELEMETRY=off, DO_NOT_TRACK, CI or a test runner set calls the SDK's
  * `setOptOut` and then its `status`, because that command turns telemetry on.
  */
 export const OPT_OUT_VARIABLE = 'OPENA2A_TELEMETRY';
@@ -74,6 +74,27 @@ const OPT_OUT_VALUES = new Set(['off', '0', 'false', 'no']);
 export function optedOutByVariable(env: NodeJS.ProcessEnv): boolean {
   const value = env[OPT_OUT_VARIABLE];
   return value !== undefined && OPT_OUT_VALUES.has(value.toLowerCase());
+}
+
+/** The variable of https://consoledonottrack.com; the pinned SDK honours it only from a later version, so the gate does. */
+export const DO_NOT_TRACK_VARIABLE = 'DO_NOT_TRACK';
+
+/**
+ * True when DO_NOT_TRACK turns telemetry off for this run: set to anything
+ * other than an empty string, `0` or `false`, trimmed, in any letter case.
+ * It is the user's opt-out, not an automated run.
+ */
+export function doNotTrack(env: NodeJS.ProcessEnv): boolean {
+  const value = env[DO_NOT_TRACK_VARIABLE];
+  return value !== undefined && !UNSET_VALUES.has(value.trim().toLowerCase());
+}
+
+/** The opt-out variables that turn telemetry off for this run, in the order the hint names them. */
+export function optOutVariables(env: NodeJS.ProcessEnv): string[] {
+  const names: string[] = [];
+  if (optedOutByVariable(env)) names.push(OPT_OUT_VARIABLE);
+  if (doNotTrack(env)) names.push(DO_NOT_TRACK_VARIABLE);
+  return names;
 }
 
 /**
@@ -291,8 +312,10 @@ export interface TelemetryState {
   on: boolean;
   /** The CI or test-runner variable that turns it off for this run, if any. */
   automated: string | undefined;
-  /** True when OPENA2A_TELEMETRY turns it off for this run. */
+  /** True when OPENA2A_TELEMETRY or DO_NOT_TRACK turns it off for this run. */
   optedOut: boolean;
+  /** Which of them does, from optOutVariables; when absent, `optedOut` means OPENA2A_TELEMETRY. */
+  optedOutBy?: readonly string[];
   /** The stored setting: on when no `telemetry off` is stored. */
   storedOn: boolean;
 }
@@ -316,6 +339,11 @@ export function telemetryToggleLine(cli: string, state: TelemetryState): string 
   return turnOn === null ? null : `toggle: ${turnOn}`;
 }
 
+/** The variables that opted out: `optedOutBy`, or OPENA2A_TELEMETRY for a state that sets only `optedOut`. */
+export function optedOutNames(state: TelemetryState): readonly string[] {
+  return state.optedOutBy ?? (state.optedOut ? [OPT_OUT_VARIABLE] : []);
+}
+
 /**
  * What turns telemetry on while it is off, or null under CI or a test runner,
  * where nothing given here does: unsetting OPENA2A_TELEMETRY, then
@@ -324,7 +352,7 @@ export function telemetryToggleLine(cli: string, state: TelemetryState): string 
  */
 function turnOnText(cli: string, state: TelemetryState): string | null {
   if (state.automated) return null;
-  if (state.optedOut) return `unset ${OPT_OUT_VARIABLE}${state.storedOn ? '' : `, then '${cli} telemetry on'`}`;
+  if (state.optedOut) return `unset ${optedOutNames(state).join(' ')}${state.storedOn ? '' : `, then '${cli} telemetry on'`}`;
   return `'${cli} telemetry on'`;
 }
 

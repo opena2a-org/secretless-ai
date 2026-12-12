@@ -568,6 +568,7 @@ describe('scan --help says what "It opens nothing else" covers, and names the te
    */
   const TELEMETRY_ON: NodeJS.ProcessEnv = {
     OPENA2A_TELEMETRY: undefined,
+    DO_NOT_TRACK: undefined,
     OPENA2A_TELEMETRY_URL: 'http://127.0.0.1:9/',
     ...Object.fromEntries([...AUTOMATED_RUN_VARIABLES, 'NODE_USE_ENV_PROXY', 'HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']
       .map((name) => [name, undefined])),

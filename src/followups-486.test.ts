@@ -281,7 +281,7 @@ describe('`--version` names what turns telemetry on while it is off (#486)', () 
     // variable and no OPENA2A_TELEMETRY. The address is a closed local port,
     // and a `--version` run sends nothing.
     const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, NO_COLOR: '1', OPENA2A_TELEMETRY_URL: 'http://127.0.0.1:9/' };
-    for (const name of ['OPENA2A_TELEMETRY', 'XDG_CONFIG_HOME', 'SECRETLESS_CLI_PREFIX', ...AUTOMATED_RUN_VARIABLES]) delete env[name];
+    for (const name of ['OPENA2A_TELEMETRY', 'DO_NOT_TRACK', 'XDG_CONFIG_HOME', 'SECRETLESS_CLI_PREFIX', ...AUTOMATED_RUN_VARIABLES]) delete env[name];
     const res = spawnSync(process.execPath, [CLI_PATH, '--version'], { encoding: 'utf-8', env });
 
     expect(res.status).toBe(0);

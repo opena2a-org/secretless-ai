@@ -5,7 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 import {
   AUTOMATED_RUN_VARIABLES, optedOutByVariable, telemetrySettingFile, readTelemetrySetting, storeTelemetrySetting,
-  dropStoredInstallId,
+  dropStoredInstallId, doNotTrack, optOutVariables, telemetryToggleLine, withVersionHint,
 } from './telemetry-gate';
 
 /**
@@ -55,7 +55,7 @@ function run(home: string, args: string[], extra: NodeJS.ProcessEnv = {}, noFile
     OPENA2A_TELEMETRY_DEBUG: 'print',
     OPENA2A_TELEMETRY_URL: 'http://127.0.0.1:9/',
   };
-  for (const name of ['OPENA2A_TELEMETRY', ...AUTOMATED_RUN_VARIABLES, 'XDG_CONFIG_HOME', 'NODE_USE_ENV_PROXY', 'HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']) {
+  for (const name of ['OPENA2A_TELEMETRY', 'DO_NOT_TRACK', ...AUTOMATED_RUN_VARIABLES, 'XDG_CONFIG_HOME', 'NODE_USE_ENV_PROXY', 'HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']) {
     delete env[name];
   }
   Object.assign(env, extra);
@@ -943,5 +943,119 @@ describe('the helpers read the setting as the SDK reads it', () => {
 
     expect(fs.statSync(path.dirname(file)).mode & 0o777).toBe(0o700);
     expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+  });
+});
+
+describe('DO_NOT_TRACK turns telemetry off for the run as OPENA2A_TELEMETRY=off does', () => {
+  const DNT = { DO_NOT_TRACK: '1' };
+
+  it.each(['1', 'true', 'yes', 'TRUE', ' 1 '])('DO_NOT_TRACK=%j is an opt-out', (value) => {
+    expect(doNotTrack({ DO_NOT_TRACK: value })).toBe(true);
+  });
+
+  it.each(['', '0', 'false', 'FALSE', ' 0 ', '   '])('DO_NOT_TRACK=%j is not', (value) => {
+    expect(doNotTrack({ DO_NOT_TRACK: value })).toBe(false);
+    expect(optOutVariables({ DO_NOT_TRACK: value })).toEqual([]);
+  });
+
+  it('names each variable that opts out', () => {
+    expect(optOutVariables({ DO_NOT_TRACK: '1' })).toEqual(['DO_NOT_TRACK']);
+    expect(optOutVariables({ OPENA2A_TELEMETRY: 'off' })).toEqual(['OPENA2A_TELEMETRY']);
+    expect(optOutVariables({ OPENA2A_TELEMETRY: 'off', DO_NOT_TRACK: '1' })).toEqual(['OPENA2A_TELEMETRY', 'DO_NOT_TRACK']);
+  });
+
+  it('the toggle line and the version hint say what to unset', () => {
+    const state = { on: false, automated: undefined, optedOut: true, storedOn: true };
+    expect(telemetryToggleLine('x', { ...state, optedOutBy: ['DO_NOT_TRACK'] })).toBe('toggle: unset DO_NOT_TRACK');
+    expect(telemetryToggleLine('x', { ...state, optedOutBy: ['OPENA2A_TELEMETRY', 'DO_NOT_TRACK'], storedOn: false }))
+      .toBe("toggle: unset OPENA2A_TELEMETRY DO_NOT_TRACK, then 'x telemetry on'");
+    const helper = 'secretless-ai 1 (opt-out: OPENA2A_TELEMETRY=off  •  details: p)';
+    expect(withVersionHint(helper, 'x', { ...state, optedOutBy: ['DO_NOT_TRACK'] })).toContain('turn on: unset DO_NOT_TRACK  •  ');
+  });
+
+  itIfBuilt('a scan sends nothing, does not call init, and writes no setting file', () => {
+    const home = tmp('install-id-home-');
+
+    const res = run(home, ['scan', tmp('install-id-scan-'), '--json'], DNT);
+
+    expect(res.status).toBe(0);
+    expect(res.events).toEqual([]);
+    expect(filesUnder(home)).toEqual([]);
+  });
+
+  itIfBuilt('--version says off and names what to unset', () => {
+    const home = tmp('install-id-home-');
+
+    const res = run(home, ['--version'], DNT);
+
+    expect(res.stderr).toContain('Telemetry: off');
+    expect(res.stderr).toContain('turn on: unset DO_NOT_TRACK');
+    expect(filesUnder(home)).toEqual([]);
+  });
+
+  itIfBuilt('a stored install id is deleted and the stored setting kept', () => {
+    for (const enabled of [true, false]) {
+      const home = tmp('install-id-home-');
+      fs.mkdirSync(path.dirname(settingIn(home)), { recursive: true });
+      fs.writeFileSync(settingIn(home), JSON.stringify({ enabled, installId: 'FAKE-ID' }));
+
+      const res = run(home, ['scan', tmp('install-id-scan-'), '--json'], DNT);
+
+      expect(res.events).toEqual([]);
+      expect(stored(home)).toEqual({ enabled });
+    }
+  });
+
+  itIfBuilt('`telemetry status` says off, names the variable and what to unset', () => {
+    const home = tmp('install-id-home-');
+
+    const res = run(home, ['telemetry', 'status'], DNT);
+
+    expect(res.stdout).toContain('state:       off');
+    expect(res.stdout).toContain('Off for this run: DO_NOT_TRACK is set to turn it off.');
+    expect(res.stdout).toContain('toggle: unset DO_NOT_TRACK');
+    expect(filesUnder(home)).toEqual([]);
+  });
+
+  itIfBuilt('`telemetry on` stores the setting without an id and does not override it; a later run is on', () => {
+    const home = tmp('install-id-home-');
+
+    const res = run(home, ['telemetry', 'on'], DNT);
+
+    expect(res.stdout).toContain('state:       off');
+    expect(res.stdout).toContain('Off for this run: DO_NOT_TRACK is set to turn it off.');
+    expect(res.stdout).toContain('Unset DO_NOT_TRACK to turn it on.');
+    expect(stored(home)).toEqual({ enabled: true });
+    expect(run(home, ['telemetry', 'status']).stdout).toContain('state:       on');
+  });
+
+  itIfBuilt('a later run without the variable stays off when the stored setting is off', () => {
+    const home = tmp('install-id-home-');
+    run(home, ['telemetry', 'off'], DNT);
+
+    expect(run(home, ['telemetry', 'status']).stdout).toContain('state:       off');
+  });
+
+  itIfBuilt.each(['', '0', 'false', 'FALSE', ' 0 '])('DO_NOT_TRACK=%j leaves telemetry on', (value) => {
+    const res = run(tmp('install-id-home-'), ['scan', tmp('install-id-scan-'), '--json'], { DO_NOT_TRACK: value });
+
+    expect(res.events).toHaveLength(1);
+  });
+
+  itIfBuilt('with OPENA2A_TELEMETRY=off as well, it is off and the hint names both', () => {
+    const home = tmp('install-id-home-');
+
+    const res = run(home, ['telemetry', 'status'], { ...DNT, ...OFF });
+
+    expect(res.stdout).toContain('state:       off');
+    expect(res.stdout).toContain('Off for this run: OPENA2A_TELEMETRY and DO_NOT_TRACK are set to turn it off.');
+    expect(res.stdout).toContain('toggle: unset OPENA2A_TELEMETRY DO_NOT_TRACK');
+    expect(filesUnder(home)).toEqual([]);
+  });
+
+  itIfBuilt('with CI set as well, the automated-run wording stays', () => {
+    const res = run(tmp('install-id-home-'), ['telemetry', 'status'], { ...DNT, CI: 'true' });
+
+    expect(res.stdout).toContain('Off for this run: CI is set, and no usage event is sent from CI or a test runner.');
   });
 });

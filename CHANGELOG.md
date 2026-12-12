@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+**`DO_NOT_TRACK` turns telemetry off for the run, as `OPENA2A_TELEMETRY=off`
+does.** A run with `DO_NOT_TRACK` set to anything other than an empty string,
+`0` or `false` (trimmed, any letter case) sends no usage event, does not call
+the telemetry library's `init`, `status` or `setOptOut`, derives no install id
+and deletes one an earlier run stored, keeping the stored setting. The pinned
+`@opena2a/telemetry` 0.1.2 did not read the variable, so the first use of a
+command sent an event. `telemetry on` does not override it; `telemetry status`,
+`telemetry on` and the `--version` hint name the variable and say
+`unset DO_NOT_TRACK`, and name both variables when `OPENA2A_TELEMETRY=off` is
+set too. `src/telemetry-automated-run.test.ts` and
+`src/telemetry-install-id.test.ts` cover it.
+
 **`broker try` shows one grant work end to end on this machine, against a
 local stand-in.** `npx secretless-ai broker try` makes a temporary folder with
 a test issuer key, a signed agent credential and a grant file, starts the
