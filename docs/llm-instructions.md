@@ -37,7 +37,7 @@ Every command below is run as `npx secretless-ai <command>` or, after a global i
 ## Requirements and switches
 
 - Node.js 20.19.0 or later: the `engines` field of `package.json` requires `>=20.19.0`.
-- `OPENA2A_TELEMETRY=off` before a command turns anonymous usage telemetry off for that run, for example `OPENA2A_TELEMETRY=off npx secretless-ai scan`. `npx secretless-ai telemetry status` shows the current state.
+- `OPENA2A_TELEMETRY=off` before a command turns anonymous usage telemetry off for that run, for example `OPENA2A_TELEMETRY=off npx secretless-ai scan`. `npx secretless-ai telemetry status` shows the current state; [use-cases/telemetry-off.md](use-cases/telemetry-off.md) has every switch (`DO_NOT_TRACK`, `telemetry off`, CI) and the status line each one prints.
 
 ## Where things are in this repository
 
@@ -70,3 +70,4 @@ Every command below is run as `npx secretless-ai <command>` or, after a global i
 - [use-cases/broker-check.md](use-cases/broker-check.md): testing one exchange provider against its real token endpoint and the real API.
 - [use-cases/broker-issuer-export.md](use-cases/broker-issuer-export.md): publishing what a verifier needs to check the broker's assertion signature.
 - [use-cases/broker-aim-grants.md](use-cases/broker-aim-grants.md): every grant refused after AIM was turned on, and what fixes each case.
+- [use-cases/telemetry-off.md](use-cases/telemetry-off.md): running the tool with no usage data sent: `OPENA2A_TELEMETRY=off` or `DO_NOT_TRACK` for one run, `telemetry off` for every run, CI and test runners, and the `state: off` line of `telemetry status` that confirms it, with the real output of each.
