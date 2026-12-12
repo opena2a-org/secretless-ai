@@ -164,7 +164,7 @@ describe('`telemetry status` offers a toggle that changes the state shown (#127)
     // variable and no OPENA2A_TELEMETRY. The address is a closed local port,
     // and a status run sends nothing.
     const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, NO_COLOR: '1', OPENA2A_TELEMETRY_URL: 'http://127.0.0.1:9/' };
-    for (const name of ['OPENA2A_TELEMETRY', 'XDG_CONFIG_HOME', ...AUTOMATED_RUN_VARIABLES]) delete env[name];
+    for (const name of ['OPENA2A_TELEMETRY', 'DO_NOT_TRACK', 'XDG_CONFIG_HOME', ...AUTOMATED_RUN_VARIABLES]) delete env[name];
     const res = spawnSync(process.execPath, [CLI_PATH, 'telemetry', 'status'], { encoding: 'utf-8', env });
 
     expect(res.status).toBe(0);

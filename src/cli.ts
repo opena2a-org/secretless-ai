@@ -37,7 +37,7 @@ import { printCommandHelp } from './command-help';
 import { prepareArgv, supportedFlags, VERBS, EXIT_USAGE, type FormFlags, type PreparedArgv } from './argv';
 import { nearestMatch } from './near-miss';
 import {
-  automatedRunVariable, optedOutByVariable, OPT_OUT_VARIABLE, telemetrySettingFile, readTelemetrySetting, storeTelemetrySetting,
+  automatedRunVariable, optOutVariables, telemetrySettingFile, readTelemetrySetting, storeTelemetrySetting,
   dropStoredInstallId, telemetryToggleLine, withToggleLine, withVersionHint,
 } from './telemetry-gate';
 
@@ -154,12 +154,13 @@ async function main(): Promise<number> {
   // home and was counted as a new user. The status says so, rather than
   // reporting `on` for a run that sends nothing. See src/telemetry-gate.ts.
   const automated = automatedRunVariable(process.env);
-  const optedOut = optedOutByVariable(process.env);
+  const optedOutBy = optOutVariables(process.env);
+  const optedOut = optedOutBy.length > 0;
   // No install id is derived or written while telemetry is off (#422): the
   // SDK's init, status and setOptOut write one whatever the opt-out says.
   // init is called only on a run that starts with telemetry on. status and
   // setOptOut are called on such a run, and on one more: `telemetry on` with a
-  // stored `telemetry off` and none of OPENA2A_TELEMETRY=off, CI or a test
+  // stored `telemetry off` and none of OPENA2A_TELEMETRY=off, DO_NOT_TRACK, CI or a test
   // runner set, which turns telemetry on through setOptOut and so stores an
   // id (#428).
   const settingFile = telemetrySettingFile(process.env);
@@ -191,6 +192,7 @@ async function main(): Promise<number> {
     on: telemetryOn(),
     automated,
     optedOut,
+    optedOutBy,
     storedOn: readTelemetrySetting(settingFile)?.enabled ?? true,
   });
 
@@ -279,7 +281,7 @@ async function main(): Promise<number> {
     if (automated) {
       console.log(`\n  Off for this run: ${automated} is set, and no usage event is sent from CI or a test runner.`);
     } else if (optedOut) {
-      console.log(`\n  Off for this run: ${OPT_OUT_VARIABLE} is set to turn it off.`);
+      console.log(`\n  Off for this run: ${optedOutBy.join(' and ')} ${optedOutBy.length > 1 ? 'are' : 'is'} set to turn it off. Unset ${optedOutBy.join(' and ')} to turn it on.`);
     }
     return 0;
   }

@@ -92,14 +92,15 @@ No content is collected. No scanned secrets, no file paths, no env-var values, n
 - Policy: [opena2a.org/telemetry](https://opena2a.org/telemetry).
 - Status: `secretless-ai telemetry status`.
 - Disable per-invocation: `OPENA2A_TELEMETRY=off secretless-ai <anything>`.
+- `DO_NOT_TRACK=1` turns telemetry off for a run as `OPENA2A_TELEMETRY=off` does.
 - Disable persistently: `secretless-ai telemetry off`.
 - Audit every payload: `OPENA2A_TELEMETRY_DEBUG=print secretless-ai <anything>` echoes each event to stderr as JSON.
 
 Never sent from CI or a test runner: nothing is sent while `CI`, a CI service's own variable (`GITHUB_ACTIONS`, `GITLAB_CI`, `JENKINS_URL`, `TF_BUILD` and others), `VITEST`, `JEST_WORKER_ID` or `NODE_TEST_CONTEXT` is set. `telemetry status` then shows `state: off` and names the variable.
 
-A variable counts as unset when its value is empty or only spaces, or is `false` or `0` in any letter case with surrounding spaces ignored, so `CI=false` and `CI=` leave telemetry as you configured it.
+A variable counts as unset when empty, `false` or `0` in any letter case, spaces ignored (`CI=false`, `CI=`).
 
-While telemetry is off (`OPENA2A_TELEMETRY=off`, `telemetry off`, CI or a test runner), Secretless writes no `install_id` to the setting file (`~/.config/opena2a/telemetry.json`, or `$XDG_CONFIG_HOME/opena2a/telemetry.json` when that variable is set), and removes one an earlier run stored there, keeping the stored on or off setting. The next run with telemetry on creates an `install_id` again.
+While telemetry is off (`OPENA2A_TELEMETRY=off`, `DO_NOT_TRACK=1`, `telemetry off`, CI or a test runner), Secretless writes no `install_id` to the setting file (`~/.config/opena2a/telemetry.json`, or `$XDG_CONFIG_HOME/opena2a/telemetry.json` when that variable is set), and removes one an earlier run stored there, keeping the stored on or off setting. The next run with telemetry on creates an `install_id` again.
 
 Fire-and-forget with a 2-second timeout. Telemetry never blocks Secretless.
 

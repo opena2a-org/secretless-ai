@@ -42,7 +42,7 @@ function run(args: string[]): { status: number | null; events: Array<Record<stri
   };
   // Telemetry has to be on for an event to be built at all, and nothing is
   // sent while a CI or test-runner variable is set.
-  for (const name of ['OPENA2A_TELEMETRY', ...AUTOMATED_RUN_VARIABLES, 'XDG_CONFIG_HOME', 'NODE_USE_ENV_PROXY', 'HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']) {
+  for (const name of ['OPENA2A_TELEMETRY', 'DO_NOT_TRACK', ...AUTOMATED_RUN_VARIABLES, 'XDG_CONFIG_HOME', 'NODE_USE_ENV_PROXY', 'HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']) {
     delete env[name];
   }
   const res = spawnSync(process.execPath, [CLI_PATH, ...args], {
