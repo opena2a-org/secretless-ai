@@ -53,6 +53,7 @@ Every command below is run as `npx secretless-ai <command>` or, after a global i
 - [docs/getting-started.md](getting-started.md): taking a project from nothing to a first command that receives a stored secret.
 - [docs/troubleshooting.md](troubleshooting.md): a message met on a first run, what it means and the command that fixes it.
 - [use-cases/protect-my-credentials.md](use-cases/protect-my-credentials.md): stopping AI coding tools from reading credential files in a project.
+- [use-cases/init-refused-path.md](use-cases/init-refused-path.md): an `init` that exits 1 after refusing an instruction file path (a link or an entry of the wrong kind), what was still set up, the fix and the `status` line that confirms it, with the real output of each step.
 - [use-cases/claude-code-blocked.md](use-cases/claude-code-blocked.md): a Claude Code read or command the guard hook blocked, what the refusal means and the `run --only` route, with the real output of each step.
 - [use-cases/secure-mcp-configs.md](use-cases/secure-mcp-configs.md): API keys that MCP client configs hold in plaintext JSON.
 - [use-cases/protect-mcp-config.md](use-cases/protect-mcp-config.md): one MCP config protected, checked and restored, with the real output of each step.
