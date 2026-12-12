@@ -16,6 +16,7 @@ Step-by-step guides for common secretless-ai workflows. Each guide takes 2-5 min
 | [Publish the Broker's Discovery Document and Key Set](use-cases/broker-issuer-export.md) | Let an identity provider that trusts an issuer URL verify the broker's assertions (source build) | 5 min |
 | [Grants Checked Against AIM](use-cases/broker-aim-grants.md) | What a deny means when AIM is unreachable or does not know the agent, and the step that fixes each | 5 min |
 | [Storage Backends](use-cases/storage-backends.md) | Choose a backend, switch, and read the refusal or "not read" line for a backend this version does not support | 5 min |
+| [Identity File Errors](use-cases/identity-file-errors.md) | What an identity.json error means and the command that fixes it | 3 min |
 | [Team Setup](use-cases/team-setup.md) | Set up secretless for a team with shared backend | 5 min |
 | [Migrate from .env](use-cases/migrate-from-dotenv.md) | Move from .env files to secure storage | 3 min |
 
