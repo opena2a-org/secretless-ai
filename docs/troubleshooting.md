@@ -101,7 +101,7 @@ secretless-ai status
   Protected (3 observations need attention)
 ```
 
-If you use only Cursor, GitHub Copilot, Windsurf or Cline, `Advisory only` is the verdict that setup gets, and no command changes it.
+If you use only Cursor, GitHub Copilot, Windsurf or Cline, `Advisory only` is the verdict that setup gets, and no command changes it. [Cursor, Copilot, Windsurf, Cline and Aider](use-cases/other-ai-tools.md#3-what-advisory-only-means) says what the instruction file asks of each tool.
 
 ## `secret set` says the keychain was not started
 
@@ -191,6 +191,8 @@ secretless-ai run --only DEMO_WORD -- sh -c 'echo "DEMO_WORD has ${#DEMO_WORD} c
 DEMO_WORD has 7 characters
 ```
 
+If the miss names another profile, as in `DEMO_TEAM_NAME is stored in profile team, not in profile home.`, [Named profiles: What a miss hint means](use-cases/named-profiles.md#what-a-miss-hint-means) explains it.
+
 ## Unknown command
 
 ```
@@ -223,6 +225,19 @@ secretless-ai protect-mcp
 ```bash
 secretless-ai doctor
 ```
+
+## Messages with their own page
+
+Each message below has a page that shows it in full, what it means and the steps that clear it. The words quoted here are taken from that page.
+
+- **Claude Code refused a read or a command** with a reason that starts `Secretless: blocked`, such as `Secretless: blocked access to secret file matching pattern '.env'`: [Claude Code was blocked from a file or a command](use-cases/claude-code-blocked.md).
+- **Claude Code did not send a prompt** and showed `Secretless: prompt not sent: it holds a value that matches the GitHub Token pattern.` or `Secretless: prompt not sent: it holds the value of your stored secret MY_NOTE.`: [My prompt was refused](use-cases/prompt-refused.md).
+- **`init` exited 1 and printed `Not configured:`** with a refused path on the line under it, such as `.windsurfrules is a symbolic link (Windsurf)`. This is a different message from the one about `.claude/settings.json` [above](#init-exits-1-and-says-it-could-not-update-claudesettingsjson): [init exited 1: what the refused path line means](use-cases/init-refused-path.md).
+- **A vault command stopped with an error about identity.json**, such as `Error: ~/.opena2a/aim-core/identity.json holds no agent identity (no agentId, publicKey or secretKey).` or `Error: Vault exists, but no agent identity could be read from ~/.opena2a/aim-core.`: [I got an error about identity.json](use-cases/identity-file-errors.md).
+- **A secret command refused the configured backend** with `Error: Backend "quantum-vault" is not supported by secretless-ai 0.23.1.`, or a report command such as `backend`, `status` or `verify` printed `secret store not read: backend quantum-vault is not supported by this version`: [Storage backends](use-cases/storage-backends.md).
+- **`run --only` or `secret get` missed and named another profile**: `DEMO_TEAM_NAME is stored in profile team, not in profile home.` The entry [`run --only` says the secret is not found](#run---only-says-the-secret-is-not-found) covers the miss itself: [Named profiles: What a miss hint means](use-cases/named-profiles.md#what-a-miss-hint-means).
+- **`status` says `Advisory only`** for Cursor, GitHub Copilot, Windsurf or Cline. The entry [`status` says Advisory only, not Protected](#status-says-advisory-only-not-protected) covers it: [What "Advisory only" means](use-cases/other-ai-tools.md#3-what-advisory-only-means).
+- **Every broker grant is refused after the broker was started with `--aim-url`**: the agent gets `HTTP 403` with `{"error":"denied"}`, `broker start` prints `Grants are denied until AIM answers.`, and the audit log gives the reason `aim-lookup-unavailable`, `aim-agent-unknown` or `aim-agent-unverified`: [Grants checked against AIM](use-cases/broker-aim-grants.md).
 
 ## How these outputs were captured
 
