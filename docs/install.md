@@ -1,6 +1,6 @@
 # Install
 
-Run Secretless with `npx`, install it from npm or Homebrew, or build it from source. One section says what removing the package leaves behind, and the last says how to check what a release installed and when Secretless reads a value it stores.
+Run Secretless with `npx`, install it from npm or Homebrew, or build it from source. One section says how to upgrade and what a project set up earlier needs after, one says what removing the package leaves behind, and the last says how to check what a release installed and when Secretless reads a value it stores.
 
 ## npm
 
@@ -29,12 +29,136 @@ node dist/cli.js verify
 
 Next: [Getting started](getting-started.md) takes a project from `init` to a first command that receives a stored secret, one confirmed step at a time. [Troubleshooting](troubleshooting.md) covers a first-run message that page does not show, and the command that fixes it.
 
-## Upgrading
+## Upgrade
+
+Take the newer version by the route you installed by, then print the version you now run:
 
 ```bash
-npm install -g secretless-ai      # or: brew upgrade opena2a-org/tap/secretless-ai
-secretless-ai --version
+npm install -g secretless-ai@latest              # installed from npm
+brew upgrade opena2a-org/tap/secretless-ai       # installed from the Homebrew tap
+npx secretless-ai@latest init                    # run with npx: name the version in each command
+secretless-ai --version                          # also -v or -V; with npx: npx secretless-ai@latest --version
 ```
+
+`--version` prints the version on its first line and the telemetry setting on its second. From the build of this repository, with `OPENA2A_TELEMETRY=off`:
+
+```
+secretless-ai 0.23.1
+Telemetry: off (turn on: unset OPENA2A_TELEMETRY  •  details: opena2a.org/telemetry)
+```
+
+The three upgrade commands were not run for this page, so no output is shown for them.
+
+### A project an earlier version set up
+
+Upgrading the package changes nothing in your projects. Run `init` again in each project an earlier version set up:
+
+```bash
+secretless-ai init
+```
+
+What a second `init` does in such a project, checked by setting up a project with the published 0.22.1 and running `init` from the build of this repository (0.23.1), and against `src/init.ts`:
+
+- **Hook scripts.** `init` compares `.claude/hooks/secretless-guard.sh` and `.claude/hooks/secretless-output-check.cjs` with the text it writes. A missing script is created. One that differs is replaced, and its old bytes are kept in `~/.secretless-ai/replaced/` under a UTC timestamp and the file name. `init` cannot tell an older version's script from one you edited, so it keeps the copy either way and prints the start of its sha256 and the `git log` command that shows your own changes.
+- **Deny patterns.** In `.claude/settings.json`, `init` adds each deny pattern of this version that is missing and keeps every rule already there, yours included. The only rules it removes are `Read(.env*)` and `Grep(*.env*)`, broad globs an earlier `init` wrote, after adding the list of env files that replaces them.
+- **Hook entries.** It adds each Secretless hook entry that is missing from `.claude/settings.json`, and rewrites the Stop hook and prompt check commands an earlier `init` wrote so that they run the copy of Secretless now running `init`.
+- **`CLAUDE.md` and the other tools' instruction files.** A file that already holds the Secretless block is left as it is: the block is not refreshed. In the 0.22.1 project, `CLAUDE.md` was byte for byte the same after the second `init`.
+
+The run on the 0.22.1 project (the earlier version had written the guard script, `CLAUDE.md` and 96 deny patterns, and no output check):
+
+```
+  Secretless v0.23.1
+  Keeping secrets out of AI
+
+  Configured: Claude Code (1 of 1 detected)
+    Enforced: Claude Code (guard hook and deny patterns)
+
+  Created:
+    + .claude/hooks/secretless-output-check.cjs
+
+  Modified:
+    ~ .claude/settings.json (added 52 deny patterns)
+    ~ .claude/hooks/secretless-guard.sh (replaced: it differed from the guard secretless-ai 0.23.1 writes)
+      previous copy: ~/.secretless-ai/replaced/20261214T024904Z-secretless-guard.sh (sha256 95e02593fd56)
+      if you did not change this file: git log -p -- .claude/hooks/secretless-guard.sh
+
+  Next steps:
+    Verify: secretless-ai verify
+    Scan:   secretless-ai scan
+    Status: secretless-ai status
+
+  Transcript watcher not installed: no transcript directory yet. Claude Code creates ~/.claude/projects at its first session.
+    Install it then: secretless-ai watch install
+```
+
+The same run also added the prompt check hook entry and rewrote the Stop hook command; the `settings.json` row names the deny patterns only. Running `init` once more in the same project, now up to date, changed no file and exited 0:
+
+```
+  Secretless v0.23.1
+  Keeping secrets out of AI
+
+  Configured: Claude Code (1 of 1 detected)
+    Enforced: Claude Code (guard hook and deny patterns)
+
+  Already up to date. No files changed.
+
+  Next steps:
+    Verify: secretless-ai verify
+    Scan:   secretless-ai scan
+    Status: secretless-ai status
+
+  Transcript watcher not installed: no transcript directory yet. Claude Code creates ~/.claude/projects at its first session.
+    Install it then: secretless-ai watch install
+```
+
+**What `status` reports before you run `init` again.** In the 0.22.1 project, `status` from the newer build named each part that differed, each ending in `→ secretless-ai init` (trimmed to those rows):
+
+```
+  ⚠ Claude Code guard script differs from the one secretless-ai 0.23.1 writes: .claude/hooks/secretless-guard.sh
+    → secretless-ai init
+  ⚠ Output check hook not installed                                               → secretless-ai init
+  ⚠ Prompt check not installed (a credential in a prompt is sent, then redacted)  → secretless-ai init
+```
+
+After the second `init`, those rows read `✓ Claude Code hook installed`, `✓ Output check hook installed (PostToolUse)` and `✓ Prompt check installed`.
+
+The Stop hook and prompt check commands name the copy of Secretless that wrote them. When `init` runs from a path, they name that node binary and `cli.js`. If an upgrade moves or removes that file, `status` says so and names the path. In a project set up from a copy that was then deleted:
+
+```
+  ⚠ Stop hook installed, target missing (transcripts unredacted)                                   → npx secretless-ai init
+    /private/tmp/secretless-upgrade-demo/old/dist/cli.js
+  ⚠ Prompt check installed, target missing (a credential in a prompt is sent and is not redacted)  → npx secretless-ai init
+    /private/tmp/secretless-upgrade-demo/old/dist/cli.js
+```
+
+`init` from the current copy rewrote both commands, and `status` then showed both as installed. When `init` runs from the npx cache, the commands name `npx --yes secretless-ai@` and the exact version that ran it (`src/hook-prefix.ts`), so they run that version until `init` is run again with the newer one.
+
+`verify` does not compare the hook scripts or the deny patterns with the version you run (`src/verify.ts` makes no such comparison): it checks that keys are usable but hidden from the AI. In the 0.22.1 project its output had no line about the hooks. Use `status` for a project after an upgrade.
+
+### Stored secrets and settings outside projects
+
+The npm package has no install script (`package.json` defines none), so `npm install -g` replaces the program and nothing else. Your stored secrets, in the OS keychain, in `~/.secretless-ai/store/` or in the service a backend points at, and `~/.secretless-ai/config.json` are left as they are. What the Homebrew formula does is defined in the tap, which this page did not check.
+
+Running `init` again is not limited to the project. Outside it, `init` can write:
+
+- the copy of a hook script it replaced, in `~/.secretless-ai/replaced/`, as above;
+- your shell profile, on every run, not only the first (`fixProfiles` in `src/doctor.ts`, called from `runInit` in `src/commands/core.ts`). When an `export` of a variable name Secretless knows is in a profile that non-interactive shells do not read, such as `~/.zshrc` on zsh, and not in the one they do, `init` copies that line to `~/.zshenv` on zsh or `~/.bashrc` on bash (before its interactive-only guard), creating the file if needed. On Windows it reads such a variable from a PowerShell profile and, when it is not set, sets it with `setx`. It removes nothing from the profile it copied from. With an `export OPENAI_API_KEY=...` line in `~/.zshrc` and no `~/.zshenv`, `init` printed:
+
+  ```
+    Shell profile fix: copied 1 export from ~/.zshrc to ~/.zshenv
+      + OPENAI_API_KEY
+      Created ~/.zshenv
+      Restart your terminal for changes to take effect.
+  ```
+
+  and appended a `# Added by secretless-ai (moved from wrong shell profile)` line and the export to `~/.zshenv`. A second `init` copied nothing more. [The shell profile hook](use-cases/shell-profile-hook.md) covers a different line, the one `secret set` offers to add to the same files;
+- the transcript watcher, when Claude Code's transcript directory exists and the watcher is not running: `init` asks on a terminal whether to install it, and it is installed only if you answer yes or press Enter. `init --no-watch` leaves it as it is.
+
+`init` does not read or write the secret store. While telemetry is on, any command, `init` included, may store an install id in `~/.config/opena2a/telemetry.json`; [Turn telemetry off](use-cases/telemetry-off.md) covers that file.
+
+To undo what `init` wrote, see [Remove Secretless from a project](use-cases/remove-from-project.md); for the files outside projects, see [Remove Secretless from a machine](use-cases/remove-from-machine.md).
+
+### MCP servers protected by `protect-mcp`
 
 If `protect-mcp` protects your MCP servers, run it once after upgrading to 0.24.0 or later:
 
