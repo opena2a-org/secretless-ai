@@ -1,6 +1,6 @@
 # Install
 
-Run Secretless with `npx`, install it from npm or Homebrew, or build it from source. The last section says how to check what a release installed and when Secretless reads a value it stores.
+Run Secretless with `npx`, install it from npm or Homebrew, or build it from source. One section says what removing the package leaves behind, and the last says how to check what a release installed and when Secretless reads a value it stores.
 
 ## npm
 
@@ -43,6 +43,27 @@ npx secretless-ai protect-mcp
 ```
 
 From 0.24.0 the `secretless-mcp` wrapper starts a server only from a config entry that `protect-mcp` has bound to the server's stored secrets. An entry runs the wrapper build its command names, so this check is made where that build is 0.24.0 or later. `protect-mcp` binds the entries it protected and lists each one it cannot bind, with what to change. In the configs it rewrites, it also moves each entry that runs through an earlier build's wrapper, or one whose version it cannot read, onto its own build's wrapper. Until it runs, the wrapper does not start a server from an unbound entry, and it prints this command. `mcp-status` names each entry that runs through a wrapper that does not check its binding, or one whose version it cannot read.
+
+## Uninstall
+
+Remove the package with the command for the route you installed by:
+
+```bash
+npm uninstall -g secretless-ai                 # installed from npm
+brew uninstall secretless-ai                   # installed from the Homebrew tap
+```
+
+This removes only the program. Nothing else is touched, and the package has no uninstall step of its own that cleans up. These stay until you remove them by hand:
+
+- what `init` wrote into your projects: the hook scripts in `.claude/hooks/`, the deny rules and hook entries in `.claude/settings.json`, and the Secretless block in `CLAUDE.md`;
+- the stored secrets, in your OS keychain, in `~/.secretless-ai/store/`, or in the service a backend points at;
+- the shell profile hook, if you accepted it when `secret set` asked, in `~/.zshenv` or `~/.bashrc`;
+- the telemetry setting file, `~/.config/opena2a/telemetry.json`.
+
+The same goes for the rest of `~/.secretless-ai/`, the login items, and any git credential helpers. Several removal steps run `secretless-ai` itself, so do them before you remove the package, in this order:
+
+1. [Remove Secretless from a project](use-cases/remove-from-project.md): what `init` wrote in a project and how to take each part out. No command undoes `init`, so this is done by hand, and you repeat it in each project.
+2. [Remove Secretless from a machine](use-cases/remove-from-machine.md): the stored secrets, the shell profile hook, the telemetry setting file and the other files outside projects. It ends with the package removal above.
 
 ## Verifying what was installed
 

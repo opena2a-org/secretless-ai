@@ -81,7 +81,7 @@ npm install -g secretless-ai
 brew install opena2a-org/tap/secretless-ai
 ```
 
-[Install](docs/install.md) covers building from source, checking a release's provenance, and when Secretless reads a value it stores.
+[Install](docs/install.md) covers building from source, what uninstalling leaves behind, checking a release's provenance, and when Secretless reads a value it stores.
 
 ## Telemetry
 
