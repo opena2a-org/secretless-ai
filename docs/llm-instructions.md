@@ -57,6 +57,7 @@ Every command below is run as `npx secretless-ai <command>` or, after a global i
 - [use-cases/claude-code-blocked.md](use-cases/claude-code-blocked.md): a Claude Code read or command the guard hook blocked, what the refusal means and the `run --only` route, with the real output of each step.
 - [use-cases/secure-mcp-configs.md](use-cases/secure-mcp-configs.md): API keys that MCP client configs hold in plaintext JSON.
 - [use-cases/protect-mcp-config.md](use-cases/protect-mcp-config.md): one MCP config protected, checked and restored, with the real output of each step.
+- [use-cases/mcp-server-not-starting.md](use-cases/mcp-server-not-starting.md): a protected MCP server that does not start: running the entry's command by hand to see what the wrapper printed, and for each message (`permission denied` on a source build's wrapper, `Vault directory not found`, `No binding ... is stored`, `Failed to load secrets`, a changed command, `Failed to start`) what it means, the fix and the command that confirms it, with the real output of each.
 - [use-cases/migrate-from-dotenv.md](use-cases/migrate-from-dotenv.md): moving `.env` contents into encrypted storage and blocking AI tools from the files.
 - [use-cases/import-env.md](use-cases/import-env.md): one `.env` file imported, checked with `secret list`, used with `run --only`, and undone, with the real output of each step.
 - [use-cases/bring-your-own-vault.md](use-cases/bring-your-own-vault.md): pointing Secretless at an existing HashiCorp Vault, GCP Secret Manager or 1Password.
