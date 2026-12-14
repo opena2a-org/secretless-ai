@@ -44,6 +44,7 @@ The guides themselves are in [use-cases/](use-cases/):
 - [Grants checked against AIM](use-cases/broker-aim-grants.md): why is every grant refused after I turned AIM on, how do I recognise each case in my terminal and audit log, and what fixes it?
 - [Run with telemetry off](use-cases/telemetry-off.md): how do I make sure Secretless sends no usage data, with `OPENA2A_TELEMETRY=off`, `DO_NOT_TRACK`, `telemetry off` or CI, and which `telemetry status` line confirms it?
 - [The shell profile hook](use-cases/shell-profile-hook.md): which `secret set` runs add a hook to `~/.zshenv` or `~/.bashrc` that exports every stored secret, what lines it writes, how do I check for it, how do I remove it, and what do I use if I decline it?
+- [Remove Secretless from a machine](use-cases/remove-from-machine.md): how do I see what is stored, delete the stored secrets, and remove what Secretless left outside my projects (the shell profile hook, the telemetry setting file, login items, git configuration, `~/.secretless-ai`) and the package itself?
 
 ## For coding assistants
 
