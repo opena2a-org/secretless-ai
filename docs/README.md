@@ -29,6 +29,7 @@ The guides themselves are in [use-cases/](use-cases/):
 - [Claude Code was blocked from a file or a command](use-cases/claude-code-blocked.md): what does a `Secretless: blocked` message from the guard hook mean, how do I give the command the secret by name instead, and how do I confirm the project is still protected?
 - [I want to protect MCP server credentials](use-cases/secure-mcp-configs.md): how do I protect the API keys that MCP client configs hold in plaintext JSON?
 - [Protect an MCP config, check it, undo it](use-cases/protect-mcp-config.md): what does each step print when I move a plaintext key out of one MCP config, check the result and put the file back?
+- [An MCP server will not start after its config was protected](use-cases/mcp-server-not-starting.md): how do I run the protected entry's command by hand to see the message my AI tool hides, what does each `secretless-mcp:` message mean, which command fixes it and which confirms the fix?
 - [I already have a vault](use-cases/bring-your-own-vault.md): how do I point Secretless at the HashiCorp Vault, GCP Secret Manager or 1Password I already run?
 - [I want to migrate from .env files](use-cases/migrate-from-dotenv.md): how do I import my `.env` contents into encrypted storage and block AI tools from reading the files?
 - [Move a project off its .env file](use-cases/import-env.md): what does `import .env` print and leave in the file, how do I list the stored names, run one command with one of them, read the error for a name that is not stored, and undo the import?
