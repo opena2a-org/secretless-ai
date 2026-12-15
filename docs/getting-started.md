@@ -160,6 +160,8 @@ Next: step 5 lists where to go from here.
 
 To remove the example secret, run `secretless-ai secret rm DEMO_WORD`.
 
+Later, to move to a newer version and bring a project set up earlier up to date, see [Upgrade](install.md#upgrade). To back out or remove the package, see [Uninstall](install.md#uninstall).
+
 ## How these outputs were captured
 
 Every output block on this page was captured from the CLI built from this repository, version 0.23.1, run in fresh temporary project directories with a temporary `HOME`, `OPENA2A_TELEMETRY=off` so no usage event was sent, and `SECRETLESS_OS_KEYCHAIN=off` so the machine's keychain was not touched. Blocks marked trimmed leave out lines; no line was changed.

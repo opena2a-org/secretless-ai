@@ -34,6 +34,12 @@ Every command below is run as `npx secretless-ai <command>` or, after a global i
 - `npx secretless-ai import .env`: stores the `KEY=value` lines of the file as secrets and prints the names it imported (a line whose name is not valid is skipped). The file is left in place, so the person deletes it afterwards. Exits 1 when the file is not found or the import fails.
 - `npx secretless-ai run --only NAME -- <command>`: runs the command with only the named secrets injected into its environment (`--only` takes a comma-separated list). Exits with the command's own exit code; exits 1 without running it when a named secret is not stored or a value is on its command line, and 2 when `--` or the command is missing.
 
+## Upgrading and removing
+
+The [Upgrade section of docs/install.md](install.md#upgrade) gives the commands: `npm install -g secretless-ai@latest` for an npm install, `brew upgrade opena2a-org/tap/secretless-ai` for the Homebrew tap, and `npx secretless-ai@latest <command>` when running with npx. `secretless-ai --version` prints the version now run. Upgrading the package changes nothing in a project set up earlier: run `npx secretless-ai init` again in each such project. Where `protect-mcp` protects MCP servers, run `npx secretless-ai protect-mcp` once after upgrading to 0.24.0 or later.
+
+Removing the package (`npm uninstall -g secretless-ai`, or `brew uninstall secretless-ai`) removes only the program. The project files `init` wrote, the stored secrets, the shell profile hook and the telemetry setting file stay until removed by hand. The [Uninstall section of docs/install.md](install.md#uninstall) lists them and links the back-out pages, [remove-from-project.md](use-cases/remove-from-project.md) and [remove-from-machine.md](use-cases/remove-from-machine.md), to follow before the package is removed.
+
 ## Requirements and switches
 
 - Node.js 20.19.0 or later: the `engines` field of `package.json` requires `>=20.19.0`.
