@@ -274,6 +274,8 @@ If that does not clear it, ask on the [Discord](https://discord.gg/uRZa3KXgEn) t
 - the command you ran and the message it printed;
 - the output of `secretless-ai doctor`.
 
+[Reporting a problem](reporting-a-problem.md) says what else to collect, what each of those outputs holds, what never to paste, and where to send a report.
+
 Never paste a secret's value, in a message or in a file you attach. `doctor` prints the names of variables, the profiles and line numbers that export them, and the hosts of git credentials, never a value: a run of the 0.23.1 build with a placeholder value exported from two profiles, set in its environment and written in `~/.git-credentials` printed none of it. Those names and hosts are still shown to everyone in the channel, so read the output before you post it and cut any you do not want seen. Some other commands do print values, such as `secretless-ai env`; do not paste their output.
 
 A message that looks like a security problem in Secretless itself, such as a value shown where the docs say it is not, goes not to Discord but privately, through [GitHub private vulnerability reporting](https://github.com/opena2a-org/secretless-ai/security/advisories/new) or `info@opena2a.org`, as the README says.
