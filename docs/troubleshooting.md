@@ -166,7 +166,7 @@ secretless-ai secret set DEMO_WORD
   Run: source ~/.zshenv   (or open a new terminal)
 ```
 
-The hook exports every stored secret in each new shell, as its question says; `run --only` gives one command only the secrets it names.
+The hook exports every stored secret in each new shell, as its question says; `run --only` gives one command only the secrets it names. [The shell profile hook](use-cases/shell-profile-hook.md) shows when `secret set` asks, the two lines the hook writes, how to check for them and how to remove them.
 
 ## `run --only` says the secret is not found
 
@@ -226,6 +226,8 @@ secretless-ai protect-mcp
 secretless-ai doctor
 ```
 
+[Run doctor](use-cases/run-doctor.md) says what each line it prints means and the command that fixes each problem.
+
 ## Messages with their own page
 
 Each message below has a page that shows it in full, what it means and the steps that clear it. The words quoted here are taken from that page.
@@ -239,7 +241,39 @@ Each message below has a page that shows it in full, what it means and the steps
 - **`run --only` or `secret get` missed and named another profile**: `DEMO_TEAM_NAME is stored in profile team, not in profile home.` The entry [`run --only` says the secret is not found](#run---only-says-the-secret-is-not-found) covers the miss itself: [Named profiles: What a miss hint means](use-cases/named-profiles.md#what-a-miss-hint-means).
 - **`status` says `Advisory only`** for Cursor, GitHub Copilot, Windsurf or Cline. The entry [`status` says Advisory only, not Protected](#status-says-advisory-only-not-protected) covers it: [What "Advisory only" means](use-cases/other-ai-tools.md#3-what-advisory-only-means).
 - **Every broker grant is refused after the broker was started with `--aim-url`**: the agent gets `HTTP 403` with `{"error":"denied"}`, `broker start` prints `Grants are denied until AIM answers.`, and the audit log gives the reason `aim-lookup-unavailable`, `aim-agent-unknown` or `aim-agent-unverified`: [Grants checked against AIM](use-cases/broker-aim-grants.md).
+- **`doctor` ended with `BROKEN: Keys are not available to subprocesses.`** or `DEGRADED: Keys work in your terminal but may fail in subprocesses.`, after an `[ERROR]` or `[WARN]` line that names a key and a profile. A profile that only interactive or login shells read exports the key, so Claude Code's Bash tool, a CI step or a script does not see it; `doctor --fix` copies the export line into the profile every shell reads: [Run doctor: A key in the interactive-only profile](use-cases/run-doctor.md#2-a-key-in-the-interactive-only-profile-broken).
+- **`doctor` ended with `DEGRADED: A shell profile holds a secret in plain text.`**, after a line such as `[WARN] EXAMPLE_TOKEN is stored in plain text in ~/.zshenv (line 2)`. The profile writes the value out; store it with `secret set` and delete the export line, which `--fix` does not do: [Run doctor: A secret in plain text in a profile](use-cases/run-doctor.md#4-a-secret-in-plain-text-in-a-profile-degraded).
+- **`doctor` printed a `[WARN]` line under `Git credentials:`**, such as `[WARN] ~/.git-credentials holds 1 plaintext credential line (line 1) for git.example.com`. Git keeps a token in plain text there; the warning changes neither the verdict nor the exit code: [Run doctor: A credential in a git credential file](use-cases/run-doctor.md#5-a-credential-in-a-git-credential-file).
+- **`doctor` ended with `Not checked: ~/.zshenv (EACCES). Export lines in these files were not read.`** The profile exists but could not be read, so nothing in it was checked: [Run doctor: Other endings](use-cases/run-doctor.md#6-other-endings).
+- **`secret set` printed `Shell profile not changed: there is no terminal to ask on before editing ~/.zshenv.`**, or, after a yes, a line that ends `is not on PATH, so the hook runs this copy by its full path:`. The entry [A stored secret is empty in a new terminal](#a-stored-secret-is-empty-in-a-new-terminal) covers the first: [The shell profile hook](use-cases/shell-profile-hook.md#1-which-commands-offer-or-write-the-hook-and-when).
+- **`install uninstall` exited 1 with `Broker daemon is not installed (no plist found).`**, or `cache clear` printed `No cache file found.` There was no login item or cache to remove, so nothing is left to do for that step: [Remove Secretless from a machine](use-cases/remove-from-machine.md#the-broker-and-its-login-item).
+- **`protect-mcp` printed `No MCP configurations found.`**, or listed a server as `not protected: the store refuses its name`, and exited 0. No config was found where it looks, or the server's key stays in the file in plain text: [Protect an MCP config: When there is nothing to protect, or the tool refuses](use-cases/protect-mcp-config.md#when-there-is-nothing-to-protect-or-the-tool-refuses).
+- **A command given `--profile` stopped with `Error: Profile "nosuch", named by --profile, is not defined in`** the config file. Nothing falls back to another store, and nothing was read or written: [Named profiles: Choose the profile a command uses](use-cases/named-profiles.md#choose-the-profile-a-command-uses).
+- **`broker check` printed a line that starts `failed:`**, such as `failed: orders-idp refused the client (invalid_client).` The provider or the API did not accept the check, and the line names the step to fix: [Check an exchange provider: Failures and the step that fixes each](use-cases/broker-check.md#failures-and-the-step-that-fixes-each).
+- **A broker command printed `Failed to load grants from`** the grant file, with a reason such as `tokenEndpoint must be an https URL.` The grant file holds an entry this build cannot apply, so the broker did not start and the file was not changed: [Add a provider: When the result would not load](use-cases/broker-connect.md#when-the-result-would-not-load) and [The token exchange: Refusals of the grant file](use-cases/broker-exchange.md#refusals-of-the-grant-file).
+- **`broker start` printed `Error: agent credential` and a path, then `can be read or written by other users (mode 644).`** Other users can read or write the agent's credential file, so the broker was not started: [Point an agent's API base URL at the broker](use-cases/broker-proxy.md#4-save-the-agents-credential-where-only-you-can-read-it).
+- **`broker issuer export` printed `Error: Cannot export the issuer files for grant file`** and a reason. Neither file was written, and the line says what to change: [Publish the broker's discovery document and key set: Refusals](use-cases/broker-issuer-export.md#refusals).
 
 ## How these outputs were captured
 
 Every output block on this page was captured from the CLI built from this repository, version 0.23.1, run in temporary project directories with a temporary `HOME`, `OPENA2A_TELEMETRY=off` so no usage event was sent, and `SECRETLESS_OS_KEYCHAIN=off` so the machine's keychain was not touched. Most blocks show the part of an output that the entry is about, and a block marked trimmed also leaves out lines between the ones it shows; no line was changed. The page has no entry for a Node.js older than 20.19, because no such version was available to capture its output; [Install](install.md#npm) names the version required.
+
+## If your message is not here
+
+Run `doctor` and read each line it prints:
+
+```bash
+secretless-ai doctor
+```
+
+[Run doctor](use-cases/run-doctor.md) says what each line means and gives the command that fixes each problem it reports. A `Fix:` line in the output names the next command too.
+
+If that does not clear it, ask on the [Discord](https://discord.gg/uRZa3KXgEn) that the [README](../README.md) names. Include:
+
+- the version, the first line of `secretless-ai --version`, such as `secretless-ai 0.23.1`;
+- the command you ran and the message it printed;
+- the output of `secretless-ai doctor`.
+
+Never paste a secret's value, in a message or in a file you attach. `doctor` prints the names of variables, the profiles and line numbers that export them, and the hosts of git credentials, never a value: a run of the 0.23.1 build with a placeholder value exported from two profiles, set in its environment and written in `~/.git-credentials` printed none of it. Those names and hosts are still shown to everyone in the channel, so read the output before you post it and cut any you do not want seen. Some other commands do print values, such as `secretless-ai env`; do not paste their output.
+
+A message that looks like a security problem in Secretless itself, such as a value shown where the docs say it is not, goes not to Discord but privately, through [GitHub private vulnerability reporting](https://github.com/opena2a-org/secretless-ai/security/advisories/new) or `info@opena2a.org`, as the README says.
