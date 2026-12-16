@@ -5,6 +5,8 @@
 
 The broker is a local daemon that mediates credential access for one or more agents. Policy rules gate every resolve: agent ID, credential name, time window, rate limit, optional AIM trust score and capabilities.
 
+Each word the broker pages use is defined once in [Broker terms](broker-terms.md).
+
 ## See one grant work first
 
 One command shows a grant work end to end on this machine. It needs only Node:
