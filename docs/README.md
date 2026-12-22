@@ -5,6 +5,7 @@ The pages in this folder, in the order a new user reads them. Each line says wha
 ## Start here
 
 - [Getting started](getting-started.md): how do I take a project from nothing to a first command that receives a stored secret, and what do I see at each step when it worked?
+- [First-run checklist](first-run-checklist.md): after `init`, which six checks do I run, in which order, and which line and exit code from each confirms the setup works?
 - [Install](install.md): how do I run Secretless with `npx`, install it from npm or Homebrew, or build it from source, and how do I check what a release installed?
 - [Troubleshooting](troubleshooting.md): what does a message I meet on a first run mean, and which command fixes it?
 - [Glossary](glossary.md): what do the words `init`, `status` and these pages use mean (Protected, Advisory only, Enforced, Configured, guard hook, deny patterns, prompt-submit hook, transcript watcher, backend, shell profile hook, instruction files, tier-1 telemetry, `install_id`), and which page says more about each?
