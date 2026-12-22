@@ -1,0 +1,153 @@
+# First-run checklist
+
+Setup is not finished when `init` exits 0. It is finished when the tool has confirmed each part works. Run these six checks in order in a project you have just set up with `secretless-ai init`. For each one, this page gives the command, the line that means it worked and the exit code. If you get something else, the page linked in that step explains it.
+
+This page only confirms. [Getting started](getting-started.md) explains what each command does and how to set the project up. Without a global install ([Install](install.md)), put `npx` in front of each command.
+
+Blocks marked trimmed leave out lines. Every other block is the whole output, apart from the blank lines before and after it. No line was changed.
+
+## 1. `secretless-ai status`
+
+```bash
+secretless-ai status
+```
+
+In a project holding a `.claude/` directory, trimmed:
+
+```
+  ── Verdict ─────────────────────────────────────────────────
+  Protected (3 observations need attention)
+```
+
+In a project set up for Cursor only, trimmed:
+
+```
+  ── Verdict ─────────────────────────────────────────────────
+  Advisory only: instructions for Cursor, which nothing enforces (6 observations need attention)
+```
+
+Exit code: 0, with either verdict.
+
+- `Protected` means a Claude Code hook or deny rule refuses a credential file before Claude Code reads it.
+- `Advisory only` means the project was set up through instruction files alone. The tool is asked not to read credential files, and nothing stops it if it does.
+
+The observations marked `⚠` each name a command; they do not stop the verdict counting. If the verdict is `Not protected`, or `Advisory only` where you expected `Protected`, see [Troubleshooting: `status` says Not protected](troubleshooting.md#status-says-not-protected) and [Troubleshooting: `status` says Advisory only, not Protected](troubleshooting.md#status-says-advisory-only-not-protected).
+
+## 2. `secretless-ai verify`
+
+```bash
+secretless-ai verify
+```
+
+Trimmed:
+
+```
+  AI context: clean (no credentials found)
+
+  WARN No API keys found in env vars.
+```
+
+The line that confirms this step is `AI context: clean (no credentials found)`. Exit code: 1 while the `WARN` line is printed, because no known API key variable is set in this shell, which is expected before you store a key.
+
+If you get `FAIL Credentials found in AI context or transcripts.` instead, also at exit 1, a credential is in a file an AI tool reads: see [I want to keep my API keys out of AI tools](use-cases/protect-my-credentials.md#step-2-verify-protection), and [Troubleshooting: `verify` warns that no API keys were found](troubleshooting.md#verify-warns-that-no-api-keys-were-found) for the `WARN` line.
+
+## 3. `secretless-ai scan`
+
+```bash
+secretless-ai scan
+```
+
+```
+  Secretless Scanner
+
+  No hardcoded credentials found.
+
+  Verify keys are working: npx secretless-ai verify
+```
+
+Exit code: 0.
+
+If `scan` lists findings, or says it could not read every file, it exits 1: see [Scan coverage and exit codes](scanning.md).
+
+## 4. Store one secret and see its name in `secretless-ai secret list`
+
+```bash
+secretless-ai secret set FIRST_RUN_WORD
+secretless-ai secret list
+```
+
+Type the value at the hidden prompt. For this check, use a plain word, not a real key. The output below was captured with the word piped in on standard input. In a terminal, `secret set` asks whether to add the shell profile hook instead of printing the two lines about the shell profile ([The shell profile hook](use-cases/shell-profile-hook.md)).
+
+```
+  Stored: FIRST_RUN_WORD (5 chars, alphanumeric)
+  Shell profile not changed: there is no terminal to ask on before editing ~/.zshenv.
+  To give one command this secret:  secretless-ai run --only FIRST_RUN_WORD -- <command>
+  The next `secretless-ai secret set` run in a terminal asks again.
+```
+
+```
+  1 secret(s):
+
+    FIRST_RUN_WORD
+
+  Scope: global (local backend) — shared across all projects on this machine
+```
+
+The lines that confirm this step are `Stored: FIRST_RUN_WORD` and the name `FIRST_RUN_WORD` under `1 secret(s):`. Exit code: 0 for both commands. The scope line names the backend that holds the secret. These outputs were captured with the `local` backend; with no backend set, a Mac stores the secret in its keychain and the line reads `keychain-macos`.
+
+If `secret set` prints an error naming a store it could not write to, see [Troubleshooting: `secret set` says the keychain was not started](troubleshooting.md#secret-set-says-the-keychain-was-not-started) and [Storage backends](use-cases/storage-backends.md).
+
+## 5. `secretless-ai run --only NAME -- <command>`
+
+```bash
+secretless-ai run --only FIRST_RUN_WORD -- sh -c 'echo "FIRST_RUN_WORD has ${#FIRST_RUN_WORD} characters"'
+```
+
+```
+FIRST_RUN_WORD has 5 characters
+```
+
+The confirming line names the length you stored in step 4, not 0. Exit code: the command's own, here 0.
+
+If you get `Error: Requested secret not found in the store: FIRST_RUN_WORD` at exit 1, the name differs from the one `secret list` printed and the command was not run: see [Troubleshooting: `run --only` says the secret is not found](troubleshooting.md#run---only-says-the-secret-is-not-found).
+
+## 6. `secretless-ai doctor`, when an earlier line differs
+
+Run this when one of steps 1 to 5 printed something other than the line this page shows, or when `status` or `verify` prints `Diagnose: npx secretless-ai doctor`.
+
+```bash
+secretless-ai doctor
+```
+
+In a scratch home directory with one secret stored and no shell profile:
+
+```
+  Secretless Doctor
+
+  Platform: darwin
+  Shell:    zsh
+
+  Shell profiles:
+    - ~/.zshenv (RECOMMENDED): not found
+    - ~/.zshrc (interactive-only): not found
+    - ~/.zprofile (login-only): not found
+
+  Findings:
+    [INFO] No API keys found in the environment or in shell profiles.
+
+  Git credentials:
+    + No plaintext credential in ~/.git-credentials, ~/.config/git/credentials, ~/.netrc, ~/_netrc
+    + No credential.helper set to store
+
+  No API keys found in the environment or in shell profiles. The secret store (local backend) holds 1 secret. List them: npx secretless-ai secret list
+```
+
+The last line names the next command to run. Exit code: 0.
+
+If `doctor` reports a finding marked other than `[INFO]`, or a git credential line not marked `+`, see [Run doctor](use-cases/run-doctor.md), which gives the meaning and the fix for each line. If your message is on no page, see [Troubleshooting](troubleshooting.md#if-your-message-is-not-here).
+
+To remove the word stored for this check, run `secretless-ai secret rm FIRST_RUN_WORD`.
+
+## How these outputs were captured
+
+Every output block on this page was captured from the CLI built from this repository with `npm run build`, version 0.23.1, run as `secretless-ai` through `dist/cli.js`, the file the package's `bin` entry names. The runs were on macOS with zsh, in a new temporary project folder holding an empty `.claude/` directory (and, for the `Advisory only` verdict, a second one holding a `.cursor/` directory), after `secretless-ai init`. They used a temporary `HOME`, `OPENA2A_TELEMETRY=off` so no usage event was sent, and `SECRETLESS_OS_KEYCHAIN=off` so the machine's keychain was not touched. With the keychain off and no backend set, `secret set` is refused, so `secretless-ai backend set local` was run in the temporary `HOME` before step 4. The value stored in step 4 was a plain five-letter word piped in on standard input; it is not shown here.
