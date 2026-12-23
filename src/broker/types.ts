@@ -94,6 +94,11 @@ export const GRANT_AUDIT_REASONS = [
   // The verifier threw.
   'atx-verifier-error',
   'aim-agent-unverified',
+  // AIM is configured and answered 404 for the agent.
+  'aim-agent-unknown',
+  // AIM is configured and gave no usable answer for the agent (no answer, a timeout, a 5xx, any
+  // other 4xx, a body that is too large, repeats a member or names no agent).
+  'aim-lookup-unavailable',
   'aim-lookup-error',
   'grant-reference-invalid',
   // The grant policy denied, by the predicate that decided.
@@ -112,6 +117,12 @@ export const GRANT_AUDIT_REASONS = [
   'provider-not-registered',
   'provider-mode-unsupported',
   'provider-error',
+  // The token endpoint refused the exchange, by the `error` code of its answer: invalid_client,
+  // invalid_grant, invalid_scope or invalid_target, and any other code or none.
+  'provider-refused-client',
+  'provider-refused-grant',
+  'provider-refused-scope',
+  'provider-refused',
   'provider-returned-no-credential',
   // The operation path would leave the binding's origin; nothing was forwarded.
   'operation-path-refused',
@@ -155,6 +166,8 @@ export const AUDIT_REASONS = [
   // The duplicate-member scanner did not load, by endpoint; the request was refused.
   'scanner-unavailable-resolve',
   'scanner-unavailable-grant',
+  // The proxy route could not read the agent credential file named at start; the call was refused.
+  'proxy-agent-credential-unreadable',
   // A /resolve policy evaluation, by the check that decided.
   'rule-allow',
   'rule-deny',

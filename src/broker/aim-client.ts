@@ -3,7 +3,11 @@
  *
  * Checks agent capabilities, trust scores, and verification status against
  * the AIM server. Results are cached for 60 seconds to reduce API calls.
- * Fails gracefully if AIM is unavailable (returns undefined, not errors).
+ *
+ * Two ways to ask:
+ * - `getAgentIdentity` answers an identity or undefined, never an error. `/resolve` uses it.
+ * - `lookupAgent` tells "AIM knows the agent" from "AIM does not know it" (404) from "AIM gave no
+ *   usable answer" (anything else). The grant path uses it and denies unless the agent was found.
  */
 
 import * as http from 'http';
@@ -25,6 +29,24 @@ const REQUEST_TIMEOUT_MS = 5_000;
 
 /** Maximum response body size (1 MB). */
 const MAX_RESPONSE_SIZE = 1024 * 1024;
+
+/**
+ * The outcome of an agent lookup.
+ * - `found`: a 2xx answer whose body names the agent.
+ * - `unknown`: AIM answered 404 for the agent.
+ * - `unavailable`: no usable answer — no connection, a timeout, a 5xx, any other 4xx, a body over
+ *   the size limit, a body that repeats a member, or a body with no `agentId`.
+ */
+export type AgentLookup =
+  | { outcome: 'found'; identity: AgentIdentity }
+  | { outcome: 'unknown' }
+  | { outcome: 'unavailable' };
+
+/** What one HTTP GET came back with. */
+type HttpAnswer =
+  | { kind: 'body'; value: Record<string, unknown> }
+  | { kind: 'status'; status: number }
+  | { kind: 'none' };
 
 /** Callback invoked when AIM returns a 4xx response. */
 export type AimErrorHandler = (info: { url: string; status: number }) => void;
@@ -58,10 +80,25 @@ export class AimClient {
    * Returns undefined if AIM is unreachable or the agent is not found.
    */
   async getAgentIdentity(agentId: string): Promise<AgentIdentity | undefined> {
+    try {
+      const lookup = await this.lookupAgent(agentId);
+      return lookup.outcome === 'found' ? lookup.identity : undefined;
+    } catch {
+      // AIM unavailable — fail gracefully
+      return undefined;
+    }
+  }
+
+  /**
+   * Look an agent up in AIM, telling a known agent from an unknown one from no usable answer.
+   * Uses the same URL, headers, timeout, size limit and cache as `getAgentIdentity`; only a
+   * `found` answer is cached. Never throws.
+   */
+  async lookupAgent(agentId: string): Promise<AgentLookup> {
     // Check cache first
     const cached = this.cache.get(agentId);
     if (cached && cached.expiresAt > Date.now()) {
-      return cached.identity;
+      return { outcome: 'found', identity: cached.identity };
     }
 
     // Evict expired entry
@@ -69,26 +106,30 @@ export class AimClient {
       this.cache.delete(agentId);
     }
 
+    let answer: HttpAnswer;
     try {
       const url = `${this.baseUrl}/api/v1/agents/${encodeURIComponent(agentId)}`;
-      const response = await this.httpGet(url);
-
-      if (!response) return undefined;
-
-      const identity = parseAgentResponse(response);
-      if (!identity) return undefined;
-
-      // Cache the result
-      this.cache.set(agentId, {
-        identity,
-        expiresAt: Date.now() + this.cacheTtlMs,
-      });
-
-      return identity;
+      answer = await this.httpRequest(url);
     } catch {
-      // AIM unavailable — fail gracefully
-      return undefined;
+      return { outcome: 'unavailable' };
     }
+
+    if (answer.kind === 'status') {
+      return answer.status === 404 ? { outcome: 'unknown' } : { outcome: 'unavailable' };
+    }
+    if (answer.kind !== 'body') return { outcome: 'unavailable' };
+
+    // A 2xx body that is not a JSON object (null, an array, a scalar) names no agent.
+    const identity = isRecord(answer.value) ? parseAgentResponse(answer.value) : undefined;
+    if (!identity) return { outcome: 'unavailable' };
+
+    // Cache the result
+    this.cache.set(agentId, {
+      identity,
+      expiresAt: Date.now() + this.cacheTtlMs,
+    });
+
+    return { outcome: 'found', identity };
   }
 
   /**
@@ -97,8 +138,8 @@ export class AimClient {
   async isAvailable(): Promise<boolean> {
     try {
       const url = `${this.baseUrl}/health`;
-      const response = await this.httpGet(url);
-      return response !== undefined;
+      const response = await this.httpRequest(url);
+      return response.kind === 'body';
     } catch {
       return false;
     }
@@ -124,13 +165,14 @@ export class AimClient {
   }
 
   /**
-   * HTTP GET returning parsed JSON body, or undefined on error.
+   * HTTP GET answering the parsed JSON body of a 2xx, the status of any other answer, or none
+   * when there was no usable answer (no connection, a timeout, a body too large or refused).
    *
    * Sends `Authorization: Bearer <token>` when `authToken` is configured.
    * 4xx responses invoke `onAuthError` so the broker can audit auth failures
    * rather than silently dropping them.
    */
-  private httpGet(url: string): Promise<Record<string, unknown> | undefined> {
+  private httpRequest(url: string): Promise<HttpAnswer> {
     return new Promise((resolve) => {
       const parsedUrl = new URL(url);
       const transport = parsedUrl.protocol === 'https:' ? https : http;
@@ -155,13 +197,13 @@ export class AimClient {
           if (status >= 400 && status < 500) {
             res.resume();
             try { this.onAuthError?.({ url, status }); } catch { /* swallow */ }
-            resolve(undefined);
+            resolve({ kind: 'status', status });
             return;
           }
 
           if (status < 200 || status >= 300) {
             res.resume();
-            resolve(undefined);
+            resolve({ kind: 'status', status });
             return;
           }
 
@@ -171,7 +213,7 @@ export class AimClient {
             size += chunk.length;
             if (size > MAX_RESPONSE_SIZE) {
               res.destroy();
-              resolve(undefined);
+              resolve({ kind: 'none' });
               return;
             }
             chunks.push(chunk);
@@ -183,17 +225,22 @@ export class AimClient {
             // read as no identity, which those constraints deny.
             const body = Buffer.concat(chunks).toString('utf-8');
             parseJsonRefusingDuplicates(body).then(
-              (parsed) => resolve(parsed.ok ? (parsed.value as Record<string, unknown>) : undefined),
-              () => resolve(undefined),
+              (parsed) =>
+                resolve(
+                  parsed.ok
+                    ? { kind: 'body', value: parsed.value as Record<string, unknown> }
+                    : { kind: 'none' },
+                ),
+              () => resolve({ kind: 'none' }),
             );
           });
         },
       );
 
-      req.on('error', () => resolve(undefined));
+      req.on('error', () => resolve({ kind: 'none' }));
       req.on('timeout', () => {
         req.destroy();
-        resolve(undefined);
+        resolve({ kind: 'none' });
       });
       req.end();
     });
@@ -212,4 +259,9 @@ function parseAgentResponse(data: Record<string, unknown>): AgentIdentity | unde
   const verified = typeof data.verified === 'boolean' ? data.verified : false;
 
   return { agentId, trustScore, capabilities, verified };
+}
+
+/** A JSON object (not null, not an array). */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

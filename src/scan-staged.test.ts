@@ -221,6 +221,8 @@ describe('runScanStaged outside a git repository', () => {
 // them; the pre-commit path hid the same values with no count at all.
 describe('scan-staged placeholder disclosure (#411)', () => {
   const PAT = ['gh', 'p_', 'R1T2Y3U4I5O6P7A8S9D0F1G2H3J4K5L6Z7X8'].join('');
+  // The same shape with a placeholder word in the value itself.
+  const PLACEHOLDER = ['gh', 'p_', 'EXAMPLE', 'R1T2Y3U4I5O6P7A8S9D0F1G2H3J4K'].join('');
   // The AWS docs access key id, hidden as a known example whatever its line
   // says. Taken from the set the scanner checks, so no key shape is spelled
   // out in this file.
@@ -250,7 +252,7 @@ describe('scan-staged placeholder disclosure (#411)', () => {
 
   it('counts the matches it hid as placeholders', () => {
     stage({
-      'a.js': `const token = "${PAT}"; // example\n`,
+      'a.js': `const token = "${PLACEHOLDER}"; // example\n`,
       'b.js': `const token = "${PAT}";\n`,
       'c.js': `const k = "${AWS_EXAMPLE_KEY}";\n`,
     });
@@ -265,7 +267,7 @@ describe('scan-staged placeholder disclosure (#411)', () => {
   });
 
   it('prints the hidden count and the --show-placeholders pointer on a clean pass', () => {
-    stage({ 'a.js': `const token = "${PAT}"; // example\n` });
+    stage({ 'a.js': `const token = "${PLACEHOLDER}"; // example\n` });
     const { code, err } = captureStderr(() => runScanStaged(['--no-ignore']));
     expect(code).toBe(0);
     expect(err).toContain('1 value looked like a placeholder and was hidden.');
@@ -274,7 +276,7 @@ describe('scan-staged placeholder disclosure (#411)', () => {
 
   it('prints the hidden count beside the findings on a blocked commit', () => {
     stage({
-      'a.js': `const token = "${PAT}"; // example\n`,
+      'a.js': `const token = "${PLACEHOLDER}"; // example\n`,
       'c.js': `const k = "${AWS_EXAMPLE_KEY}";\n`,
       'b.js': `const token = "${PAT}";\n`,
     });
@@ -285,10 +287,41 @@ describe('scan-staged placeholder disclosure (#411)', () => {
     expect(err).toContain('npx secretless-ai scan --show-placeholders');
   });
 
+  it('refuses a real-format token whose line has an example comment', () => {
+    stage({ 'a.js': `const token = "${PAT}"; // example\n` });
+    expect(scanStagedFiles({ noIgnore: true }).findings.map(f => f.file)).toEqual(['a.js']);
+    const { code, err } = captureStderr(() => runScanStaged(['--no-ignore']));
+    expect(code).toBe(1);
+    expect(err).toContain('GitHub Token in a.js:1');
+    expect(err).not.toContain('looked like a placeholder');
+  });
+
   it('prints no placeholder line when nothing was hidden', () => {
     stage({ 'b.js': `const token = "${PAT}";\n` });
     const { code, err } = captureStderr(() => runScanStaged(['--no-ignore']));
     expect(code).toBe(1);
     expect(err).not.toContain('looked like a placeholder');
+  });
+});
+
+// #459: scan names a PyPI token whose body holds a Hugging Face token shape
+// for the PyPI marker its preview writes over it. The pre-commit path named
+// the line for the first pattern in the list, the Hugging Face one.
+describe('scan-staged names the credential the preview names', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('a PyPI token holding a Hugging Face shape is a PyPI API Token', () => {
+    const inner = ['h', 'f_', 'a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8s9t0'].join('');
+    const pypi = ['py', 'pi-', 'n1o2p3q4r5s6t7u8v9w0', inner].join('');
+    const files: Record<string, string> = { 'app.js': `token=${pypi}\n` };
+    mockExecFileSync.mockImplementation((cmd: string, args?: readonly string[]) => {
+      if (args && args.includes('--name-only')) return Object.keys(files).join('\n') + '\n';
+      if (args && args[0] === 'show') return files[String(args[1]).slice(1)] ?? '';
+      return '';
+    });
+    const result = scanStagedFiles({ noIgnore: true });
+    expect(result.findings).toEqual([{ file: 'app.js', line: 1, patternName: 'PyPI API Token' }]);
   });
 });

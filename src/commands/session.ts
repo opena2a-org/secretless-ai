@@ -1,8 +1,8 @@
-import { parseDuration } from '../backends/config';
+import { parseDuration, unsupportedBackend, UnsupportedBackendError } from '../backends/config';
 import { warm } from '../session/warm';
 import { getSessionStatus } from '../session/session-state';
 import { installDaemon, uninstallDaemon, isDaemonInstalled } from '../session/install';
-import { formatRemainingTime } from './utils';
+import { formatRemainingTime, formatCommandError } from './utils';
 import { escapeForDisplay } from '../display-safe';
 import { EXIT_USAGE } from '../argv';
 
@@ -25,6 +25,15 @@ export async function runWarm(args: string[]): Promise<number> {
   }
 
   const noBroker = args.includes('--no-broker');
+
+  // Before the session is read or warmed, and before "already warm" can be
+  // answered: a session warmed for a backend this version does not implement
+  // preloads nothing and would be reported as ready (#182).
+  const unsupported = unsupportedBackend();
+  if (unsupported) {
+    console.error(formatCommandError(new UnsupportedBackendError(unsupported)));
+    return 1;
+  }
 
   console.log('\n  Secretless Session\n');
 

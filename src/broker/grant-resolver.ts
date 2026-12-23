@@ -4,7 +4,8 @@
  * logical operation, it:
  *
  *   1. verifies the ATX locally (signature/suite/expiry/CRL — §6 step 2),
- *   2. (optionally) cross-checks AIM agent identity (reuse of the existing AIM path),
+ *   2. when AIM is configured, cross-checks the agent's identity there and denies unless AIM
+ *      answers that it knows and has verified the agent,
  *   3. evaluates local grant policy against the verified context (default-deny — §3.4),
  *   4. resolves a scoped credential via the selected CPI provider (§5), and holds the life it
  *      reports to the binding's TTL,
@@ -45,6 +46,7 @@ import type { AimClient } from './aim-client';
 import { canonicalizeJson } from './jcs';
 import { GRANT_AUDIT_REASONS, type CodedAuditEntry, type GrantAuditReason } from './types';
 import { DID, unparsed } from './parsed-form';
+import { TokenExchangeRefusedError } from './cpi/http-transport';
 import { parseGrantRef } from '../grant';
 
 export interface GrantResolverDeps {
@@ -102,6 +104,28 @@ const RESOLVED: Record<CpiMode, GrantAuditReason> = {
   exchange: 'resolved-exchange',
 };
 
+/**
+ * The code a token endpoint's refusal is recorded under, by the `error` code of its answer
+ * (RFC 6749 §5.2, RFC 8693 §2.2.2). Any other code, or none, is `provider-refused`.
+ */
+const REFUSED: ReadonlyMap<string, GrantAuditReason> = new Map([
+  ['invalid_client', 'provider-refused-client'],
+  ['invalid_grant', 'provider-refused-grant'],
+  ['invalid_scope', 'provider-refused-scope'],
+  ['invalid_target', 'provider-refused-scope'],
+]);
+
+/**
+ * The code a failure in the provider step is recorded under: a refusal by the token endpoint
+ * by its code, any other failure as `provider-error`. Only the closed code is read from the
+ * refusal; no text of it is recorded.
+ */
+function providerFailure(err: unknown): GrantAuditReason {
+  if (!(err instanceof TokenExchangeRefusedError)) return 'provider-error';
+  const code = err.errorCode;
+  return (code === undefined ? undefined : REFUSED.get(code)) ?? 'provider-refused';
+}
+
 /** The agent-supplied id when it parses as a DID; otherwise the marker. */
 function parsedDid(value: unknown): string {
   return typeof value === 'string' && DID.test(value) ? value : unparsed(value);
@@ -151,6 +175,9 @@ export class GrantResolver {
     let recordedGrant = unparsed(input.grant);
     let cgtJti: string | undefined;
     let committed: string | undefined;
+    // The grant of the binding the policy matched, once it has matched: a step after the match
+    // that throws is recorded against the binding it ran under.
+    let matchedGrant = '';
     const audit = (result: 'allowed' | 'denied', reason: GrantAuditReason, policyId = '') => {
       const entry: CodedAuditEntry = {
         timestamp: new Date().toISOString(),
@@ -188,12 +215,22 @@ export class GrantResolver {
       const did: unknown = ctx.agentDid;
       recordedAgent = typeof did === 'string' && did !== '' ? did : unparsed(did);
 
-      // 2. Optional AIM identity cross-check, against the VERIFIED identity (defense in depth;
-      // advisory — an agent AIM has never seen is not denied here, but a known-unverified one is).
+      // 2. AIM identity cross-check, against the VERIFIED identity, when the operator configured
+      // AIM. A configured check decides: the grant goes on only when AIM answers that it knows
+      // the agent and has verified it. An agent AIM does not know, or no usable answer from AIM,
+      // is denied like any other step that cannot decide. With no AIM configured, it is skipped.
       if (this.deps.aimClient) {
         failure = 'aim-lookup-error';
-        const identity = await this.deps.aimClient.getAgentIdentity(ctx.agentId);
-        if (identity && identity.verified === false) {
+        const lookup = await this.deps.aimClient.lookupAgent(ctx.agentId);
+        if (lookup.outcome === 'unknown') {
+          audit('denied', 'aim-agent-unknown');
+          return DENIED;
+        }
+        if (lookup.outcome !== 'found') {
+          audit('denied', 'aim-lookup-unavailable');
+          return DENIED;
+        }
+        if (lookup.identity.verified !== true) {
           audit('denied', 'aim-agent-unverified');
           return DENIED;
         }
@@ -214,6 +251,7 @@ export class GrantResolver {
         return DENIED;
       }
       const binding = evaluation.binding;
+      matchedGrant = binding.grant;
 
       // 4. Select the CPI provider and resolve a scoped credential (confined to the broker).
       failure = 'provider-error';
@@ -293,10 +331,11 @@ export class GrantResolver {
       // 6. Audit success. Note: no token, no credential, no backend secret, no salt is logged.
       audit('allowed', RESOLVED[binding.resolve.mode], binding.grant);
       return { ok: true, result };
-    } catch {
+    } catch (err) {
       // Any provider/worker/transport failure collapses to the same opaque denial, recorded as
-      // the step that failed.
-      audit('denied', failure);
+      // the step that failed, under the binding that matched, if one had. A refusal by the token
+      // endpoint is recorded by its code; the agent's answer is the same denial.
+      audit('denied', failure === 'provider-error' ? providerFailure(err) : failure, matchedGrant);
       return DENIED;
     }
   }

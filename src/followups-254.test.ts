@@ -47,8 +47,8 @@ describe('secret: a missing NAME is a usage error and exits 2 (#254)', () => {
 
   // [command line after `secret`, the usage line it prints]
   const cases: Array<[string[], RegExp]> = [
-    [['set'], /Usage: .*secret set <NAME\[=VALUE\]>/],
-    [['set', '--from-clipboard'], /Usage: .*secret set <NAME\[=VALUE\]>/],
+    [['set'], /Usage: .*secret set <NAME> /],
+    [['set', '--from-clipboard'], /Usage: .*secret set <NAME> /],
     [['show'], /Usage: .*secret show <NAME>/],
     [['show', '--json'], /Usage: .*secret show <NAME>/],
     [['get'], /Usage: .*secret get <NAME>/],

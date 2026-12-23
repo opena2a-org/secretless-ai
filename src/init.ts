@@ -1361,6 +1361,9 @@ const SECRET_FILE_EXT = '\\.(env|key|pem|p12|pfx|crt)([^A-Za-z0-9}]|[}]([^}]|$)|
 // or transmit a plain file: lolcat, ccat and mdcat, socat and netcat (a FILE:
 // address or a redirected stdin), multitail, colortail, logtail and xtail,
 // mdless and jless, agrep, hgrep, cgrep, sgrep, vgrep, pdfgrep and zipgrep.
+// ncat (the netcat of nmap, which sends a redirected stdin) and bat, which
+// Debian and Ubuntu install as batcat, print a plain file the same way, and
+// were admitted before they were named here.
 // The list is closed: a reader program it does not name is admitted by this
 // rule, and the Bash deny rules init writes do not name it either.
 //
@@ -1376,7 +1379,7 @@ const READER_VERB_START = '(^|[^A-Za-z0-9_.-]|\\\\[nt])';
 // snapshot src/fixtures/guard-verdicts.txt as src/guard-verdict-snapshot.test.ts
 // describes, and the snapshot diff shows each command whose verdict it changes.
 const FILE_READERS =
-  '(g|gz|z|bz|xz|lz4?|zstd)?(cat|less|more|[acefhrsuv]?grep)|(pcre2?|zip|pdf)grep|(lol|c|md|so|net)cat|(md|j)less|(g|multi|color|log|x)?tail|g?head|[gmn]?awk|g?sed|g?strings|xxd';
+  '(g|gz|z|bz|xz|lz4?|zstd)?(cat|less|more|[acefhrsuv]?grep)|(pcre2?|zip|pdf)grep|(lol|c|md|so|net|n|bat)cat|bat|(md|j)less|(g|multi|color|log|x)?tail|g?head|[gmn]?awk|g?sed|g?strings|xxd';
 
 // What separates a verb from its operands in the command rules: whitespace, or
 // a `\t` escape. Without python3 a tab reaches the rules as the two characters
@@ -1395,30 +1398,40 @@ const OPTIONAL_GAP = '(\\s|\\\\+t)*';
 // pattern names `.env` inside a JavaScript regex, a grep for the shell-hook line
 // `eval "$(secretless-ai env)"`, and a heredoc that writes a note mentioning a
 // shell rc file and `.env`. This program, run by the hook under python3, removes
-// exactly that text before the arms run: the PATTERN operand of a plain grep, and
-// the BODY of a heredoc. Every file a command opens stays in the text, so
-// `grep -c x .env`, `grep -c x < .env` and `cat .env.example` are refused as
-// before.
+// exactly that text before the arms run: the PATTERN operand of a plain grep, the
+// BODY of a heredoc, the text echo and printf print (unless they write it into a
+// file with a secret-file name, as in the inert-write scan), the message of `git commit
+// -m` and the title and body of `gh issue|pr create|comment|edit`, and a file
+// operand or redirection target whose name ends in .example, .sample, .template
+// or .dist (the template files the file-path guard allows). Every other file a
+// command opens stays in the text, so `grep -c x .env`, `grep -c x < .env` and
+// `cat .env.example .env` are refused as before, while `cat .env.example`,
+// `ls -a | grep '^\.env'` and `git commit -m 'cat .env no longer works'` pass.
 //
 // Removing text is only sound when nothing in the command can turn the removed
-// text back into a filename; that is the bypass that sank the template exemption
-// (see NOTE ON TEMPLATE FILES). So the program prints a reduced command only when
-// it understands the WHOLE command, and prints nothing otherwise, which leaves the
-// arms on the full text:
+// text back into a filename; that is the bypass that sank the textual template
+// exemption (see NOTE ON TEMPLATE FILES). So the program prints a reduced command
+// only when it understands the WHOLE command, and prints nothing otherwise, which
+// leaves the arms on the full text:
 //   - no expansion at all: no `$` outside single quotes (so no `$_`, `$(...)` or
 //     `${...}`), no backtick, no `(` `)` `{` `}`, no comment, no zsh numeric
-//     glob (`<1-5>`, which zsh does not read as a redirection);
+//     glob (`<1-5>`, which zsh does not read as a redirection). With none, a
+//     template name is the literal name of the file opened, and
+//     `cat "$(basename .env.example .example)"` is never reduced;
 //   - every command is one of a few programs that neither run a command nor read
-//     file NAMES from their input (grep, cat, head, tail, wc, cut, tr, tee, sort,
-//     uniq, mkdir, echo, printf), and none but grep, echo and printf takes a long
-//     option (`sort --files0-from=-` would read names from a pipe);
+//     file NAMES from their input (grep, and its ggrep, ugrep, pcregrep and
+//     pcre2grep namesakes, cat, head, tail, wc, cut, tr, tee, sort, uniq,
+//     mkdir, ls, echo, printf, git commit, gh issue and gh pr), and none
+//     but grep, ggrep, echo, printf, git and gh takes a long option
+//     (`sort --files0-from=-` would read names from a pipe);
 //   - grep's options are ones GNU and BSD grep parse the same way, none follows
 //     an operand (argument order must not depend on POSIXLY_CORRECT), and the
 //     pattern word has no unquoted glob character, so the shell cannot expand it
 //     into extra file operands;
 //   - a heredoc body is removed only when its delimiter is quoted, or when the
 //     body has no `$`, backtick or backslash to expand.
-// `xargs`, `sh`, `python3`, `git` and anything else is not understood, so
+// `xargs`, `sh`, `python3`, any other git or gh subcommand, a git option before
+// `commit`, and anything else is not understood, so
 // `grep -o '\.env' f | xargs cat` and `cat > x.sh <<'EOF' ... sh x.sh` are judged
 // on their full text, as before. Without python3 nothing is reduced.
 //
@@ -1438,9 +1451,29 @@ const OPTIONAL_GAP = '(\\s|\\\\+t)*';
 // Kept free of backticks and `${` so it can sit in the template literal below.
 const GUARD_COMMAND_ANALYZER = String.raw`import json, re, sys
 
-SAFE = {"grep", "egrep", "fgrep", "cat", "head", "tail", "wc", "cut", "tr",
-        "tee", "sort", "uniq", "mkdir", "echo", "printf"}
-GREPS = {"grep", "egrep", "fgrep"}
+SAFE = {"grep", "egrep", "fgrep", "ggrep", "ugrep", "pcregrep", "pcre2grep", "cat",
+        "head", "tail", "wc", "cut", "tr", "tee", "sort", "uniq", "mkdir", "ls",
+        "echo", "printf", "git", "gh"}
+GREPS = {"grep", "egrep", "fgrep", "ggrep", "ugrep", "pcregrep", "pcre2grep"}
+# GNU grep under its Homebrew name parses options as grep does. ugrep and the
+# PCRE greps do not: ugrep reads an argument attached to -Z, and pcre2grep one
+# attached to -o, so only the flags all of them read alone are taken there,
+# and no long option.
+GNU_GREPS = {"grep", "egrep", "fgrep", "ggrep"}
+PORTABLE_NOARG = set("cHhiLlnqrsvwx")
+PRINTS = {"echo", "printf"}
+TEMPLATE_SUFFIXES = (".example", ".sample", ".template", ".dist")
+# A write target the file-path guard refuses to open (classify_path in the
+# hook): a secret-file extension, a .env, .envrc or registry credential
+# dotfile, or a path under a credential directory. Text echo or printf writes
+# there stays in the text the arms match, as in the inert-write scan.
+GUARDED_TARGET = re.compile(
+    r"\.(env|key|pem|p12|pfx|crt)([^A-Za-z0-9]|\Z)|\.(tfstate|tfvars)\Z"
+    r"|(\A|/)\.(envrc|npmrc|pypirc|git-credentials|netrc)\Z"
+    r"|credentials/|\.aws/credentials|\.ssh/|\.docker/config\.json|secrets/"
+    r"|\.opena2a/secretless-ai/|\.secretless-ai/", re.I)
+GIT_MESSAGE = ({"-m", "-am", "--message"}, ("--message=",))
+GH_MESSAGE = ({"-t", "-b", "--title", "--body"}, ("--title=", "--body="))
 NOARG = set("abcEFGHhIiLlnoqRrsUvwxZz")
 LONG_NOARG = {
     "--count", "--files-with-matches", "--files-without-match", "--ignore-case",
@@ -1605,7 +1638,8 @@ def tokenize(cmd):
     return commands, bodies
 
 
-def grep_patterns(args):
+def grep_patterns(args, gnu=True):
+    noarg = NOARG if gnu else PORTABLE_NOARG
     patterns, positional, explicit, end_opts, k = [], [], False, False, 0
     while k < len(args):
         w = args[k]
@@ -1624,6 +1658,8 @@ def grep_patterns(args):
             raise Bail
         nxt = args[k + 1] if k + 1 < len(args) else None
         if v.startswith("--"):
+            if not gnu:
+                raise Bail
             if v.startswith(LONG_GLOB):
                 k += 1
                 continue
@@ -1661,7 +1697,7 @@ def grep_patterns(args):
         step = 1
         for idx, ch in enumerate(body):
             rest = body[idx + 1:]
-            if ch in NOARG:
+            if ch in noarg:
                 continue
             if ch in "ABCm":
                 if rest:
@@ -1697,17 +1733,43 @@ def grep_patterns(args):
     return patterns
 
 
+def is_template(w):
+    base = w.value.rsplit("/", 1)[-1].lower()
+    return "\n" not in base and base.endswith(TEMPLATE_SUFFIXES)
+
+
+def message_spans(words, flags):
+    names, prefixes = flags
+    found, k = [], 0
+    while k < len(words):
+        w = words[k]
+        if w.value in names and w.plain and k + 1 < len(words):
+            found.append(words[k + 1])
+            k += 2
+            continue
+        if w.value.startswith(prefixes):
+            found.append(w)
+        k += 1
+    return found
+
+
 def reducible_spans(cmd):
     commands, bodies = tokenize(cmd)
-    spans = [(s, e, "") for s, e in bodies]
+    spans = {s: (s, e, "") for s, e in bodies}
     for tokens in commands:
-        words, k = [], 0
+        words, k, secret_target = [], 0, False
         while k < len(tokens):
             if tokens[k][0] == "op":
                 if tokens[k][2] not in REDIRECTS:
                     raise Bail
                 if k + 1 >= len(tokens) or tokens[k + 1][0] != "word":
                     raise Bail
+                target = tokens[k + 1][1]
+                if tokens[k][2] not in ("<<", "<<-"):
+                    if is_template(target):
+                        spans[target.start] = (target.start, target.end, SQ + SQ)
+                    elif GUARDED_TARGET.search(target.value):
+                        secret_target = True
                 k += 2
                 continue
             w = tokens[k][1]
@@ -1722,12 +1784,32 @@ def reducible_spans(cmd):
         name = words[0]
         if cmd[name.start:name.end] != name.value or name.value not in SAFE:
             raise Bail
-        if name.value in GREPS:
-            spans.extend((p.start, p.end, SQ + SQ) for p in grep_patterns(words[1:]))
-        elif name.value not in ("echo", "printf"):
-            if any(w.value.startswith("--") and w.value != "--" for w in words[1:]):
+        args = words[1:]
+        removed = []
+        if name.value == "git":
+            if len(words) < 2 or cmd[words[1].start:words[1].end] != "commit":
                 raise Bail
-    return spans
+            args = words[2:]
+            removed = message_spans(args, GIT_MESSAGE)
+        elif name.value == "gh":
+            if (len(words) < 3 or cmd[words[1].start:words[1].end] not in ("issue", "pr")
+                    or cmd[words[2].start:words[2].end] not in ("create", "comment", "edit")):
+                raise Bail
+            args = words[3:]
+            removed = message_spans(args, GH_MESSAGE)
+        elif name.value in GREPS:
+            removed = grep_patterns(args, name.value in GNU_GREPS)
+        elif name.value in PRINTS:
+            # As in the inert-write scan, text written into a file with a
+            # secret-file name stays in the text the arms match.
+            removed = [] if secret_target else args
+        elif any(w.value.startswith("--") and w.value != "--" for w in args):
+            raise Bail
+        if name.value not in PRINTS:
+            removed = removed + [w for w in args if is_template(w)]
+        for w in removed:
+            spans[w.start] = (w.start, w.end, SQ + SQ)
+    return list(spans.values())
 
 
 # ENVIRONMENT PRINTS. Everything below parses the WHOLE command into its simple
@@ -3098,8 +3180,10 @@ main()
 //   echo 'text' ... >> FILE          the single-quoted text is dropped
 // `cat` takes no operand here: an operand is a file it reads. printf and echo
 // read no file. The delimiter must be single-quoted, so the body is not
-// expanded. There is exactly one `>` or `>>`, its target is a plain path with
-// no secret-file suffix, and every other character outside single quotes is
+// expanded. There is exactly one `>` or `>>`, its target is a plain path the
+// file-path guard does not protect (no secret-file suffix, .tfstate or
+// .tfvars, no .envrc, .npmrc, .pypirc, .netrc or .git-credentials, nothing
+// under .ssh/, secrets/ or another credential directory), and every other character outside single quotes is
 // one the shell gives no meaning to: no pipe, no `;` or `&&`, no `$`, no
 // double quote, no second redirect. The heredoc ends at the FIRST line equal
 // to the delimiter, as in the shell, and nothing but blank lines may follow
@@ -3112,7 +3196,10 @@ const INERT_WRITE_SCAN_PY = String.raw`import re,sys
 WORD = r"(?:\x27[^\x27]*\x27|[A-Za-z0-9_%+,./:=@~-])+"
 TOKEN = re.compile(r"[ \t]+|>>?|" + WORD)
 PLAIN = re.compile(r"[A-Za-z0-9_%+,./:=@~-]+\Z")
-SECRET = re.compile(r"\.(env|key|pem|p12|pfx|crt)([^A-Za-z0-9]|\Z)", re.I)
+SECRET = re.compile(r"\.(env|key|pem|p12|pfx|crt)([^A-Za-z0-9]|\Z)|\.(tfstate|tfvars)\Z"
+    r"|(\A|/)\.(envrc|npmrc|pypirc|git-credentials|netrc)\Z"
+    r"|credentials/|\.aws/credentials|\.ssh/|\.docker/config\.json|secrets/"
+    r"|\.opena2a/secretless-ai/|\.secretless-ai/", re.I)
 HEREDOC = re.compile(r"([^<]*)<<[ \t]*\x27([A-Za-z0-9_.-]+)\x27([^<]*)\Z")
 def words(s):
     out, i = [], 0
@@ -3437,13 +3524,17 @@ sys.stdout.write(json.dumps({"tool_name": "Bash", "tool_input": {"command": join
   # what tripped it: the first span of $3 that the boundary $1 followed by the
   # rule $2 matches, run on to the end of its word, cut to 160 characters, and
   # starting where $2 starts. The boundary is up to two characters (a \`\\n\`
-  # escape), and the fewest are dropped, so \`\\tail .env\` keeps its verb. Every
+  # escape), and the fewest are dropped, so \`\\tail .env\` keeps its verb. A
+  # \`\\n\` escape is dropped first, since ncat is a verb too and \`\\ncat .env\`
+  # is a line break, then \`cat .env\`. Every
   # character JSON cannot carry raw becomes ?, and quotes and backslashes are
   # escaped, so the reason stays one JSON document whatever the command holds.
   matched_text() {
-    local m c
+    local m c first
     m=$(printf '%s\\n' "$3" | grep -oiE "$1$2[^[:space:]]*" | head -1 || true)
-    for c in "$m" "\${m:1}" "\${m:2}"; do
+    first=$m
+    case "$m" in '\\n'*) first=\${m:2} ;; esac
+    for c in "$first" "$m" "\${m:1}" "\${m:2}"; do
       if printf '%s\\n' "$c" | grep -qiE "^$2"; then m=$c; break; fi
     done
     printf '%s\\n' "$m" \\
@@ -3465,10 +3556,11 @@ sys.stdout.write(json.dumps({"tool_name": "Bash", "tool_input": {"command": join
     echo "Secretless: blocked a call the guard could not check: grep exited $rc." >&2
     exit 2
   }
-  # NOTE ON TEMPLATE FILES. The command guard refuses \`cat <name>.env.example\`
-  # even though the file-path guard below allows template files, so the two
-  # layers disagree about committed placeholders. That is a known, deliberate
-  # over-block, NOT an oversight.
+  # NOTE ON TEMPLATE FILES. The file-path guard below allows template files
+  # (.example, .sample, .template, .dist), but the command guard matches text,
+  # and a textual exemption for a template name is a bypass. Outside the
+  # commands the analyzer reads in full it refuses \`cat <name>.env.example\`,
+  # a known, deliberate over-block, NOT an oversight.
   #
   # The obvious fix — subtract template-suffixed tokens from the command before
   # matching — was implemented, tested against a 50-command corpus, and then
@@ -3485,10 +3577,15 @@ sys.stdout.write(json.dumps({"tool_name": "Bash", "tool_input": {"command": join
   # still never matches. Any textual exemption for the template NAME permits
   # deriving the real name from it.
   #
-  # Closing the disagreement safely needs the guard to resolve the path a
-  # command would actually open, rather than pattern-matching its text. Until
-  # then, over-blocking a placeholder file is the correct trade against leaking
-  # a real one.
+  # The exemption is therefore granted only where no derivation can happen:
+  # the analyzer below (OPERATION BEFORE TEXT) removes a template file operand
+  # only from a command it understands in full, one with no expansion at all
+  # and no program that runs a command or reads file names from its input, so
+  # the template word is the literal name of the file opened. \`cat
+  # .env.example\` passes with python3; the basename form above, a pipe into
+  # xargs, any command the analyzer does not read, and every command without
+  # python3 are still judged on their full text, where over-blocking a
+  # placeholder file is the correct trade against leaking a real one.
   #
   # NOTE ON ENVIRONMENT ACCESSORS. \`process.env\`, \`import.meta.env\` and
   # \`Deno.env\` contain the \`.env\` token, so \`grep -c "process\\.env" app.ts\`,
@@ -3528,10 +3625,11 @@ sys.stdout.write(json.dumps({"tool_name": "Bash", "tool_input": {"command": join
     fi
   fi
   # OPERATION BEFORE TEXT. What the guard CAN remove is text that names no file
-  # the command opens: a plain grep's pattern and a heredoc's body. The analyzer
-  # prints the command without them, and only when it understands the whole
-  # command; otherwise SCAN_TEXT stays the full command. File operands are never
-  # removed, so the template over-block above is unchanged. The arms below that
+  # the command opens: a plain grep's pattern, a heredoc's body, the text echo
+  # and printf print, a git commit or gh message, and a template file operand
+  # (NOTE ON TEMPLATE FILES). The analyzer prints the command without them, and
+  # only when it understands the whole command; otherwise SCAN_TEXT stays the
+  # full command. No other file operand is removed. The arms below that
   # read SCAN_TEXT match the reduced text; the data-directory arm, the arms for
   # process listings, a bare env and git credentials, and custom rules read the
   # full command.
@@ -3604,12 +3702,28 @@ sys.stdout.write(json.dumps({"tool_name": "Bash", "tool_input": {"command": join
       | grep -iE '${READER_VERB_START}(${FILE_READERS}|type)${VERB_GAP}.*${SECRET_FILE_EXT}' || true
   }
   FILE_READ_MATCH=$(secret_read_lines "$FILE_READ_SCAN")
+  COMMAND_READ_MATCH=$FILE_READ_MATCH
+  SCAN_READ_MATCH=$FILE_READ_MATCH
   if [ -n "$FILE_READ_MATCH" ] \\
-    && { [ "$FILE_READ_COMMAND" = "$FILE_READ_SCAN" ] || [ -n "$(secret_read_lines "$FILE_READ_COMMAND")" ]; } \\
-    && { [ "$SCAN_TEXT" = "$FILE_READ_SCAN" ] || [ "$SCAN_TEXT" = "$FILE_READ_COMMAND" ] \\
-      || [ -n "$(secret_read_lines "$SCAN_TEXT")" ]; }; then
-    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Secretless: blocked command that reads secret files. Matched \`%s\`: a reader verb, then a secret-file name. This guard matches command text and cannot tell a filename from a search pattern, so a committed template (like .env.example) or a pattern that merely contains a secret-file token is blocked too. Safe path: open committed template files with the Read tool and search with the Grep tool instead of Bash. To write a note that names a secret file, use cat > FILE with a single-quoted heredoc delimiter, or printf or echo of single-quoted text into a file."}}\\n' \\
-      "$(matched_text '${READER_VERB_START}' '(${FILE_READERS}|type)${VERB_GAP}.*${SECRET_FILE_EXT}' "$FILE_READ_MATCH")"
+    && { [ "$FILE_READ_COMMAND" = "$FILE_READ_SCAN" ] \\
+      || { COMMAND_READ_MATCH=$(secret_read_lines "$FILE_READ_COMMAND"); [ -n "$COMMAND_READ_MATCH" ]; }; } \\
+    && { [ "$SCAN_TEXT" = "$FILE_READ_SCAN" ] \\
+      || { [ "$SCAN_TEXT" = "$FILE_READ_COMMAND" ] && SCAN_READ_MATCH=$COMMAND_READ_MATCH; } \\
+      || { SCAN_READ_MATCH=$(secret_read_lines "$SCAN_TEXT"); [ -n "$SCAN_READ_MATCH" ]; }; }; then
+    # The reason names the secret-file word that tripped the rule: the last
+    # word of the match in the reduced text, so in \`cat .env.example .env\` it
+    # is .env, the file the analyzer left in place, not the template. When the
+    # reduced text matched the same lines, the quote already taken is reused,
+    # so a long command is not read again.
+    FILE_READ_QUOTE=$(matched_text '${READER_VERB_START}' '(${FILE_READERS}|type)${VERB_GAP}.*${SECRET_FILE_EXT}' "$FILE_READ_MATCH")
+    FILE_READ_TOKEN=$FILE_READ_QUOTE
+    if [ "$SCAN_READ_MATCH" != "$FILE_READ_MATCH" ]; then
+      FILE_READ_TOKEN=$(matched_text '${READER_VERB_START}' '(${FILE_READERS}|type)${VERB_GAP}.*${SECRET_FILE_EXT}' "$SCAN_READ_MATCH")
+    fi
+    FILE_READ_TOKEN=$(printf '%s\\n' "$FILE_READ_TOKEN" | grep -oE '[^[:space:]]+' | grep -iE '${SECRET_FILE_EXT}' | sed -n '$p' || true)
+    FILE_READ_TOKEN=\${FILE_READ_TOKEN:-?}
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Secretless: blocked command that reads secret files. Matched \`%s\`: a reader verb, then the secret-file name \`%s\`. This guard matches command text and cannot tell a filename from a search pattern, so a committed template (like .env.example) or a pattern that merely contains a secret-file token is blocked too. Safe path: open committed template files with the Read tool and search with the Grep tool instead of Bash. To write a note that names a secret file, use cat > FILE with a single-quoted heredoc delimiter, or printf or echo of single-quoted text into a file."}}\\n' \\
+      "$FILE_READ_QUOTE" "$FILE_READ_TOKEN"
     exit 0
   fi
   # Block python/node one-liners that read secret files. Same dead-end as the arm
@@ -4012,6 +4126,11 @@ exit 0
  */
 function generateClaudeOutputCheckScript(): string {
   const patterns = CREDENTIAL_PATTERNS.map(p => [p.name, p.regex.source, p.regex.flags.replace('g', '')]);
+  // Each example key is written in two halves joined at load time. Written
+  // whole, the hook's own allowlist matched the catalog, so a scan after
+  // `init` reported this file as holding placeholders, and as a credential
+  // under --show-placeholders (#443).
+  const examples = [...KNOWN_EXAMPLE_KEYS].map(k => [k.slice(0, k.length >> 1), k.slice(k.length >> 1)]);
 
   return `#!/usr/bin/env node
 // Secretless output check — PostToolUse hook for Claude Code
@@ -4022,7 +4141,8 @@ function generateClaudeOutputCheckScript(): string {
 'use strict';
 
 const PATTERNS = ${JSON.stringify(patterns)};
-const KNOWN_EXAMPLE_KEYS = new Set(${JSON.stringify([...KNOWN_EXAMPLE_KEYS])});
+// Each key is written in two halves so this file does not match the patterns above.
+const KNOWN_EXAMPLE_KEYS = new Set(${JSON.stringify(examples)}.map(parts => parts.join('')));
 const PLACEHOLDER_INDICATORS = ${JSON.stringify(PLACEHOLDER_INDICATORS)};
 
 // Scan long output in overlapping windows. Some catalog patterns have an

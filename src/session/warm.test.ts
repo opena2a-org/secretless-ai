@@ -18,6 +18,8 @@ vi.mock('../backends/factory', () => ({
 }));
 
 vi.mock('../backends/config', () => ({
+  unsupportedBackend: vi.fn().mockReturnValue(undefined),
+  UnsupportedBackendError: class UnsupportedBackendError extends Error {},
   resolveBackendType: vi.fn().mockReturnValue('local'),
   readCacheTtl: vi.fn().mockReturnValue(300),
   writeCacheTtl: vi.fn(),

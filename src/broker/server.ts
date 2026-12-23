@@ -7,6 +7,8 @@
  * Routes:
  *   POST /resolve  — Resolve a credential for an agent (policy-gated)
  *   POST /grant    — Run an operation under a grant (404 unless a grant resolver is configured)
+ *   ANY  /g/<grant>/<path> — The same, with the grant and the operation read from the request
+ *                    itself (404 unless a grant resolver and an agent credential file are configured)
  *   GET  /health   — Health check
  *   GET  /status   — Extended status with metrics
  *
@@ -33,6 +35,10 @@ import { AimClient } from './aim-client';
 import { parseJsonRefusingDuplicates } from './strict-json';
 import { parsedAgentId, unparsed } from './parsed-form';
 import type { GrantResolver, GrantResolveInput } from './grant-resolver';
+import type { AgentOperation, OperationResult } from './worker';
+import {
+  PROXY_METHODS, PROXY_PREFIX, isJsonContentType, parseProxyTarget, readAgentCredential,
+} from './proxy';
 
 /** Default path to the broker authentication token file. */
 export const TOKEN_FILE = path.join(os.homedir(), '.secretless-ai', 'broker.token');
@@ -93,6 +99,8 @@ export class BrokerServer {
   private readonly aimClient: AimClient | null;
   /** AAP grant resolver (Exchange mode). Null when AAP authorization is not configured. */
   private readonly grantResolver: GrantResolver | null;
+  /** The agent credential file the proxy route presents. Null when the route is off. */
+  private readonly agentAtxFile: string | null;
 
   private socketServer: http.Server | null = null;
   private httpServer: http.Server | null = null;
@@ -128,6 +136,12 @@ export class BrokerServer {
       resolveOff?: ResolveOffReason;
       /** What `grantResolver` was loaded from, as `/status` reports it. Refused without one. */
       grantSource?: GrantRouteSource;
+      /**
+       * The file holding the credential of the one agent the proxy route (`/g/<grant>/...`)
+       * serves, read on each proxied call. Omitted, or without a `grantResolver`, the route
+       * answers 404.
+       */
+      agentAtxFile?: string;
     },
   ) {
     if ((deps as Record<string, unknown> | undefined)?.policy !== undefined) {
@@ -164,6 +178,7 @@ export class BrokerServer {
     this.resolveOff = resolverOff ? (deps?.resolveOff ?? 'disabled') : null;
     this.audit = deps?.audit ?? new AuditLogger(config.auditLog);
     this.grantResolver = deps?.grantResolver ?? null;
+    this.agentAtxFile = deps?.agentAtxFile ?? null;
     // Copied member by member: a source with more members (a GrantConfig, which carries the
     // private key path and the verifier) never reaches /status through a spread.
     this.grantSource = deps?.grantSource !== undefined
@@ -398,6 +413,13 @@ export class BrokerServer {
       return;
     }
 
+    // Reached only past verifyAuth above, like every route: the proxy route has no path that
+    // answers without the broker token.
+    if (url.startsWith(PROXY_PREFIX)) {
+      void this.handleProxy(req, res, url, method);
+      return;
+    }
+
     this.sendJson(res, 404, { error: 'Not found' });
   }
 
@@ -629,6 +651,155 @@ export class BrokerServer {
     });
   }
 
+  /**
+   * Handle `/g/<grant>/<path>`: a grant request written as the API call itself.
+   *
+   * The grant is the first path segment, the operation is the request's method, the rest of
+   * its path, its query and its JSON body, and the credential is the one in the file named at
+   * start. That input goes to the same `GrantResolver.resolve` that `/grant` calls, so the
+   * checks, the audit record and the opaque denial are the ones a grant gets.
+   *
+   * Nothing the agent sends in a header is forwarded: the downstream caller builds its own
+   * headers, and the scoped token is added there, inside the worker. Nothing the downstream
+   * sends in a header is passed back: the answer is its status and body.
+   */
+  private async handleProxy(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    url: string,
+    method: string,
+  ): Promise<void> {
+    const grantResolver = this.grantResolver;
+    const agentAtxFile = this.agentAtxFile;
+    if (!grantResolver || agentAtxFile === null) {
+      // The answer /grant gives with no grant resolver.
+      this.sendJson(res, 404, { error: 'Not found' });
+      return;
+    }
+
+    try {
+      if (!PROXY_METHODS.includes(method)) {
+        this.sendJson(res, 405, { error: 'Method not allowed' }, { Allow: PROXY_METHODS.join(', ') });
+        return;
+      }
+
+      const target = parseProxyTarget(url);
+      if ('error' in target) {
+        this.sendJson(res, 400, { error: target.error });
+        return;
+      }
+
+      let body: string;
+      try {
+        body = await this.readBody(req);
+      } catch {
+        this.sendJson(res, 400, { error: 'Failed to read request body' });
+        return;
+      }
+
+      const operation: AgentOperation = { method, path: target.path };
+      if (target.query !== undefined) operation.query = target.query;
+
+      if (body !== '') {
+        // The worker sends a body as JSON and nothing else, so a body in another form could
+        // only be forwarded as something the agent's client did not send.
+        if (!isJsonContentType(req.headers['content-type'])) {
+          this.sendJson(res, 415, { error: 'Unsupported media type: a request body must be application/json' });
+          return;
+        }
+        // The same scan as /grant, on the raw body before JSON.parse keeps the last copy of a
+        // repeated member: the downstream would otherwise act on a body its own parser might
+        // read differently from the one recorded here.
+        const scanned = await parseJsonRefusingDuplicates(body);
+        if (!scanned.ok) {
+          if (scanned.reason === 'scanner-unavailable') {
+            this.refuseProxyWithoutScanner(res);
+          } else if (scanned.reason === 'duplicate-member') {
+            this.sendJson(res, 400, {
+              error: `Duplicate member "${scanned.member}" in request body (duplicate JSON names are parser-divergent and refused)`,
+            });
+          } else {
+            this.sendJson(res, 400, { error: 'Invalid JSON' });
+          }
+          return;
+        }
+        operation.body = scanned.value;
+      }
+
+      // Read on each call, so a credential renewed in place is the one presented.
+      const read = await readAgentCredential(agentAtxFile);
+      if (!read.ok) {
+        if (read.reason === 'scanner-unavailable') {
+          this.refuseProxyWithoutScanner(res);
+          return;
+        }
+        // Fixed text and one code: the file's path, its content and the reason it could not be
+        // read are written nowhere.
+        this.audit.logEvent('proxy', 'broker', '', '', 'denied', 'proxy-agent-credential-unreadable', 0);
+        this.sendJson(res, 503, {
+          error: 'The proxy route is unavailable on this broker (see the broker audit log)',
+        });
+        return;
+      }
+
+      const input: GrantResolveInput = {
+        agentId: read.credential.agentId,
+        atx: read.credential.atx,
+        grant: target.grant,
+        operation,
+      };
+      const outcome = await grantResolver.resolve(input);
+      if (outcome.ok) {
+        // Only the operation result crosses back — never the token or any backend detail.
+        this.sendDownstreamResult(res, outcome.result);
+      } else {
+        // Uniform opaque denial, as on /grant. Diagnostic detail is in the audit log, not here.
+        this.sendJson(res, 403, { error: 'denied' });
+      }
+    } catch {
+      // Nothing above is expected to throw. The text of what did is written nowhere.
+      if (!res.headersSent) this.sendJson(res, 500, { error: 'Internal error' });
+      else res.end();
+    }
+  }
+
+  /** The proxy route's answer when the duplicate-member scanner did not load, as on /grant. */
+  private refuseProxyWithoutScanner(res: http.ServerResponse): void {
+    this.audit.logEvent('error', 'broker', '', '', 'denied', 'scanner-unavailable-grant', 0);
+    this.sendJson(res, 503, {
+      error: 'Credential authorization is unavailable on this broker (see the broker audit log)',
+    });
+  }
+
+  /**
+   * Answer a proxied call with the downstream's status and body: as JSON when the worker parsed
+   * the body as JSON, and as `text/plain` when it left it as text. No downstream header is
+   * passed back.
+   */
+  private sendDownstreamResult(res: http.ServerResponse, result: OperationResult): void {
+    const status = result.status;
+    if (!Number.isInteger(status) || status < 200 || status > 599) {
+      // Not a status this server can answer with: the downstream gave none, or an interim one.
+      this.sendJson(res, 502, { error: 'Bad gateway' });
+      return;
+    }
+    const headers = { 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' };
+    // Statuses that carry no body (RFC 9110).
+    if (status === 204 || status === 205 || status === 304) {
+      res.writeHead(status, headers);
+      res.end();
+      return;
+    }
+    const isText = typeof result.body === 'string' || result.body === undefined;
+    const body = isText ? ((result.body as string | undefined) ?? '') : JSON.stringify(result.body);
+    res.writeHead(status, {
+      'Content-Type': isText ? 'text/plain; charset=utf-8' : 'application/json',
+      'Content-Length': Buffer.byteLength(body),
+      ...headers,
+    });
+    res.end(body);
+  }
+
   /** Read and parse request body with size limit. */
   private readBody(req: http.IncomingMessage): Promise<string> {
     return new Promise((resolve, reject) => {
@@ -654,9 +825,15 @@ export class BrokerServer {
   }
 
   /** Send a JSON response with security headers. */
-  private sendJson(res: http.ServerResponse, statusCode: number, data: unknown): void {
+  private sendJson(
+    res: http.ServerResponse,
+    statusCode: number,
+    data: unknown,
+    extraHeaders?: Record<string, string>,
+  ): void {
     const body = JSON.stringify(data);
     res.writeHead(statusCode, {
+      ...extraHeaders,
       'Content-Type': 'application/json',
       'Content-Length': Buffer.byteLength(body),
       'X-Content-Type-Options': 'nosniff',

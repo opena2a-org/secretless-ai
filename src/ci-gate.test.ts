@@ -216,11 +216,43 @@ describe('the CI gate reports on every change to main', () => {
 });
 
 describe('the gate cannot silently skip the suite on a code change', () => {
-  it('SLS-01.AC2 a change set touching only docs is classified non-code', () => {
-    const run = classify(['README.md', 'CHANGELOG.md', 'docs/USE-CASES.md', 'STATUS.md']);
+  it('SLS-01.AC2 a change set touching no code path is classified non-code', () => {
+    const run = classify(['LICENSE', '.gitignore', '.github/CODEOWNERS']);
     expect(run.status).toBe(0);
     expect(run.outputs.code).toBe('false');
     expect(run.outputs.reason).toBe('no-code-paths-changed');
+  });
+
+  it('a docs-only change runs the suite, because npm test runs the docs prose check first', () => {
+    // The full gate is the only place check:docs runs in CI, so the prose it
+    // reads, docs/, and the checker itself each have to classify as code.
+    const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf-8'));
+    expect(pkg.scripts.test).toMatch(/^npm run check:docs && /);
+    expect(pkg.scripts['check:docs']).toBe('node scripts/check-docs-prose.mjs');
+
+    const cases: Array<[string, string]> = [
+      ['README.md', 'a Markdown file at the root'],
+      ['STATUS.md', 'another Markdown file at the root'],
+      ['docs/USE-CASES.md', 'Markdown under docs/'],
+      ['docs/use-cases/run-broker.md', 'nested Markdown under docs/'],
+      ['docs/guide.mdx', 'MDX, which the prose check also reads'],
+      ['examples/demo/README.md', 'Markdown outside docs/'],
+      ['docs/images/init-demo.png', 'a docs asset'],
+      ['scripts/check-docs-prose.mjs', 'the docs prose checker'],
+    ];
+    for (const [file, why] of cases) {
+      const run = classify([file]);
+      expect(run.outputs.code, `${file} (${why}) must classify as code`).toBe('true');
+      expect(run.outputs.reason).toBe('code-paths-changed');
+    }
+
+    const docsOnly = classify(['README.md', 'docs/USE-CASES.md', 'scripts/check-docs-prose.mjs']);
+    expect(docsOnly.outputs.code).toBe('true');
+    expect(verdict({ code: docsOnly.outputs.code, ...SUITE_SKIPPED }).status).toBe(1);
+    expect(verdict({ code: docsOnly.outputs.code, ...SUITE_PASSED }).status).toBe(0);
+
+    // Only the docs checker joins: another script under scripts/ stays out.
+    expect(classify(['scripts/child-env.mjs']).outputs.code).toBe('false');
   });
 
   it('SLS-01.AC2 a change set touching src/** is classified code', () => {
@@ -239,6 +271,18 @@ describe('the gate cannot silently skip the suite on a code change', () => {
     expect(run.outputs.reason).toBe('code-paths-changed');
   });
 
+  it('a change to the test compiler settings, the vitest configuration or the lockfile runs the suite', () => {
+    for (const file of ['tsconfig.test.json', 'vitest.config.ts', 'package-lock.json']) {
+      const run = classify([file]);
+      expect(run.status).toBe(0);
+      expect(run.outputs.code, `${file} must classify as code`).toBe('true');
+      expect(run.outputs.reason).toBe('code-paths-changed');
+    }
+
+    // Anchored at the root, like package.json: a nested copy is not the suite's.
+    expect(classify(['examples/package-lock.json']).outputs.code).toBe('false');
+  });
+
   it('SLS-01.AC2 the classifier covers every glob the removed trigger filter used, plus the gate itself', () => {
     const cases: Array<[string, string]> = [
       ['src/index.ts', 'the old src/** glob'],
@@ -253,7 +297,7 @@ describe('the gate cannot silently skip the suite on a code change', () => {
 
     // A single `*` does not cross a separator: `package.json` must not drag in
     // an unrelated path that merely ends the same way.
-    expect(classify(['docs/package.json']).outputs.code).toBe('false');
+    expect(classify(['examples/package.json']).outputs.code).toBe('false');
     expect(classify(['other/src/app.ts']).outputs.code).toBe('false');
   });
 
@@ -303,25 +347,66 @@ describe('the gate cannot silently skip the suite on a code change', () => {
     expect(bad.status).toBe(2);
   });
 
-  it('SLS-01.AC2 the build-and-test matrix job keeps its id, its check names and its steps', () => {
+  it('SLS-01.AC2 the build-and-test matrix job keeps its id, its check names and its matrix', () => {
     const matrix = jobBlock('build-and-test');
 
     // Not deleted, not renamed: same job id, same interpolated name, same two
-    // Node versions, same three commands.
+    // Node versions.
     expect(matrix).toMatch(/^ {4}name: Node \$\{\{ matrix\.node-version \}\}$/m);
     expect(matrix).toMatch(/^ {8}node-version: \[20, 22\]$/m);
-    expect(matrix).toContain('uses: actions/checkout@v4');
-    expect(matrix).toContain('uses: actions/setup-node@v4');
-    expect(matrix).toContain('- run: npm ci');
-    expect(matrix).toContain('- run: npm run build');
-    expect(matrix).toContain('- run: npm test');
-
-    // Its run set is unchanged too. The workflow-level `paths:` filter that used
-    // to keep it off non-code changes is gone, so the same classification now
-    // gates it here — without this the whole matrix would run on every README
-    // commit.
     expect(matrix).toMatch(/^ {4}needs: gate$/m);
-    expect(matrix).toMatch(/^ {4}if: needs\.gate\.outputs\.code == 'true'$/m);
+  });
+
+  it('SLS-01.AC2 each matrix leg reports on every change: no job-level condition, steps conditioned on the gate output', () => {
+    const matrix = jobBlock('build-and-test');
+
+    // A job skipped before its matrix expands never reports `Node 20` or
+    // `Node 22`, so a change that is not code could never merge.
+    expect(jobLevelKeys(matrix)).not.toContain('if');
+
+    // Setup, install, build and test are conditioned on the gate's output and
+    // each has an id the verdict step reads.
+    const conditioned = matrix.match(/^ {8}if: needs\.gate\.outputs\.code == 'true'$/gm);
+    expect(conditioned).toHaveLength(4);
+    for (const id of ['setup', 'npm_ci', 'build', 'test']) {
+      expect(matrix).toMatch(new RegExp(`^ {6}- id: ${id}$`, 'm'));
+    }
+    for (const step of ['run: npm ci', 'run: npm run build', 'run: npm test']) {
+      expect(matrix).toContain(step);
+    }
+  });
+
+  it('SLS-01.AC2 each matrix leg ends with an always() step that calls the same verdict script as the gate', () => {
+    const matrix = stripComments(jobBlock('build-and-test'));
+    const gate = stripComments(jobBlock(GATE_CHECK_NAME));
+
+    const verdictStep = (block: string): string => {
+      const at = block.indexOf('        if: always()');
+      expect(at).toBeGreaterThanOrEqual(0);
+      return block.slice(at);
+    };
+    const leg = verdictStep(matrix);
+    expect(leg).toContain('GATE_CODE: ${{ needs.gate.outputs.code }}');
+    expect(leg).toContain('GATE_NPM_CI_OUTCOME: ${{ steps.npm_ci.outcome }}');
+    expect(leg).toContain('GATE_BUILD_OUTCOME: ${{ steps.build.outcome }}');
+    expect(leg).toContain('GATE_TEST_OUTCOME: ${{ steps.test.outcome }}');
+    expect(leg).toContain('run: node .github/scripts/ci-gate.mjs verdict');
+    // It is the last step of the job.
+    expect(leg.trimEnd().split('\n').pop()).toBe('        run: node .github/scripts/ci-gate.mjs verdict');
+    expect(gate).toContain('run: node .github/scripts/ci-gate.mjs verdict');
+
+    // A leg answers for itself: nothing reads another job's result.
+    expect(matrix).not.toMatch(/needs\.[A-Za-z_-]+\.result/);
+  });
+
+  it('SLS-01.AC2 every action the matrix job uses is pinned to a full commit with its tag in a comment', () => {
+    const uses = stripComments(jobBlock('build-and-test'))
+      .split('\n')
+      .filter((line) => /\buses:/.test(line));
+    expect(uses).toHaveLength(2);
+    for (const line of uses) {
+      expect(line).toMatch(/uses: actions\/[a-z-]+@[0-9a-f]{40} # v4\.\d+\.\d+$/);
+    }
   });
 });
 
@@ -348,10 +433,11 @@ describe('the same gate check reports on a docs-only change and on a src change'
     expect(jobLevelKeys(gate)).not.toContain('strategy');
   });
 
-  it('SLS-01.AC3 the docs-only case and the src case both end in a green gate, by the two paths they should', () => {
-    // Case 1 — a docs-only change. Under the old trigger filter this produced no
-    // run and therefore no context at all.
-    const docs = classify(['README.md', 'docs/use-cases/run-broker.md']);
+  it('SLS-01.AC3 the non-code case and the src case both end in a green gate, by the two paths they should', () => {
+    // Case 1 — a non-code change. Under the old trigger filter this produced no
+    // run and therefore no context at all. (Docs are not this case any more:
+    // npm test runs the docs prose check, so a docs change runs the suite.)
+    const docs = classify(['LICENSE', '.github/CODEOWNERS']);
     expect(docs.outputs.code).toBe('false');
     const docsVerdict = verdict({ code: docs.outputs.code, ...SUITE_SKIPPED });
     expect(docsVerdict.status).toBe(0);

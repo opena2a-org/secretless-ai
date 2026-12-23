@@ -18,6 +18,7 @@
 
 import type { AnnotationMap, AnnotationUpdate, SecretAnnotation } from './secret-annotations';
 import type { SecretStore } from './secret-store';
+import { notReadLine, UnsupportedBackendError, type UnsupportedBackend } from './backends/config';
 
 export const EXPOSED_AT = 'exposedAt';
 export const EXPOSED_WHERE = 'exposedWhere';
@@ -147,6 +148,46 @@ export interface ExposureMarks {
   failed: Array<{ name: string; reason: string }>;
   /** Set when the stored values could not be read, so nothing was compared. */
   notChecked?: string;
+  /**
+   * Set when the config names a backend this version does not implement:
+   * `notChecked` is then the `stored values not compared` line, with the
+   * number of redacted values that were not compared (#182).
+   */
+  unsupported?: UnsupportedBackend;
+  /**
+   * With profiles defined (#181): each store whose values could not be read,
+   * as `profile <name> (<reason>)`. The command fails closed on any.
+   */
+  unread?: string[];
+}
+
+/**
+ * `markRedactedSecretsExposed` over every store detection reads (#181): the
+ * store the config names and each profile's, whatever is selected. A name
+ * found in two stores is reported once. A store that cannot be read is
+ * listed in `unread` and named in `notChecked`.
+ */
+export async function markRedactedSecretsExposedIn(
+  spans: readonly RedactedSpan[],
+  sources: ReadonlyArray<{ label: string; open: () => SecretStore }>,
+  options: { foundBy: 'clean' | 'watch'; dryRun?: boolean; now?: Date },
+): Promise<ExposureMarks> {
+  const all: ExposureMarks = { marked: [], alreadyOpen: [], failed: [] };
+  if (spans.length === 0) return all;
+  const seen = new Set<string>();
+  const unread: string[] = [];
+  for (const source of sources) {
+    const marks = await markRedactedSecretsExposed(spans, source.open, options);
+    if (marks.notChecked !== undefined) unread.push(`${source.label} (${marks.notChecked})`);
+    for (const m of marks.marked) if (!seen.has(m.name)) { seen.add(m.name); all.marked.push(m); }
+    for (const m of marks.alreadyOpen) if (!seen.has(m.name)) { seen.add(m.name); all.alreadyOpen.push(m); }
+    for (const m of marks.failed) if (!seen.has(m.name)) { seen.add(m.name); all.failed.push(m); }
+  }
+  if (unread.length > 0) {
+    all.unread = unread;
+    all.notChecked = `the stored values of ${unread.join('; ')} could not be read, so the ${spans.length} redacted value${spans.length === 1 ? ' was' : 's were'} not compared with them`;
+  }
+  return all;
 }
 
 /**
@@ -173,6 +214,11 @@ export async function markRedactedSecretsExposed(
     matches = storedSecretsIn(spans, await store.loadSecrets());
     annotations = matches.length > 0 ? store.listAnnotations() : new Map();
   } catch (err) {
+    if (err instanceof UnsupportedBackendError) {
+      marks.unsupported = err.info;
+      marks.notChecked = notReadLine(err.info, 'stored values not compared', spans.length);
+      return marks;
+    }
     marks.notChecked = firstLine(err);
     return marks;
   }

@@ -97,6 +97,47 @@ export function markerAt(line: string, at: number): Marker | undefined {
   return span && { pattern: span.pattern, from: span.from, to: span.to };
 }
 
+/**
+ * Where a match's value starts on its line: at group 1 when the pattern
+ * captures one after a name, as the preview's marker starts (`credentialSpans`).
+ */
+export function valueStart(match: RegExpMatchArray): number {
+  const index = match.index ?? 0;
+  const group = match[1];
+  const rel = group ? match[0].indexOf(group) : -1;
+  return rel > 0 ? index + rel : index;
+}
+
+/**
+ * The match of the pattern the marker `maskCredentials(line)` writes over
+ * `match` names, when that is another pattern than `pattern`: the first match
+ * of it whose value starts under the marker and that `accept` takes. Null when
+ * the marker names `pattern`, or there is no such match.
+ *
+ * A PyPI token whose body holds a Hugging Face token shape is one PyPI marker,
+ * though the Hugging Face pattern comes first in the list; a finding made for
+ * the Hugging Face match takes the PyPI match by this, so the finding and its
+ * preview name one credential (#459).
+ */
+export function credentialUnderMarker(
+  line: string,
+  pattern: CredentialPattern,
+  match: RegExpMatchArray,
+  accept: (match: RegExpMatchArray) => boolean,
+): { pattern: CredentialPattern; match: RegExpMatchArray } | null {
+  const marker = markerAt(line, valueStart(match));
+  if (!marker || marker.pattern.id === pattern.id) return null;
+  const named = CREDENTIAL_PATTERNS.find((p) => p.id === marker.pattern.id);
+  if (!named) return null;
+  const flags = named.regex.flags.includes('g') ? named.regex.flags : `${named.regex.flags}g`;
+  for (const m of line.matchAll(new RegExp(named.regex.source, flags))) {
+    const at = valueStart(m);
+    if (at < marker.from || at >= marker.to) continue;
+    if (accept(m)) return { pattern: named, match: m };
+  }
+  return null;
+}
+
 function addSpans(spans: Span[], line: string, pattern: MaskPattern, rank: number, preferCaptureGroup: boolean): void {
   for (const { from, to } of credentialSpans(line, pattern.regex, { preferCaptureGroup })) {
     spans.push({ from, to, rank, pattern });

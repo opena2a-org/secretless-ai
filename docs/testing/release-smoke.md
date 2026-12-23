@@ -41,10 +41,11 @@ Fail the release if any step is red.
 
 ```bash
 node dist/cli.js --help     # prints the full help block; no telemetry line here
-node dist/cli.js --version  # prints two lines: version + telemetry disclosure
+node dist/cli.js --version  # version on stdout, telemetry disclosure on stderr
 ```
 
-The `--version` output must be exactly two lines:
+The `--version` output must be exactly two lines, the first on stdout and the
+second on stderr, so `$(secretless-ai --version)` is the version alone:
 
 ```
 secretless-ai 0.x.x
@@ -106,8 +107,10 @@ $SL status --json . | python3 -c "import sys,json; d=json.load(sys.stdin); \
   denyRuleCount, detectedTools,
   configuredTools, ignoreFileTools, secretsFound, scanIncomplete, settingsUnreadable,
   settingsAmbiguous, userSettings, transcriptProtection, exposuresOpen, gitCredentials, backend,
-  configuredBackend, gcpProject, session, broker, summary}`).
-  Exit 0; CI consumers gate on `summary.verdict`.
+  configuredBackend, unsupportedBackend, gcpProject, resolved, session, broker, summary}`).
+  Exit 0; CI consumers gate on `summary.verdict`. Exit 1 when the config
+  names a backend this version does not implement (`unsupportedBackend` is
+  then `{name, installed, firstSupportedIn}`, and null otherwise).
 - Neither may print the human banner or any ANSI color in JSON mode.
 
 ### 2b. Unknown-flag rejection (issues #62 / #74 / #81 / #83 / #126 / #137)
@@ -134,7 +137,16 @@ $SL scna; echo "exit=$?"                  # "Unknown command: scna (did you mean
 output is the answer, so a dropped flag is a wrong verdict rather than a wasted
 run. `feedback` and `diff` still warn: they report no verdict. The
 `secretless-mcp` wrapper still warns, because its argv lines live in hand-edited
-client configs where a refusal is a server that will not start.
+client configs where a refusal is a server that will not start:
+
+```bash
+secretless-mcp --bogus --server x --client y -- node -e 0; echo "exit=$?"
+#   secretless-mcp: Warning: ignoring unknown flag --bogus.   (on stderr, then it goes on)
+```
+
+The warning comes first; what follows depends on whether `x`/`y` is bound (an
+unbound pair is refused with exit 1). Only the wrapper's own flags, before the
+`--`, are checked.
 
 ### 2c. `--json` is honored or refused (issue #126)
 
@@ -183,9 +195,9 @@ ADV=$(mktemp -d) && mkdir "$ADV/.windsurf"
 $SL init "$ADV"      # under Configured: "Advisory: Windsurf (instruction file, nothing enforces it)"
 $SL status "$ADV"    # verdict: "Advisory only: instructions for Windsurf, which nothing enforces (...)"
 $SL status --json "$ADV" | jq ".isProtected, .enforcement, .summary.verdict"
-#   true
+#   false
 #   "advisory"
-#   "protected-warnings"
+#   "not-protected"
 AID=$(mktemp -d) && touch "$AID/.aider.conf.yml"
 $SL init "$AID"      # under Configured: "Ignore file: Aider (.aiderignore, no hook enforces it)"
 $SL status "$AID"    # verdict: "Ignore file only: ..."; never "Not protected" after init
@@ -204,11 +216,12 @@ $SL init "$UNW" && $SL status --json "$UNW" | jq ".enforcement, .hookWired"
 ```
 
 `enforcement` is `hook | ignore-file | advisory | none`: the strongest mechanism
-`isProtected` rests on. `hookInstalled` says the guard script is on disk; `hookWired`
+in place. `advisory` comes with `isProtected` false, since nothing enforces an
+instruction file. `hookInstalled` says the guard script is on disk; `hookWired`
 says `.claude/settings.json` runs it. `enforcement` is `hook` only when a settings file
 that reaches the project runs the guard or carries deny patterns. Fail if the verdict
 line prints `Protected` for a project where no settings file runs the guard and none
-carries deny patterns, if `init` and
+carries deny patterns, if `isProtected` is true where `enforcement` is `advisory`, if `init` and
 `status` disagree about any of these directories, or if a `Claude Code hook not installed` row
 in these projects ends in a bare `secretless-ai init`, which installs no hook there.
 
@@ -403,7 +416,7 @@ rm -f ~/.config/opena2a/telemetry.json   # start clean
 
 | # | Command | Expected |
 |---|---------|----------|
-| 10.1 | `secretless-ai --version` | Two lines: `secretless-ai 0.x.x` then `Telemetry: on (opt-out: ...)` |
+| 10.1 | `secretless-ai --version` | Two lines: `secretless-ai 0.x.x` on stdout, then `Telemetry: on (opt-out: ...)` on stderr |
 | 10.2 | `secretless-ai telemetry status` | Prints `state: on`, install_id, config path, policy URL, toggle hint |
 | 10.3 | `secretless-ai telemetry off` | Prints `Telemetry disabled for secretless-ai.` Then `--version` shows `Telemetry: off (turn on: 'secretless-ai telemetry on'  •  details: opena2a.org/telemetry)`, not the `opt-out:` hint. `~/.config/opena2a/telemetry.json` has `"enabled": false`. |
 | 10.4 | `secretless-ai telemetry on` | Re-enables persistently. |

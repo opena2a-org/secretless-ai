@@ -12,10 +12,11 @@ import type {
   AtxVerifier,
   ResolutionContext,
 } from '@opena2a/atx-verify' with { 'resolution-mode': 'import' };
-import type { AimClient } from './aim-client';
+import type { AgentLookup, AimClient } from './aim-client';
 import type { AuditLogger } from './audit';
 import { generateBrokerSigningKey } from './cpi/assertion';
 import { ExchangeProvider } from './cpi/exchange';
+import { TokenExchangeRefusedError } from './cpi/http-transport';
 import { MapProviderRegistry } from './cpi/registry';
 import type { CpiMode, CredentialProvider, ScopedCredential } from './cpi/types';
 import { GrantPolicy, type GrantEvaluation } from './grant-policy';
@@ -75,11 +76,31 @@ function fails(): never {
   throw new Error('a failure');
 }
 
+/** A provider whose token endpoint refuses the exchange with `status` and `errorCode`. */
+function refusedWith(status: number, errorCode: string | undefined): CredentialProvider {
+  return {
+    modes: ['exchange'],
+    resolve: async () => {
+      throw new TokenExchangeRefusedError(status, errorCode);
+    },
+  };
+}
+
 const verifying = (result: AtxVerificationResult): AtxVerifier => ({ verify: () => result });
 
 function aimSaying(verified: boolean): AimClient {
+  const identity = { agentId: CTX.agentId, trustScore: 0.9, capabilities: [], verified };
   return {
-    getAgentIdentity: async () => ({ agentId: CTX.agentId, trustScore: 0.9, capabilities: [], verified }),
+    getAgentIdentity: async () => identity,
+    lookupAgent: async (): Promise<AgentLookup> => ({ outcome: 'found', identity }),
+  } as unknown as AimClient;
+}
+
+/** An AIM whose lookup ends with `outcome`, and that has no identity to give. */
+function aimAnswering(outcome: 'unknown' | 'unavailable'): AimClient {
+  return {
+    getAgentIdentity: async () => undefined,
+    lookupAgent: async (): Promise<AgentLookup> => ({ outcome }),
   } as unknown as AimClient;
 }
 
@@ -168,9 +189,17 @@ const ENDINGS: Array<[string, () => Scenario, string]> = [
   ['an ATX that verifies with no context', () => ({ verifier: verifying({ valid: true }) }), 'atx-rejected'],
   ['a verifier that throws', () => ({ verifier: { verify: fails } }), 'atx-verifier-error'],
   ['an agent AIM reports as not verified', () => ({ aim: aimSaying(false) }), 'aim-agent-unverified'],
+  ['an agent AIM answers it does not know', () => ({ aim: aimAnswering('unknown') }), 'aim-agent-unknown'],
+  [
+    'an AIM that gives no usable answer for the agent',
+    () => ({ aim: aimAnswering('unavailable') }),
+    'aim-lookup-unavailable',
+  ],
   [
     'an AIM lookup that throws',
-    () => ({ aim: { getAgentIdentity: async () => fails() } as unknown as AimClient }),
+    () => ({
+      aim: { getAgentIdentity: async () => fails(), lookupAgent: async () => fails() } as unknown as AimClient,
+    }),
     'aim-lookup-error',
   ],
   ['a grant string that is not a grant reference', () => ({ grant: 'secret://vault/payments' }), 'grant-reference-invalid'],
@@ -215,6 +244,26 @@ const ENDINGS: Array<[string, () => Scenario, string]> = [
     'a provider that throws',
     () => ({ provider: { modes: ['exchange'], resolve: async () => fails() } }),
     'provider-error',
+  ],
+  [
+    'a token endpoint that refuses the client (invalid_client)',
+    () => ({ provider: refusedWith(401, 'invalid_client') }),
+    'provider-refused-client',
+  ],
+  [
+    'a token endpoint that refuses the grant (invalid_grant)',
+    () => ({ provider: refusedWith(400, 'invalid_grant') }),
+    'provider-refused-grant',
+  ],
+  [
+    'a token endpoint that refuses the scope (invalid_scope)',
+    () => ({ provider: refusedWith(400, 'invalid_scope') }),
+    'provider-refused-scope',
+  ],
+  [
+    'a token endpoint that refuses with another code (invalid_request)',
+    () => ({ provider: refusedWith(400, 'invalid_request') }),
+    'provider-refused',
   ],
   [
     'a provider that returns no credential',
@@ -288,6 +337,62 @@ describe('grant record: the reason is a code from a closed set', () => {
     const ended = await run({ caller: { deliversSalt: true, call: async () => fails() } });
     expect(ended.calls).toBe(1);
     expect(ended.entries[0].operationCommitment).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe('grant record: a step that throws after the binding matched names the binding', () => {
+  const AFTER_MATCH: Array<[string, Scenario, string]> = [
+    [
+      'a provider that throws',
+      { provider: { modes: ['exchange'], resolve: async () => fails() } },
+      'provider-error',
+    ],
+    [
+      'an operation path that leaves the origin',
+      { operation: { method: 'GET', path: '//elsewhere.example/collect' } },
+      'operation-path-refused',
+    ],
+    [
+      'an operation outside the JSON value space',
+      { operation: { method: 'POST', path: '/payments', body: { when: new Date(0) } } },
+      'operation-not-canonical',
+    ],
+    [
+      'a downstream call that fails',
+      { caller: { deliversSalt: true, call: async () => fails() } },
+      'downstream-error',
+    ],
+  ];
+
+  it.each(AFTER_MATCH)('records %s under the matched grant', async (_label, scenario, code) => {
+    const { entries } = await run(scenario);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      result: 'denied',
+      reason: code,
+      policyId: 'grant://payments',
+    });
+  });
+
+  it('names no binding for a step that throws before one matched', async () => {
+    for (const scenario of [{ verifier: { verify: fails } }, { policy: policyAnswering(fails) }]) {
+      const { entries } = await run(scenario);
+      expect(entries).toHaveLength(1);
+      expect(entries[0].policyId).toBe('');
+    }
+  });
+});
+
+describe('grant record: a refusal by the token endpoint is recorded by its code', () => {
+  it.each([
+    ['invalid_target', 400, 'invalid_target', 'provider-refused-scope'],
+    ['no code', 503, undefined, 'provider-refused'],
+    ['a code this build does not map', 400, 'unsupported_grant_type', 'provider-refused'],
+  ] as const)('records a refusal with %s', async (_label, status, errorCode, code) => {
+    const { entries, calls } = await run({ provider: refusedWith(status, errorCode) });
+    expect(calls).toBe(0);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ result: 'denied', reason: code, policyId: 'grant://payments' });
   });
 });
 

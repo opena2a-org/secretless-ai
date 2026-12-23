@@ -8,6 +8,7 @@
 
 import { createBackend } from './backends/factory';
 import { resolveBackendType } from './backends/config';
+import { profileBackend, readProfiles, selectProfile, ProfileSelectionError } from './backends/profiles';
 import type { WritableSecretBackend } from './backends/types';
 import type { SelectableBackendType } from './backends/config';
 import { findSecretValueProblem, unstorableSecretError } from './secret-value';
@@ -53,11 +54,22 @@ export interface SecretStoreOptions {
    * `backend`, where they are kept in memory unless a path is given here.
    */
   annotationsPath?: string;
+  /**
+   * Which profile's store (#181). Unset: the profile the run selects
+   * (`--profile`, SECRETLESS_PROFILE, a trusted `.secretless` line, the
+   * user's `defaultProfile`), or the store the config names when none is
+   * selected. A name: that profile, whatever is selected. `false`: the store
+   * the config names, whatever is selected. Ignored with `backend` or
+   * `backendType`.
+   */
+  profile?: string | false;
 }
 
 export class SecretStore {
   private readonly backend: WritableSecretBackend;
   private readonly annotations: SecretAnnotations;
+  /** The profile whose store this is, or undefined for the store the config names (#181). */
+  readonly profile: string | undefined;
 
   constructor(options?: SecretStoreOptions) {
     this.annotations = new SecretAnnotations(
@@ -66,6 +78,18 @@ export class SecretStore {
     if (options?.backend) {
       this.backend = options.backend;
       return;
+    }
+
+    if (options?.backendType === undefined && options?.profile !== false) {
+      const selected = options?.profile !== undefined
+        ? { name: options.profile, spec: namedProfile(options.profile) }
+        : selectProfile();
+      if (selected) {
+        const { type, config } = profileBackend(selected.spec);
+        this.backend = createBackend(type, config, true, { role: 'profile' });
+        this.profile = selected.name;
+        return;
+      }
     }
 
     const backendType = resolveBackendType(options?.backendType);
@@ -284,6 +308,16 @@ export class SecretStore {
   }
 }
 
+/** A profile named by the caller; throws when the config cannot describe it. */
+function namedProfile(name: string) {
+  const config = readProfiles();
+  const spec = config.profiles[name];
+  if (spec) return spec;
+  throw new ProfileSelectionError(config.invalid[name]
+    ? `Profile "${name}" cannot be used: it ${config.invalid[name]}.`
+    : `Profile "${name}" is not defined.`);
+}
+
 /** What `setSecret` did about an open exposure (#236). */
 export type RotationOutcome =
   /** No exposure was open. */
@@ -355,7 +389,15 @@ const MAX_HINTED = 10;
  * Verify line points at it. The near-miss hint is drawn from names actually in
  * the store, so it cannot suggest something that does not exist.
  */
-function unmatchedSecretsError(unmatched: string[], available: string[]): Error {
+/** `run --only` named secrets the store does not hold. */
+export class UnmatchedSecretsError extends Error {
+  constructor(message: string, readonly unmatched: string[]) {
+    super(message);
+    this.name = 'UnmatchedSecretsError';
+  }
+}
+
+function unmatchedSecretsError(unmatched: string[], available: string[]): UnmatchedSecretsError {
   const plural = unmatched.length === 1 ? '' : 's';
   const lines = [
     `Requested secret${plural} not found in the store: ${unmatched.join(', ')}`,
@@ -389,7 +431,7 @@ function unmatchedSecretsError(unmatched: string[], available: string[]): Error 
   lines.push('', '  Verify:  secretless-ai secret list');
   const settable = unmatched.find((name) => isSettableSecretName(name));
   if (settable !== undefined) lines.push(`  Fix:     secretless-ai secret set ${settable}`);
-  return new Error(lines.join('\n'));
+  return new UnmatchedSecretsError(lines.join('\n'), unmatched);
 }
 
 /**

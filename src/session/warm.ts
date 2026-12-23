@@ -17,7 +17,7 @@ import { warmSession, isMacOS, isTouchIDAvailable } from './touchid';
 import { getSessionStatus, type SessionStatus } from './session-state';
 import { isDaemonRunning, spawnDaemon, getDaemonStatus } from '../broker/daemon';
 import { createBackend } from '../backends/factory';
-import { resolveBackendType, readCacheTtl, writeCacheTtl } from '../backends/config';
+import { resolveBackendType, readCacheTtl, writeCacheTtl, unsupportedBackend, UnsupportedBackendError } from '../backends/config';
 
 export interface WarmResult {
   /** Whether the session is now warm. */
@@ -47,6 +47,13 @@ export async function warm(
   startBrokerIfStopped = true,
 ): Promise<WarmResult> {
   const ttl = ttlSeconds ?? 300;
+
+  // A config naming a backend this version does not implement is refused
+  // before anything is authenticated or preloaded (#182). The preload below
+  // discards its errors, so without this the session was reported warm for a
+  // backend nothing could read.
+  const unsupported = unsupportedBackend();
+  if (unsupported) throw new UnsupportedBackendError(unsupported);
 
   const result: WarmResult = {
     sessionWarm: false,
@@ -83,9 +90,12 @@ export async function warm(
   if (result.sessionWarm) {
     try {
       result.cachePreloaded = await preloadCache(ttl);
-    } catch {
+    } catch (err) {
       // Preload failure is non-fatal — session is still warm,
       // but individual secret accesses may trigger backend prompts.
+      // A backend this version does not implement is not a failure to
+      // preload: it is refused (#182).
+      if (err instanceof UnsupportedBackendError) throw err;
     }
   }
 
