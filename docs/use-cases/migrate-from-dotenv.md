@@ -83,6 +83,19 @@ Expected output:
 
 `import --detect` reads the `.env` files in the current directory and stores every entry, the Sentry DSN included. An entry whose name cannot be stored is counted as skipped. It copies and does not edit the files, so its last lines name each file an entry was imported from: the values stay there in plain text until you delete those lines.
 
+The store keeps one value for each name. When two files give a name different values, the store holds the value from the file read last (`.env`, `.env.local`, `.env.development`, `.env.production`, `.env.staging`, in that order), and the other value is only in its file. The next step then lists that line under `Keep them:` and says to delete the other imported lines, for example:
+
+```
+  Next step: .env and .env.production still hold the imported values in plain text.
+  These lines hold values that are not in the store. Keep them:
+    .env: DATABASE_URL (the store holds the value from .env.production)
+  Start the app with the stored secrets, and once it runs, delete the other imported lines from each file:
+    npx secretless-ai run -- <command>
+  To store a kept value too, give it a name of its own: npx secretless-ai secret set <NAME>
+```
+
+A file whose import stops at an entry that cannot be stored is listed the same way, from that entry on: the entries before it are stored and counted, and the rest are not.
+
 To import a specific file instead:
 
 ```bash

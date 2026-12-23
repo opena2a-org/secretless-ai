@@ -1,6 +1,6 @@
 import * as path from 'path';
 import { runWithSecrets } from '../run';
-import { importEnvFile, detectEnvFiles } from '../env-import';
+import { importEnvFile, importEnvFiles, detectEnvFiles, EnvImportError } from '../env-import';
 import { runSetup } from '../setup';
 import { printCommandHelp } from '../command-help';
 import { generateEnvExports, detectAgentRuntime } from '../env';
@@ -137,10 +137,6 @@ export async function runImport(args: string[], deps?: BundleCommandDeps): Promi
       return 0;
     }
 
-    let totalImported = 0;
-    // The files an entry was imported from. `import` copies and does not edit
-    // them, so each still holds its values.
-    const stillPlain: string[] = [];
     // Every file goes to the same store, so its project is named once (#177).
     let projectNamed = false;
     const beforeWrite = (projectNote: string): void => {
@@ -148,27 +144,55 @@ export async function runImport(args: string[], deps?: BundleCommandDeps): Promi
       projectNamed = true;
       console.log(`  ${projectNote}\n`);
     };
-    for (const file of files) {
-      try {
-        const result = await importEnvFile(file, { beforeWrite });
-        console.log(`  ${path.basename(file)}: ${result.imported} imported`);
+    const results = await importEnvFiles(files, { beforeWrite });
+
+    let totalImported = 0;
+    // The files an entry was imported from. `import` copies and does not edit
+    // them, so each still holds its values.
+    const stillPlain: string[] = [];
+    // The lines whose value the store does not hold, so deleting one loses it.
+    const keep: string[] = [];
+    for (const result of results) {
+      const base = path.basename(result.file);
+      if (result.error === undefined) {
+        console.log(`  ${base}: ${result.imported} imported`);
         if (result.skipped > 0) {
           console.log(`    (${result.skipped} skipped — invalid names)`);
         }
-        totalImported += result.imported;
-        if (result.imported > 0) stillPlain.push(path.basename(file));
-      } catch (err) {
-        console.error(`  Error importing ${file}: ${err instanceof Error ? err.message : String(err)}`);
+      } else {
+        console.error(`  Error importing ${result.file}: ${result.error}`);
+        // Entries before the error are in the store, and are counted.
+        if (result.imported > 0) console.log(`  ${base}: ${result.imported} imported before the error`);
+      }
+      totalImported += result.imported;
+      if (result.imported === 0) continue;
+      stillPlain.push(base);
+      for (const { name, by } of result.replaced) {
+        keep.push(by === result.file
+          ? `${base}: ${name} (${base} has it more than once, and the store holds the last value)`
+          : `${base}: ${name} (the store holds the value from ${path.basename(by)})`);
+      }
+      if (result.stoppedAt !== undefined) {
+        keep.push(`${base}: ${result.stoppedAt} and every entry after it (the import of ${base} stopped there)`);
       }
     }
     console.log(`\n  Total: ${totalImported} secret(s) imported.\n`);
     if (stillPlain.length > 0) {
-      // Names are the fixed ones `detectEnvFiles` looks for. No value is printed.
+      // File names are the fixed ones `detectEnvFiles` looks for, and entry
+      // names passed the importer's own check. No value is printed.
       const one = stillPlain.length === 1;
       const named = one ? stillPlain[0] : `${stillPlain.slice(0, -1).join(', ')} and ${stillPlain[stillPlain.length - 1]}`;
       console.log(`  Next step: ${named} still ${one ? 'holds' : 'hold'} the imported values in plain text.`);
-      console.log(`  Start the app with the stored secrets, and once it runs, delete the imported lines from ${one ? named : 'each file'}:`);
-      console.log(`    ${CLI} run -- <command>\n`);
+      if (keep.length > 0) {
+        console.log('  These lines hold values that are not in the store. Keep them:');
+        for (const line of keep) console.log(`    ${line}`);
+      }
+      console.log(`  Start the app with the stored secrets, and once it runs, delete the ${keep.length > 0 ? 'other ' : ''}imported lines from ${one ? named : 'each file'}:`);
+      console.log(`    ${CLI} run -- <command>`);
+      if (keep.length > 0) {
+        console.log(`  To store a kept value too, give it a name of its own: ${CLI} secret set <NAME>`);
+      }
+      console.log();
     }
     return 0;
   }
@@ -208,6 +232,12 @@ export async function runImport(args: string[], deps?: BundleCommandDeps): Promi
     return 0;
   } catch (err) {
     console.error(`  Error: ${err instanceof Error ? err.message : String(err)}\n`);
+    if (err instanceof EnvImportError) {
+      // The entries before the one that failed are in the store.
+      const base = path.basename(resolvedPath);
+      console.error(`  Stored from ${base} before the error: ${err.partial.entries.join(', ')}`);
+      console.error(`  Not stored: ${err.stoppedAt} and every entry after it. Keep those lines in ${base}.\n`);
+    }
     return 1;
   }
 }

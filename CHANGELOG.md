@@ -10,9 +10,23 @@ imported from, says the file still holds the imported values in plain text,
 and says to start the app with `run -- <command>` and, once it runs, to delete
 the imported lines. A file nothing was imported from is not named, and when
 nothing was imported at all the step is not printed. No value is printed, no
-file is edited, and what is read and stored is unchanged. `import <file>`
-prints what it did before. `docs/use-cases/migrate-from-dotenv.md` shows the
-new lines, and `src/env-import.test.ts` covers the step.
+file is edited, and what is read and stored is unchanged.
+
+The step does not say to delete a line whose value the store does not hold.
+The store keeps one value for each name, so when two files, or two lines of
+one file, give a name different values, only the last one read is stored; the
+step lists the other line under `Keep them:` with the file whose value the
+store holds, and says to delete the other imported lines. A file whose import
+stops at an entry that cannot be stored, after earlier entries were stored, is
+now named in the step, its stored entries are counted in the total, and the
+entry it stopped at and those after it are listed to keep. For this
+`importEnvFile` throws `EnvImportError`, with the store's message, the entries
+stored before the stop and the name it stopped at, and the new
+`importEnvFiles` imports several files and reports for each the names another
+value replaced. `import <file>` prints what it did before when it succeeds;
+when it stops part-way it now also names the entries stored before the error
+and says which lines to keep. `docs/use-cases/migrate-from-dotenv.md` shows
+the new lines, and `src/env-import.test.ts` covers the step.
 
 **`scan --json` sets `looksLikeFixture: true` on a finding in a file under a
 `test-fixtures` folder.** The field was `false` there, because it was set only
