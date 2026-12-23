@@ -486,6 +486,10 @@ with `npm view` and packs HEAD only when the answer is E404; any other failure,
 such as a registry npm cannot reach, stops the script and its dry run with exit
 1 and npm's error code.
 
+The render also records the sha256 of `docs/captures/quick-start.txt` as
+`quickStartCaptureSha256`. Once the sidecar carries that field, the test fails
+when the capture has changed since the render, and the fix is to render again.
+
 The caption reads `Recorded with secretless-ai <version> on <date>`. A render
 of the published package, or of a pack of the commit the tag `v<version>`
 names, records `prerelease: false`; any other render records
