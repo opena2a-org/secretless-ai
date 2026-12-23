@@ -147,10 +147,14 @@ export async function runImport(args: string[], deps?: BundleCommandDeps): Promi
     };
     for (const file of files) {
       try {
-        const result = await importEnvFile(file, { beforeWrite });
+        const result = await importEnvFile(file, { beforeWrite, skipPlaceholders: true });
         console.log(`  ${path.basename(file)}: ${result.imported} imported`);
         if (result.skipped > 0) {
           console.log(`    (${result.skipped} skipped — invalid names)`);
+        }
+        // The name only: a placeholder is still a value, and no value is printed.
+        for (const name of result.placeholders) {
+          console.log(`    ${name}: skipped — placeholder value`);
         }
         totalImported += result.imported;
       } catch (err) {

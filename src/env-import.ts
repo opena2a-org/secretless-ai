@@ -10,6 +10,7 @@ import * as path from 'path';
 import { SecretStore } from './secret-store';
 import type { SecretStoreOptions } from './secret-store';
 import { repositoryProjectNote } from './backends/gcp-project';
+import { KNOWN_EXAMPLE_KEYS, PLACEHOLDER_INDICATORS } from './patterns';
 
 /** Known .env file names to auto-detect. */
 const ENV_FILE_NAMES = [
@@ -87,6 +88,20 @@ export interface ImportResult {
   imported: number;
   skipped: number;
   entries: string[];
+  /** Names left out because their value is a placeholder; empty unless `skipPlaceholders`. */
+  placeholders: string[];
+}
+
+/**
+ * The value rule of the scanner's allowlist (`isKnownExample` in scan.ts, and
+ * the prompt check): a documented example key, a value holding one of
+ * `PLACEHOLDER_INDICATORS`, or a long run of very few distinct characters.
+ */
+function isPlaceholderValue(value: string): boolean {
+  if (KNOWN_EXAMPLE_KEYS.has(value)) return true;
+  const lower = value.toLowerCase();
+  if (PLACEHOLDER_INDICATORS.some((p) => lower.includes(p))) return true;
+  return value.length >= 20 && new Set(value).size <= 6;
 }
 
 export interface ImportEnvOptions extends SecretStoreOptions {
@@ -97,6 +112,13 @@ export interface ImportEnvOptions extends SecretStoreOptions {
    * the file holds nothing to write, nor for any other destination.
    */
   beforeWrite?: (projectNote: string) => void;
+  /**
+   * Leave out an entry whose value is a placeholder (`your-api-key`,
+   * `PLACEHOLDER_KEY`) and name it in the result. `import --detect` sets it:
+   * it reads files the user did not name, where a template's entry is not a
+   * secret. Off by default, so `import <file>` stores every entry.
+   */
+  skipPlaceholders?: boolean;
 }
 
 /**
@@ -113,11 +135,17 @@ export async function importEnvFile(
   let imported = 0;
   let skipped = 0;
   const names: string[] = [];
+  const placeholders: string[] = [];
 
   for (const entry of entries) {
     // Validate name is safe for storage
     if (!/^[a-zA-Z0-9_-]+$/.test(entry.name)) {
       skipped++;
+      continue;
+    }
+
+    if (options?.skipPlaceholders && isPlaceholderValue(entry.value)) {
+      placeholders.push(entry.name);
       continue;
     }
 
@@ -130,7 +158,7 @@ export async function importEnvFile(
     names.push(entry.name);
   }
 
-  return { imported, skipped, entries: names };
+  return { imported, skipped, entries: names, placeholders };
 }
 
 /**

@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+**`import --detect` leaves out a `.env` entry whose value is a placeholder.**
+It stored every entry of the files it found, so a template value such as
+`PLACEHOLDER_KEY` or `your-database-connection-string` became a stored secret.
+Such an entry is now not stored, and a line under the file's count gives its
+name and `skipped — placeholder value`; no value is printed. A placeholder is
+what `scan` already treats as one: a documented example key, a value holding
+one of the placeholder words (`example`, `placeholder`, `your_`, `change_me`
+and the like), or twenty or more characters made of six or fewer distinct
+ones. Every other entry is stored as before, and `import <file>`
+still stores every entry of the file it is given. `src/env-import.test.ts`
+covers it.
+
 **`scan --json` sets `looksLikeFixture: true` on a finding in a file under a
 `test-fixtures` folder.** The field was `false` there, because it was set only
 under `--no-ignore` and only for a path on the default-ignore list, which does

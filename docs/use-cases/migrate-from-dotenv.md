@@ -77,13 +77,15 @@ Expected output:
   Total: 5 secret(s) imported.
 ```
 
-`import --detect` reads the `.env` files in the current directory and stores every entry, the Sentry DSN included. An entry whose name cannot be stored is counted as skipped.
+`import --detect` reads the `.env` files in the current directory and stores every entry, the Sentry DSN included. An entry whose name cannot be stored is counted as skipped. An entry whose value is a placeholder, such as `your-database-connection-string` or `PLACEHOLDER_KEY`, is not stored: a line under the file's count gives its name and `skipped — placeholder value`, never the value.
 
 To import a specific file instead:
 
 ```bash
 npx secretless-ai import .env
 ```
+
+`import <file>` stores every entry of the file you name, a placeholder included.
 
 Secrets are now stored in your configured backend: `local` (the AES-256-GCM encrypted file), `keychain`, 1Password, Vault or GCP. With no backend configured, they go to the OS keychain where one is available (macOS Keychain, or Linux Secret Service when `secret-tool` is installed), and otherwise to the encrypted file. `npx secretless-ai backend` names the store in use.
 
