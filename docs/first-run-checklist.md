@@ -4,6 +4,8 @@ Setup is not finished when `init` exits 0. It is finished when the tool has conf
 
 This page only confirms. [Getting started](getting-started.md) explains what each command does and how to set the project up. Without a global install ([Install](install.md)), put `npx` in front of each command.
 
+The full output of every command on this page, as the built tool printed it, is in [the captured run](captures/first-run-checklist.txt).
+
 Blocks marked trimmed leave out lines. Every other block is the whole output, apart from the blank lines before and after it. No line was changed.
 
 ## 1. `secretless-ai status`
