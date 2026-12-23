@@ -10,6 +10,14 @@ severity, confidence, counts and exit code. The text report prints its
 `(looks like a test fixture)` tag beside them, and SARIF output carries the
 same value, since both read this field. `src/scan.test.ts` covers it.
 
+**A recording older than the quick-start capture fails a test.**
+`docs/vhs/record-init.sh` writes the sha256 of `docs/captures/quick-start.txt`
+to the recording's sidecar as `quickStartCaptureSha256`, and
+`src/recording-sidecar.test.ts` fails, naming the script to run, when the
+capture has changed since that render. Nothing compared the two, so the
+recording could show output `init` no longer prints. The committed sidecar was
+rendered before the field existed and is not held to it until the next render.
+
 **`run --only` keeps the stored secrets it did not name out of the command's
 environment, also in a shell that already exports them.** `run` handed the
 command a copy of the calling environment with the named secrets added. In a
