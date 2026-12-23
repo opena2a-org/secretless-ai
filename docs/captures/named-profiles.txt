@@ -1,0 +1,383 @@
+Secretless v0.23.1, built from this tree with npm run build; each `npx secretless-ai` below ran that build as `node dist/cli.js`. Run in a new project folder, /tmp/named-profiles/work, with a temporary HOME, /tmp/named-profiles/home, OPENA2A_TELEMETRY=off and SECRETLESS_OS_KEYCHAIN=off, from an otherwise clean environment with no AI agent variable set (but for the one command that sets CLAUDECODE itself) and no terminal on standard input or output. VAULT_ADDR names a Vault-compatible stand-in on 127.0.0.1. The stored values were made at run time and piped in. A line that starts with # is a note, not output.
+
+# What a profile is: two local profiles are one store
+
+$ cat ~/.secretless-ai/config.json
+{
+  "backend": "local",
+  "profiles": {
+    "home": { "backend": "local" },
+    "spare": { "backend": "local" }
+  }
+}
+[exit 0]
+
+$ npx secretless-ai secret set DEMO_HOME_NAME --profile home   (the value piped in on standard input)
+  Stored: DEMO_HOME_NAME (27 chars, printable ASCII)
+  Shell profile not changed: there is no terminal to ask on before editing ~/.zshenv.
+  To give one command this secret:  secretless-ai run --only DEMO_HOME_NAME -- <command>
+  The next `secretless-ai secret set` run in a terminal asks again.
+[exit 0]
+
+$ npx secretless-ai secret list --all-profiles
+
+  Profile home (local backend): 1 secret(s)
+    DEMO_HOME_NAME
+
+  Profile spare (local backend): 1 secret(s)
+    DEMO_HOME_NAME
+
+  Names only; values are never printed.
+
+[exit 0]
+
+# Choose the profile a command uses: the config the page samples use
+
+$ cat ~/.secretless-ai/config.json
+{
+  "backend": "local",
+  "profiles": {
+    "home": { "backend": "local" },
+    "team": { "backend": "vault" }
+  }
+}
+[exit 0]
+
+$ npx secretless-ai secret set DEMO_TEAM_NAME --profile team   (the value piped in on standard input)
+  Stored: DEMO_TEAM_NAME (27 chars, printable ASCII)
+  Shell profile not changed: there is no terminal to ask on before editing ~/.zshenv.
+  To give one command this secret:  secretless-ai run --only DEMO_TEAM_NAME -- <command>
+  The next `secretless-ai secret set` run in a terminal asks again.
+[exit 0]
+
+$ npx secretless-ai run --profile team --only DEMO_TEAM_NAME -- sh -c 'echo "DEMO_TEAM_NAME has ${#DEMO_TEAM_NAME} characters"'
+DEMO_TEAM_NAME has 27 characters
+[exit 0]
+
+$ SECRETLESS_PROFILE=team npx secretless-ai run --only DEMO_TEAM_NAME -- sh -c 'echo "DEMO_TEAM_NAME has ${#DEMO_TEAM_NAME} characters"'
+DEMO_TEAM_NAME has 27 characters
+[exit 0]
+
+$ npx secretless-ai secret list --profile nosuch
+
+  Error: Profile "nosuch", named by --profile, is not defined in /tmp/named-profiles/home/.secretless-ai/config.json. Defined: home, team. Nothing was read or written.
+
+[exit 1]
+
+# A profile line in the repository
+
+$ cat .secretless
+profile: team
+[exit 0]
+
+$ npx secretless-ai run --only DEMO_TEAM_NAME -- sh -c 'echo "DEMO_TEAM_NAME has ${#DEMO_TEAM_NAME} characters"'
+Secretless: the profile line in /private/tmp/named-profiles/work/.secretless is not followed because you have not trusted that file; to trust it, run: secretless-ai trust
+
+  Error: Requested secret not found in the store: DEMO_TEAM_NAME
+
+  Nothing was injected and the command was not run.
+
+  DEMO_TEAM_NAME is stored in profile team, not in the store the config names.
+  To use it:  secretless-ai run --profile team --only DEMO_TEAM_NAME -- <command>
+
+  Verify:  secretless-ai secret list
+  Fix:     secretless-ai secret set DEMO_TEAM_NAME
+
+[exit 1]
+
+$ npx secretless-ai trust
+
+  Trusted /private/tmp/named-profiles/work/.secretless (sha256 f961645fb6fb76b6...).
+  Its profile: line is now followed. A change to the file untrusts it again.
+
+[exit 0]
+
+$ npx secretless-ai run --only DEMO_TEAM_NAME -- sh -c 'echo "DEMO_TEAM_NAME has ${#DEMO_TEAM_NAME} characters"'
+DEMO_TEAM_NAME has 27 characters
+[exit 0]
+
+$ cat ~/.secretless-ai/trusted-repositories.json
+{
+  "/private/tmp/named-profiles/work/.secretless": "f961645fb6fb76b662553da83d3a0cb4ac16f0ff4408b2304bf3cd09267a7cfe"
+}
+[exit 0]
+
+$ cat .secretless
+profile: team # shared store
+[exit 0]
+
+$ npx secretless-ai run --only DEMO_TEAM_NAME -- sh -c 'echo "DEMO_TEAM_NAME has ${#DEMO_TEAM_NAME} characters"'
+Secretless: the profile line in /private/tmp/named-profiles/work/.secretless is not followed because you have not trusted that file; to trust it, run: secretless-ai trust
+
+  Error: Requested secret not found in the store: DEMO_TEAM_NAME
+
+  Nothing was injected and the command was not run.
+
+  DEMO_TEAM_NAME is stored in profile team, not in the store the config names.
+  To use it:  secretless-ai run --profile team --only DEMO_TEAM_NAME -- <command>
+
+  Verify:  secretless-ai secret list
+  Fix:     secretless-ai secret set DEMO_TEAM_NAME
+
+[exit 1]
+
+# List the names in every profile: .secretless removed, defaultProfile set to home
+
+$ cat ~/.secretless-ai/config.json
+{
+  "backend": "local",
+  "profiles": {
+    "home": { "backend": "local" },
+    "team": { "backend": "vault" }
+  },
+  "defaultProfile": "home"
+}
+[exit 0]
+
+$ npx secretless-ai secret list
+
+  1 secret(s):
+
+    DEMO_HOME_NAME
+
+  Scope: global (local backend) — shared across all projects on this machine
+
+[exit 0]
+
+$ npx secretless-ai secret list --all-profiles
+
+  Profile home (local backend, selected): 1 secret(s)
+    DEMO_HOME_NAME
+
+  Profile team (vault backend): 1 secret(s)
+    DEMO_TEAM_NAME
+
+  Names only; values are never printed.
+
+[exit 0]
+
+$ npx secretless-ai secret list --all-profiles --json
+{
+  "scope": "all-profiles",
+  "profiles": [
+    {
+      "name": "home",
+      "backend": "local",
+      "selected": true,
+      "count": 1,
+      "secrets": [
+        "DEMO_HOME_NAME"
+      ],
+      "error": null
+    },
+    {
+      "name": "team",
+      "backend": "vault",
+      "selected": false,
+      "count": 1,
+      "secrets": [
+        "DEMO_TEAM_NAME"
+      ],
+      "error": null
+    }
+  ]
+}
+[exit 0]
+
+$ npx secretless-ai secret list --all-profiles --profile home
+
+  --all-profiles lists the names of every profile and cannot be combined with --profile. Nothing was listed.
+
+[exit 2]
+
+$ npx secretless-ai secret list --all-profiles --long
+
+  --all-profiles lists the names of every profile and cannot be combined with --long. Nothing was listed.
+
+[exit 2]
+
+$ npx secretless-ai secret list --all-profiles --app demo
+
+  --all-profiles lists the names of every profile and cannot be combined with --app. Nothing was listed.
+
+[exit 2]
+
+$ npx secretless-ai secret list --all-profiles --needs-rotation
+
+  --all-profiles lists the names of every profile and cannot be combined with --needs-rotation. Nothing was listed.
+
+[exit 2]
+
+# The Vault stand-in stopped
+
+$ npx secretless-ai secret list --all-profiles
+
+  Profile home (local backend, selected): 1 secret(s)
+    DEMO_HOME_NAME
+
+  Profile team (vault backend): NOT READ: fetch failed
+
+  Names only; values are never printed.
+  A profile marked NOT READ was not listed, so this list is incomplete.
+
+[exit 1]
+
+# What a miss hint means: the Vault stand-in started again
+
+$ npx secretless-ai run --profile home --only DEMO_TEAM_NAME -- sh -c 'echo "DEMO_TEAM_NAME has ${#DEMO_TEAM_NAME} characters"'
+
+  Error: Requested secret not found in the store: DEMO_TEAM_NAME
+
+  Nothing was injected and the command was not run.
+
+  DEMO_TEAM_NAME is stored in profile team, not in profile home.
+  To use it:  secretless-ai run --profile team --only DEMO_TEAM_NAME -- <command>
+
+  Verify:  secretless-ai secret list
+  Fix:     secretless-ai secret set DEMO_TEAM_NAME
+
+[exit 1]
+
+$ npx secretless-ai run --profile home --only demo_team_name -- sh -c 'echo "DEMO_TEAM_NAME has ${#DEMO_TEAM_NAME} characters"'
+
+  Error: Requested secret not found in the store: DEMO_TEAM_NAME
+
+  Nothing was injected and the command was not run.
+
+  DEMO_TEAM_NAME is stored in profile team, not in profile home.
+  To use it:  secretless-ai run --profile team --only DEMO_TEAM_NAME -- <command>
+
+  Verify:  secretless-ai secret list
+  Fix:     secretless-ai secret set DEMO_TEAM_NAME
+
+[exit 1]
+
+$ npx secretless-ai secret get DEMO_TEAM_NAME --profile home
+  secretless: Blocked -- secret values cannot be read in non-interactive contexts.
+  AI tools capture stdout, which would expose the secret in their context.
+
+  To inject secrets into a command:
+    npx secretless-ai run -- <command>
+
+  To force output (e.g. piping to clipboard):
+    npx secretless-ai secret get DEMO_TEAM_NAME --force
+
+  To see what a secret is for without its value:
+    npx secretless-ai secret show DEMO_TEAM_NAME
+[exit 1]
+
+$ npx secretless-ai secret get --force DEMO_TEAM_NAME --profile home
+  Secret not found: DEMO_TEAM_NAME
+  DEMO_TEAM_NAME is stored in profile team, not in profile home.
+  To use it:  npx secretless-ai secret get DEMO_TEAM_NAME --profile team
+[exit 1]
+
+$ CLAUDECODE=1 npx secretless-ai secret get --force DEMO_TEAM_NAME --profile home
+
+  Refused: 'secretless-ai secret get --force' prints a secret value.
+  An AI agent runtime is set (CLAUDECODE), so this output would enter the agent's context.
+
+  Inject the secret into one command instead:
+    secretless-ai run --only DEMO_TEAM_NAME -- <command>
+
+[exit 1]
+
+# defaultProfile removed, so no profile is chosen
+
+$ npx secretless-ai run --only DEMO_TEAM_NAME -- sh -c 'echo "DEMO_TEAM_NAME has ${#DEMO_TEAM_NAME} characters"'
+
+  Error: Requested secret not found in the store: DEMO_TEAM_NAME
+
+  Nothing was injected and the command was not run.
+
+  DEMO_TEAM_NAME is stored in profile team, not in the store the config names.
+  To use it:  secretless-ai run --profile team --only DEMO_TEAM_NAME -- <command>
+
+  Verify:  secretless-ai secret list
+  Fix:     secretless-ai secret set DEMO_TEAM_NAME
+
+[exit 1]
+
+# The Vault stand-in stopped
+
+$ npx secretless-ai secret get --force DEMO_TEAM_NAME --profile home
+  Secret not found: DEMO_TEAM_NAME
+[exit 1]
+
+# The checks compare against every profile: the Vault stand-in started again
+
+$ SECRETLESS_PROFILE=home npx secretless-ai hook --check-prompt   (a prompt holding the value stored in team, piped in on standard input)
+{"decision":"block","reason":"Secretless: prompt not sent: it holds the value of your stored secret DEMO_TEAM_NAME. Refer to it by name instead: write $DEMO_TEAM_NAME in the prompt."}
+Secretless: prompt not sent: it holds the value of your stored secret DEMO_TEAM_NAME. Refer to it by name instead: write $DEMO_TEAM_NAME in the prompt.
+[exit 2]
+
+# The Vault stand-in stopped
+
+$ npx secretless-ai hook --check-prompt   (a prompt holding no stored value, piped in on standard input)
+{"decision":"block","reason":"Secretless: prompt not sent: the stored values of profile team (fetch failed) could not be read, so the prompt was not compared with them. Check that store, then send the prompt again."}
+Secretless: prompt not sent: the stored values of profile team (fetch failed) could not be read, so the prompt was not compared with them. Check that store, then send the prompt again.
+[exit 2]
+
+# Still stopped: clean, first on a transcript that holds the value stored in team, which matches no credential pattern
+
+$ npx secretless-ai clean
+
+  Scanning Claude Code transcripts...
+
+  Scanned: 1 files in 0.0s
+  No credentials found. Transcripts are clean.
+
+[exit 0]
+
+# Still stopped: clean on a transcript that holds a made-up key, joined from fragments at run time, which matches a credential pattern
+
+$ npx secretless-ai clean
+
+  Scanning Claude Code transcripts...
+
+  ~/.claude/projects/-private-tmp-named-profiles-work/demo.jsonl
+    Line 1:  .message.content → [REDACTED:anthropic]
+
+  Scanned:  1 files in 0.0s
+  Found:    1 credential(s) in 1 file(s)
+  Redacted: 1
+
+  Not checked: whether a redacted value is one of the secrets these stores hold.
+  Reason:   the stored values of profile team (fetch failed) could not be read, so the 1 redacted value was not compared with them
+  Verify:   secretless-ai secret list --profile NAME
+
+  Not compared: profile team (fetch failed). The run exits 1 until every profile's store can be read.
+[exit 1]
+
+# What this does not do: the Vault stand-in started again
+
+$ SECRETLESS_PROFILE=team npx secretless-ai status
+
+  Secretless Status
+
+  ── Resolved ────────────────────────────────────────────────
+  Profile   none (default)
+  Backend   local (user-config: ~/.secretless-ai/config.json)
+  Project   none, local has no project (default)
+  Identity  this OS user (default)
+
+  ── Observations ────────────────────────────────────────────
+  ⚠ Claude Code hook not installed                                                     → secretless-ai init
+  ⚠ Output check hook not installed                                                    → secretless-ai init
+  ⚠ Stop hook not installed (transcripts unredacted)                                   → secretless-ai init
+  ⚠ Prompt check not installed (a credential in a prompt is sent and is not redacted)  → secretless-ai init
+  ✓ No credentials detected in scanned files
+  ⚠ Transcript watcher not running                                                     → secretless-ai watch install
+  ⚠ Broker daemon not installed                                                        → secretless-ai install
+
+  ── Verdict ─────────────────────────────────────────────────
+  Not protected. Run `secretless-ai init` to install hooks.
+
+[exit 0]
+
+$ npx secretless-ai status --profile team
+  Unknown option: --profile
+  `status` was not run. Nothing was changed.
+  Supported: --help, --json
+  Run `secretless-ai status --help` for usage.
+[exit 2]
