@@ -46,10 +46,11 @@ export interface ScanFinding {
   /** Display tier derived from `confidence`: high / medium / low. */
   confidenceTier: ConfidenceTier;
   /**
-   * True when `--no-ignore` surfaced a finding whose path matches the
-   * default-ignore list. Used to render an inline "looks like a test fixture"
-   * hint without re-suppressing the finding. False otherwise (so JSON
-   * consumers can rely on the field being present).
+   * True when the finding's file is under a `test-fixtures` folder, and when
+   * `--no-ignore` surfaced a finding whose path matches the default-ignore
+   * list. Used to render an inline "looks like a test fixture" hint without
+   * re-suppressing the finding. False otherwise (so JSON consumers can rely on
+   * the field being present).
    */
   looksLikeFixture: boolean;
   /**
@@ -834,6 +835,16 @@ function envFindingFor(
   return { finding, breakdown };
 }
 
+/**
+ * Whether a file is under a folder named `test-fixtures`. Read from the
+ * absolute path, so a file has one answer whether the scan was given the
+ * project, the folder or the file. The name is not on the default-ignore list,
+ * which would drop these findings: it only sets `looksLikeFixture` (#410).
+ */
+function isUnderTestFixtures(filePath: string): boolean {
+  return path.dirname(path.resolve(filePath)).split(path.sep).includes('test-fixtures');
+}
+
 /** Global config files that may contain secrets (outside project dir) */
 const GLOBAL_CONFIG_FILES = [
   { dir: path.join(os.homedir(), '.claude'), file: 'CLAUDE.md', label: '~/.claude/CLAUDE.md' },
@@ -1051,7 +1062,9 @@ export function scan(projectDir: string, options?: ScanOptions, stats?: ScanStat
   // being noisy, and there is no walk here.
   try {
     if (fs.statSync(projectDir).isFile()) {
-      return scanSingleFile(projectDir, options, matchOpts, stats);
+      const named = scanSingleFile(projectDir, options, matchOpts, stats);
+      if (isUnderTestFixtures(projectDir)) for (const f of named) f.looksLikeFixture = true;
+      return named;
     }
   } catch {
     // Unreadable/nonexistent — fall through to the directory path, which
@@ -1475,6 +1488,11 @@ export function scan(projectDir: string, options?: ScanOptions, stats?: ScanStat
   for (const f of kept) {
     const realPath = outOfRootFileReal.get(withSlashSeparators(f.file));
     if (realPath !== undefined) f.realPath = realPath;
+    // Asked of the path reported, once linked paths are collapsed. A home
+    // directory file's label is not a path in the scanned tree.
+    if (!GLOBAL_CONFIG_LABELS.includes(f.file) && isUnderTestFixtures(path.join(projectDir, f.file))) {
+      f.looksLikeFixture = true;
+    }
   }
   // A linked file skipped for size, or one that could not be read, was not
   // read: it is listed with those, and not among the files read.
