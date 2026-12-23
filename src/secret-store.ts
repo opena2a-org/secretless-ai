@@ -274,6 +274,16 @@ export class SecretStore {
    * never mentions secretless.
    */
   async loadSecrets(only?: string[]): Promise<Record<string, string>> {
+    return (await this.loadScoped(only)).secrets;
+  }
+
+  /**
+   * `loadSecrets`, with the names the store holds that `only` did not ask
+   * for. `run --only` keeps those out of the command's environment when the
+   * calling shell already exports them. Names, never their values; empty
+   * without `only`.
+   */
+  async loadScoped(only?: string[]): Promise<{ secrets: Record<string, string>; unrequested: string[] }> {
     const all = await this.backend.resolve(SECRET_PREFIX);
     const result: Record<string, string> = {};
     const normalizedOnly = only?.map((k) => k.toUpperCase());
@@ -304,7 +314,8 @@ export class SecretStore {
         throw unmatchedSecretsError(unmatched, available);
       }
     }
-    return result;
+    const unrequested = normalizedOnly ? available.filter((name) => !Object.prototype.hasOwnProperty.call(result, name)) : [];
+    return { secrets: result, unrequested };
   }
 }
 

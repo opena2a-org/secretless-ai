@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+**`run --only` keeps the stored secrets it did not name out of the command's
+environment, also in a shell that already exports them.** `run` handed the
+command a copy of the calling environment with the named secrets added. In a
+terminal that had loaded the shell profile hook `secret set` offers, that copy
+already held every stored secret, so the command received the ones `--only`
+did not name as well. A variable named after a stored secret that `--only` did
+not name is now left out of the command's environment, whatever value the
+shell gave it, and one line on standard error names it. No value is compared
+or printed. Every other inherited variable is passed on as before, `run`
+without `--only` still injects the whole store, and the calling shell keeps its
+own variables. `run --help`, `docs/getting-started.md` and
+`docs/use-cases/shell-profile-hook.md` state the boundary and advise declining
+the hook for a trial. `src/run-only-inherited-env.test.ts` reads the command's
+environment with and without the hook, in-process and through the built CLI
+in a bash that read the profile.
+
 **`DO_NOT_TRACK` turns telemetry off for the run, as `OPENA2A_TELEMETRY=off`
 does.** A run with `DO_NOT_TRACK` set to anything other than an empty string,
 `0` or `false` (trimmed, any letter case) sends no usage event, does not call
