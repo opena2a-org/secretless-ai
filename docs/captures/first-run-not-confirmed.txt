@@ -1,0 +1,170 @@
+Secretless v0.23.1, built from this tree with npm run build; each check of docs/first-run-checklist.md run in a state where it does not confirm, each state in a new temporary project folder with a temporary HOME, OPENA2A_TELEMETRY=off and SECRETLESS_OS_KEYCHAIN=off.
+
+# status: a new empty folder where init was not run
+
+$ secretless-ai status
+
+  Secretless Status
+
+  ── Resolved ────────────────────────────────────────────────
+  Profile   none (default)
+  Backend   keychain-macos (default: local, upgraded to the OS keychain while no backend is set)
+  Project   none, local has no project (default)
+  Identity  this OS user (default)
+
+  ── Observations ────────────────────────────────────────────
+  ⚠ Claude Code hook not installed                                                     → secretless-ai init
+  ⚠ Output check hook not installed                                                    → secretless-ai init
+  ⚠ Stop hook not installed (transcripts unredacted)                                   → secretless-ai init
+  ⚠ Prompt check not installed (a credential in a prompt is sent and is not redacted)  → secretless-ai init
+  ✓ No credentials detected in scanned files
+  ⚠ Biometric session not initialized                                                  → secretless-ai warm
+  ⚠ Transcript watcher not running                                                     → secretless-ai watch install
+  ⚠ Broker daemon not installed                                                        → secretless-ai install
+
+  ── Verdict ─────────────────────────────────────────────────
+  Not protected. Run `secretless-ai init` to install hooks.
+
+[exit 0]
+
+# status: Cursor-only project (.cursor/ only), after init
+
+$ secretless-ai status
+
+  Secretless Status
+
+  ── Resolved ────────────────────────────────────────────────
+  Profile   none (default)
+  Backend   keychain-macos (default: local, upgraded to the OS keychain while no backend is set)
+  Project   none, local has no project (default)
+  Identity  this OS user (default)
+
+  ── Observations ────────────────────────────────────────────
+  ⚠ Claude Code hook not installed                                                     → for Claude Code: mkdir -p .claude && secretless-ai init
+  ⚠ Output check hook not installed                                                    → for Claude Code: mkdir -p .claude && secretless-ai init
+  ⚠ Stop hook not installed (transcripts unredacted)                                   → for Claude Code: mkdir -p .claude && secretless-ai init
+  ⚠ Prompt check not installed (a credential in a prompt is sent and is not redacted)  → for Claude Code: mkdir -p .claude && secretless-ai init
+  ✓ Tool instructions: Cursor (advisory, not enforced)
+  ✓ No credentials detected in scanned files
+  ⚠ Biometric session not initialized                                                  → secretless-ai warm
+  ⚠ Transcript watcher not running                                                     → secretless-ai watch install
+  ⚠ Broker daemon not installed                                                        → secretless-ai install
+
+  ── Verdict ─────────────────────────────────────────────────
+  Advisory only: instructions for Cursor, which nothing enforces (7 observations need attention)
+
+[exit 0]
+
+# verify: project holding .claude/, after init, then a made-up token appended to CLAUDE.md
+
+$ secretless-ai verify
+
+  Secretless Verify
+
+  Scope: this project + global AI config (~/.claude) + current-shell env vars
+         files read: CLAUDE.md, .claude/settings.json
+
+  Profile   none (default)
+  Backend   keychain-macos (default: local, upgraded to the OS keychain while no backend is set)
+  Project   none, local has no project (default)
+  Identity  this OS user (default)
+
+    46 known env vars not set (use --all to list)
+
+  ── Exposed in AI Context ───────────────────────────────────
+  │ ! GitHub Token CLAUDE.md:37
+
+  FAIL Credentials found in AI context or transcripts.
+
+  ── Next Steps ──────────────────────────────────────────────
+  Protect context:    npx secretless-ai init
+
+[exit 1]
+
+# scan: project holding .claude/, after init, then a made-up token written into app.js
+
+$ secretless-ai scan
+
+  Secretless Scanner
+
+  1 credential found
+
+  ── Findings ────────────────────────────────────────────────
+  1 high
+
+  │ HIGH  GitHub Token
+  │ app.js:1
+  │ const t = "[GitHub Token REDACTED]";
+  │ Confidence: high (0.92)
+  │ Fix: Move to env var GITHUB_TOKEN. Rotate at github.com > Settings > Developer Settings > PATs.
+  │ Verify: npx secretless-ai scan app.js
+
+  ── Next Steps ──────────────────────────────────────────────
+  Full security scan: npx hackmyagent secure
+
+[exit 1]
+
+# secret set and secret list: no backend set, so SECRETLESS_OS_KEYCHAIN=off keeps the default store closed
+
+$ secretless-ai secret set FIRST_RUN_WORD   (the five-letter word piped in on standard input)
+
+  Error: /usr/bin/security was not started: SECRETLESS_OS_KEYCHAIN=off is set in this process.
+
+  Nothing was read from or written to any store.
+
+  Verify:  printenv SECRETLESS_OS_KEYCHAIN
+  Fix:     unset SECRETLESS_OS_KEYCHAIN
+
+[exit 1]
+
+$ secretless-ai secret list
+
+  No secrets stored.
+  Scope: global (keychain-macos backend) — shared across all projects on this machine
+  Store one:    npx secretless-ai secret set MY_KEY   (prompts, input hidden)
+  Import .env:  npx secretless-ai import .env
+
+[exit 0]
+
+# run: backend set to local, nothing stored under the name
+
+$ secretless-ai run --only FIRST_RUN_WORD -- sh -c 'echo "FIRST_RUN_WORD has ${#FIRST_RUN_WORD} characters"'
+
+  Error: Requested secret not found in the store: FIRST_RUN_WORD
+
+  Nothing was injected and the command was not run.
+
+  Verify:  secretless-ai secret list
+  Fix:     secretless-ai secret set FIRST_RUN_WORD
+
+[exit 1]
+
+# doctor: ~/.zshrc in the temporary HOME exports ANTHROPIC_API_KEY with a made-up value, and the environment does not hold it
+
+$ secretless-ai doctor
+
+  Secretless Doctor
+
+  Platform: darwin
+  Shell:    zsh
+
+  Shell profiles:
+    - ~/.zshenv (RECOMMENDED): not found
+    + ~/.zshrc (interactive-only): 1 key(s)
+        ANTHROPIC_API_KEY (line 1)
+    - ~/.zprofile (login-only): not found
+
+  Findings:
+    [ERROR] ANTHROPIC_API_KEY is in ~/.zshrc (interactive-only) but not available in subprocesses
+           Fix: Move the export line from ~/.zshrc to ~/.zshenv
+
+  Git credentials:
+    + No plaintext credential in ~/.git-credentials, ~/.config/git/credentials, ~/.netrc, ~/_netrc
+    + No credential.helper set to store
+
+  BROKEN: Keys are not available to subprocesses.
+
+  Run `npx secretless-ai doctor --fix` to auto-fix.
+
+[exit 1]
+
