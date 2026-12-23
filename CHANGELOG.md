@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+**`scan --json` sets `looksLikeFixture: true` on a finding in a file under a
+`test-fixtures` folder.** The field was `false` there, because it was set only
+under `--no-ignore` and only for a path on the default-ignore list, which does
+not name that folder. The same findings are reported as before, with the same
+severity, confidence, counts and exit code. The text report prints its
+`(looks like a test fixture)` tag beside them, and SARIF output carries the
+same value, since both read this field. `src/scan.test.ts` covers it.
+
 **`run --only` keeps the stored secrets it did not name out of the command's
 environment, also in a shell that already exports them.** `run` handed the
 command a copy of the calling environment with the named secrets added. In a
