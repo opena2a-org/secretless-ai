@@ -4,7 +4,7 @@ import { importEnvFile, detectEnvFiles } from '../env-import';
 import { runSetup } from '../setup';
 import { printCommandHelp } from '../command-help';
 import { generateEnvExports, detectAgentRuntime } from '../env';
-import { formatCommandError } from './utils';
+import { formatCommandError, CLI } from './utils';
 import { isBundleFile } from '../bundle';
 import { EXIT_USAGE } from '../argv';
 import { escapeForDisplay } from '../display-safe';
@@ -138,6 +138,9 @@ export async function runImport(args: string[], deps?: BundleCommandDeps): Promi
     }
 
     let totalImported = 0;
+    // The files an entry was imported from. `import` copies and does not edit
+    // them, so each still holds its values.
+    const stillPlain: string[] = [];
     // Every file goes to the same store, so its project is named once (#177).
     let projectNamed = false;
     const beforeWrite = (projectNote: string): void => {
@@ -153,11 +156,20 @@ export async function runImport(args: string[], deps?: BundleCommandDeps): Promi
           console.log(`    (${result.skipped} skipped — invalid names)`);
         }
         totalImported += result.imported;
+        if (result.imported > 0) stillPlain.push(path.basename(file));
       } catch (err) {
         console.error(`  Error importing ${file}: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
     console.log(`\n  Total: ${totalImported} secret(s) imported.\n`);
+    if (stillPlain.length > 0) {
+      // Names are the fixed ones `detectEnvFiles` looks for. No value is printed.
+      const one = stillPlain.length === 1;
+      const named = one ? stillPlain[0] : `${stillPlain.slice(0, -1).join(', ')} and ${stillPlain[stillPlain.length - 1]}`;
+      console.log(`  Next step: ${named} still ${one ? 'holds' : 'hold'} the imported values in plain text.`);
+      console.log(`  Start the app with the stored secrets, and once it runs, delete the imported lines from ${one ? named : 'each file'}:`);
+      console.log(`    ${CLI} run -- <command>\n`);
+    }
     return 0;
   }
 

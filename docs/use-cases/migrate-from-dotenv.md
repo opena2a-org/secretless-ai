@@ -75,9 +75,13 @@ Expected output:
   .env.local: 2 imported
 
   Total: 5 secret(s) imported.
+
+  Next step: .env and .env.local still hold the imported values in plain text.
+  Start the app with the stored secrets, and once it runs, delete the imported lines from each file:
+    npx secretless-ai run -- <command>
 ```
 
-`import --detect` reads the `.env` files in the current directory and stores every entry, the Sentry DSN included. An entry whose name cannot be stored is counted as skipped.
+`import --detect` reads the `.env` files in the current directory and stores every entry, the Sentry DSN included. An entry whose name cannot be stored is counted as skipped. It copies and does not edit the files, so its last lines name each file an entry was imported from: the values stay there in plain text until you delete those lines.
 
 To import a specific file instead:
 

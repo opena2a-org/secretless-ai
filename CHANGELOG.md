@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+**`import --detect` ends with a next step naming each `.env` file it imported
+from.** The command stores the entries and leaves the files as they were, and
+its output stopped at the total, so nothing said the values were still on disk
+in plain text. After the total it now names each file at least one entry was
+imported from, says the file still holds the imported values in plain text,
+and says to start the app with `run -- <command>` and, once it runs, to delete
+the imported lines. A file nothing was imported from is not named, and when
+nothing was imported at all the step is not printed. No value is printed, no
+file is edited, and what is read and stored is unchanged. `import <file>`
+prints what it did before. `docs/use-cases/migrate-from-dotenv.md` shows the
+new lines, and `src/env-import.test.ts` covers the step.
+
 **`scan --json` sets `looksLikeFixture: true` on a finding in a file under a
 `test-fixtures` folder.** The field was `false` there, because it was set only
 under `--no-ignore` and only for a path on the default-ignore list, which does
