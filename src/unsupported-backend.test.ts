@@ -245,8 +245,10 @@ describe('SECRET rows: refuse with exit 1 and the three facts', () => {
       if (saved === undefined) delete process.env.HOME; else process.env.HOME = saved;
     }
     // `broker start --policy-file` turns /resolve on, which builds the resolver.
+    // The file is one the broker can apply: a start validates the policy file before it builds
+    // the resolver, so a file it refuses would be the refusal reported here.
     const policy = path.join(project, 'policy.json');
-    fs.writeFileSync(policy, '{}');
+    fs.writeFileSync(policy, JSON.stringify({ version: 1, rules: [] }));
     const res = run(['broker', 'start', '--policy-file', policy]);
     expectRefusal(res);
     expect(res.out).not.toContain('Broker is running');

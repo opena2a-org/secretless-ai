@@ -12,6 +12,7 @@ import * as path from 'path';
 import * as os from 'os';
 import type { BrokerConfig, BrokerStatus, BrokerRoutes, PidFileBrokerStatus, ResolveOffReason } from './types';
 import { BrokerServer, TOKEN_FILE, createAimClient } from './server';
+import { PolicyEngine } from './policy';
 import { parseJsonRefusingDuplicates } from './strict-json';
 import { AuditLogger } from './audit';
 import { GrantResolver } from './grant-resolver';
@@ -185,8 +186,8 @@ export async function startDaemon(options?: DaemonOptions): Promise<BrokerServer
     fs.unlinkSync(pidFile);
   }
 
-  // Decided before the grant file loads, which can create the assertion key: a refused policy
-  // file leaves no key behind either.
+  // Decided before the grant file loads, which can create the assertion key: a named policy
+  // file that does not exist leaves no key behind.
   const resolve = resolveRoute(options);
 
   const config: BrokerConfig = {
@@ -199,9 +200,16 @@ export async function startDaemon(options?: DaemonOptions): Promise<BrokerServer
     tokenFile: options?.tokenFile ?? TOKEN_FILE,
   };
 
+  // The policy file is loaded and validated here, before the grant file: loadGrants() creates
+  // the broker assertion key and its .pub.json on first use, and a start refused for a policy
+  // file that cannot be applied must leave neither behind. A key left by a refused start would
+  // also be an existing key to the next one, which then prints no note to register it. The
+  // server loads the file again into its own engine when it starts (see BrokerServer.start).
+  if ('policyFile' in resolve) await new PolicyEngine({ policyFile: resolve.policyFile }).loadPolicies();
+
   // Loaded here, before the PID file is written and before a socket or token exists: a grant
   // file this build cannot apply stops the start with nothing left behind, for the reason a
-  // refused policy file does (see BrokerServer.start).
+  // refused policy file does.
   const grants = await loadGrants(options?.grantFile);
   const server = new BrokerServer(config, {
     ...(grants ? grantDependencies(config, grants) : {}),
