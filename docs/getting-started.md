@@ -147,6 +147,8 @@ DEMO_WORD has 7 characters
 
 `run --only DEMO_WORD` starts the command after `--` with `DEMO_WORD` in its environment, and no other stored secret. The same command run without `secretless-ai run` prints `DEMO_WORD has 0 characters`: the value is in that one process, not in your shell or your files.
 
+That holds as long as your shell does not export the stored secrets itself. Step 3 did not add the shell profile hook, so here it does not. In a terminal that has loaded the hook, every stored secret is already a variable of the shell; `run --only DEMO_WORD` leaves the others out of the command's environment and names them on standard error, and a command started any other way inherits all of them. For a trial, decline the hook. [The shell profile hook](use-cases/shell-profile-hook.md) shows both cases.
+
 If you see something else: `Requested secret not found in the store: DEMO_WORD` means the name differs from the one `secret list` prints, and the command was not run; store it with step 3 or correct the name.
 
 Next: step 5 lists where to go from here.

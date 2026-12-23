@@ -13,6 +13,7 @@ import type { SecretStoreOptions } from './secret-store';
 import { profileHintLines, profilesHolding, type OpenProfileStore } from './profile-hints';
 import { fixCommand } from './fix-command';
 import { leaksAny, scrubOrDrop } from './redact';
+import { escapeForDisplay } from './display-safe';
 
 export interface RunOptions extends SecretStoreOptions {
   /** Only inject these specific secret names. If undefined, inject all. */
@@ -44,8 +45,9 @@ export async function runWithSecrets(
 ): Promise<number> {
   const store = new SecretStore(options);
   let secrets: Record<string, string>;
+  let unrequested: string[];
   try {
-    secrets = await store.loadSecrets(options?.only);
+    ({ secrets, unrequested } = await store.loadScoped(options?.only));
   } catch (err) {
     if (err instanceof UnmatchedSecretsError) throw await withProfileHints(err, store.profile, options?.openProfile);
     throw err;
@@ -93,7 +95,17 @@ export async function runWithSecrets(
     );
   }
 
-  const childEnv = { ...process.env, ...secrets };
+  // `--only` bounds what the command receives, not just what is read from the
+  // store. A shell that exports every stored secret (the profile hook `secret
+  // set` offers) has put the unrequested ones in this process's environment
+  // already, and a plain copy of it handed them all on. So a variable named
+  // after a stored secret that `--only` did not ask for is left out, whatever
+  // value it holds here: comparing values would mean reading a secret nobody
+  // asked for. Every other inherited variable passes through as before.
+  const { env: inherited, withheld } = withoutUnrequested(process.env, unrequested);
+  if (withheld.length > 0) process.stderr.write(withheldMessage(withheld));
+
+  const childEnv = { ...inherited, ...secrets };
 
   // Refuse a value the child environment cannot carry, BEFORE handing it to
   // Node — because Node's own refusal prints the value.
@@ -160,6 +172,41 @@ export async function runWithSecrets(
       resolve(1);
     });
   });
+}
+
+/**
+ * A copy of the environment without the variables named after a stored secret
+ * that `--only` did not request, and the names left out. Windows reads
+ * variable names without case, so they are compared that way there.
+ */
+export function withoutUnrequested(
+  env: NodeJS.ProcessEnv,
+  unrequested: string[],
+  platform: NodeJS.Platform = process.platform,
+): { env: NodeJS.ProcessEnv; withheld: string[] } {
+  const copy: NodeJS.ProcessEnv = { ...env };
+  if (unrequested.length === 0) return { env: copy, withheld: [] };
+  const fold = (name: string) => (platform === 'win32' ? name.toUpperCase() : name);
+  const stored = new Set(unrequested.map(fold));
+  const withheld: string[] = [];
+  for (const name of Object.keys(copy)) {
+    if (!stored.has(fold(name))) continue;
+    delete copy[name];
+    withheld.push(name);
+  }
+  return { env: copy, withheld: withheld.sort() };
+}
+
+/**
+ * Says which inherited variables the command did not receive, so a command
+ * that expected one is not left guessing. Names only.
+ */
+function withheldMessage(names: string[]): string {
+  const shown = names.map((name) => escapeForDisplay(name)).join(', ');
+  return (
+    `secretless: --only left ${shown} out of the command's environment: ` +
+    `${names.length === 1 ? 'it is a stored secret' : 'they are stored secrets'} this shell exports, and --only did not name ${names.length === 1 ? 'it' : 'them'}.\n`
+  );
 }
 
 /**

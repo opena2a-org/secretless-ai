@@ -290,6 +290,10 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
       'run refuses one of eight or more characters, verbatim or URL-encoded, unless',
       '--allow-argv is given. Shorter values are not checked. Let the command read',
       'the value from its environment instead.',
+      '',
+      'The command inherits the variables of the shell that starts it. With --only,',
+      'one named after a stored secret that --only did not name is left out, and a',
+      'line on standard error names it. Every other variable is passed on.',
     ],
   },
   env: {

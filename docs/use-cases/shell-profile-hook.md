@@ -5,7 +5,7 @@
 
 `secretless-ai secret set` can add one hook to a shell profile outside your project. The hook exports every stored secret as an environment variable in each new terminal, so every program you start there can read them. This page answers four questions about it: what adds it, what it writes, how to tell whether it is there, and how to take it out. It ends with the way to give one command one secret without the hook.
 
-Every output on this page is the real output of the source build at version 0.23.1, run as `secretless-ai`, the name the package's `bin` entry gives it. Each run used a new empty temporary home directory, with `SECRETLESS_OS_KEYCHAIN=off` and `OPENA2A_TELEMETRY=off`, so no real profile file, keychain entry or setting was read or changed. With the keychain off, the run first chose the encrypted file with `secretless-ai backend set local`. The runs were on macOS with `SHELL=/bin/zsh`. The secret was named `EXAMPLE_API_KEY` and held the text `placeholder-value`, which is not a credential. Output that would show a value is cut to the names. Where the output held the location of the build on the machine that made the capture, it is shown as `/path/to/secretless-ai`, and the path of `node` as `/path/to/node`.
+Every output on this page is the real output of the source build at version 0.23.1, run as `secretless-ai`, the name the package's `bin` entry gives it. The last part of section 5 was captured from a later source build and says so. Each run used a new empty temporary home directory, with `SECRETLESS_OS_KEYCHAIN=off` and `OPENA2A_TELEMETRY=off`, so no real profile file, keychain entry or setting was read or changed. With the keychain off, the run first chose the encrypted file with `secretless-ai backend set local`. The runs were on macOS with `SHELL=/bin/zsh`. The secret was named `EXAMPLE_API_KEY` and held the text `placeholder-value`, which is not a credential. Output that would show a value is cut to the names. Where the output held the location of the build on the machine that made the capture, it is shown as `/path/to/secretless-ai`, and the path of `node` as `/path/to/node`.
 
 ## 1. Which commands offer or write the hook, and when
 
@@ -164,3 +164,39 @@ secretless-ai run --only EXAMPLE_API_KEY -- sh -c 'echo "${#EXAMPLE_API_KEY} cha
 ```
 
 `run` puts the named secret in the environment of that one command, and no other secret and no later program sees it. It refuses to start a command that has a secret value of eight characters or more on its command line unless you give `--allow-argv`; let the command read the variable instead, as above.
+
+For a trial of the tool, decline the hook. Without it your terminal holds no stored secret, so the only way one reaches a program is a `run` you typed, and what each command received is what its `--only` names.
+
+### In a terminal the hook has loaded
+
+With the hook in place every stored secret is already a variable of the terminal, and a command started there inherits all of them. `run --only` bounds that too: a variable named after a stored secret that `--only` did not name is left out of the command's environment, and one line on standard error names it.
+
+The outputs in this part come from the source build after 0.23.1, with a second secret stored as `OTHER_EXAMPLE_KEY`, 19 characters of placeholder text, and the two hook lines of part 2 in `~/.zshenv`. Each command ran as `zsh -c`. The terminal holds both:
+
+```bash
+echo "${#EXAMPLE_API_KEY} chars, ${#OTHER_EXAMPLE_KEY} chars"
+```
+
+```
+17 chars, 19 chars
+```
+
+A command started with `run --only EXAMPLE_API_KEY` holds the one it named:
+
+```bash
+secretless-ai run --only EXAMPLE_API_KEY -- sh -c 'echo "${#EXAMPLE_API_KEY} chars, ${#OTHER_EXAMPLE_KEY} chars"'
+```
+
+```
+secretless: --only left OTHER_EXAMPLE_KEY out of the command's environment: it is a stored secret this shell exports, and --only did not name it.
+17 chars, 0 chars
+```
+
+Without the hook the same command printed `17 chars, 0 chars` and no first line, since the terminal had nothing to leave out.
+
+What this boundary does and does not cover:
+
+- It is drawn by name. A variable named after a stored secret is left out whatever value the terminal gave it, since comparing values would mean reading a secret nobody asked for. To pass one on, add its name to `--only`.
+- It covers the names in the store `run` reads. A variable with any other name is inherited as before, and that includes a credential you exported yourself or one that belongs to another profile.
+- It applies to `run --only`. A command started without `run`, or with `run` and no `--only`, holds every stored secret in a terminal the hook has loaded.
+- It changes the command's environment only. The terminal keeps its variables, and so does every other program started from it.
