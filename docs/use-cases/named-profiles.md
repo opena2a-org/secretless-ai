@@ -5,6 +5,8 @@
 
 A named profile is a store you name in your user config. `run`, `env` and `secret` use one profile at a time, and you choose which one. `secret list --all-profiles` lists the names that every profile holds. When the profile in use does not hold a name but another profile does, the miss names that profile and gives the command that reads it there. The prompt check compares a prompt with every profile, whichever one is chosen.
 
+Every command on this page was run, in the page's order, against the tool built from this repository. The full output and the exit code of each are in [the captured run](../captures/named-profiles.txt). Blocks marked trimmed leave out lines.
+
 ## Which version has it
 
 `package.json` in this repository is at version 0.23.1. `CHANGELOG.md` lists named profiles under `[Unreleased]`, as part 1 (a profile is chosen for use, and the checks compare against every profile) and part 3 (names across profiles, and the miss that names the profile holding the name). So the published package may not have them yet. Until a release lists them, build from source, as [Install: From source](../install.md#from-source) shows, and write `node dist/cli.js` wherever this page says `npx secretless-ai`.
@@ -27,7 +29,7 @@ The samples on this page use this config:
 
 `home` is the encrypted file store on this machine. `team` is a Vault KV v2 store, read with `VAULT_ADDR` and `VAULT_TOKEN` as the [vault backend](bring-your-own-vault.md) always is. For these runs, `VAULT_ADDR` pointed at a Vault-compatible stand-in on 127.0.0.1.
 
-A profile carries only its backend and, for `gcp-sm`, its project and identity. It names no file of its own, so two `local` profiles read the same store. With `home` and `spare` both set to `local`, both list the same names (output trimmed):
+A profile carries only its backend and, for `gcp-sm`, its project and identity. It names no file of its own, so two `local` profiles read the same store. With `home` and `spare` both set to `local`, `secret list --all-profiles` lists the same names for both (output trimmed):
 
 ```
   Profile home (local backend): 1 secret(s)
@@ -52,15 +54,17 @@ To store a value in one profile and read it from there:
 
 ```bash
 npx secretless-ai secret set DEMO_TEAM_NAME --profile team
-npx secretless-ai run --profile team --only DEMO_TEAM_NAME -- <command>
+npx secretless-ai run --profile team --only DEMO_TEAM_NAME -- sh -c 'echo "DEMO_TEAM_NAME has ${#DEMO_TEAM_NAME} characters"'
 ```
+
+`secret set` asks for the value in a terminal, or reads it from standard input when it is piped in, as it was for this run. The `run` printed only the length of the value and exited 0.
 
 A profile that is not defined is an error. Nothing falls back to another store:
 
 ```
 $ npx secretless-ai secret list --profile nosuch
 
-  Error: Profile "nosuch", named by --profile, is not defined in /tmp/t2741/home/.secretless-ai/config.json. Defined: home, team. Nothing was read or written.
+  Error: Profile "nosuch", named by --profile, is not defined in /tmp/named-profiles/home/.secretless-ai/config.json. Defined: home, team. Nothing was read or written.
 ```
 
 The exit code is 1.
@@ -76,8 +80,8 @@ profile: team
 That line is not followed until you trust the file. Until then, each command prints one line saying so and uses the next source in the list. Here none is set, so the command used the store the config names, which does not hold the name (output trimmed):
 
 ```
-$ npx secretless-ai run --only DEMO_TEAM_NAME -- <command>
-Secretless: the profile line in /private/tmp/t2741/work/.secretless is not followed because you have not trusted that file; to trust it, run: secretless-ai trust
+$ npx secretless-ai run --only DEMO_TEAM_NAME -- sh -c 'echo "DEMO_TEAM_NAME has ${#DEMO_TEAM_NAME} characters"'
+Secretless: the profile line in /private/tmp/named-profiles/work/.secretless is not followed because you have not trusted that file; to trust it, run: secretless-ai trust
 
   Error: Requested secret not found in the store: DEMO_TEAM_NAME
 ```
@@ -87,7 +91,7 @@ Trust it from the repository:
 ```
 $ npx secretless-ai trust
 
-  Trusted /private/tmp/t2741/work/.secretless (sha256 f961645fb6fb76b6...).
+  Trusted /private/tmp/named-profiles/work/.secretless (sha256 f961645fb6fb76b6...).
   Its profile: line is now followed. A change to the file untrusts it again.
 ```
 
@@ -138,7 +142,7 @@ When `run --only NAME` or `secret get NAME` finds nothing in the store it uses, 
 With `home` chosen and the name stored only in `team` (output trimmed):
 
 ```
-$ npx secretless-ai run --profile home --only DEMO_TEAM_NAME -- <command>
+$ npx secretless-ai run --profile home --only DEMO_TEAM_NAME -- sh -c 'echo "DEMO_TEAM_NAME has ${#DEMO_TEAM_NAME} characters"'
 
   Error: Requested secret not found in the store: DEMO_TEAM_NAME
 
@@ -150,7 +154,7 @@ $ npx secretless-ai run --profile home --only DEMO_TEAM_NAME -- <command>
 
 When no profile is chosen, the hint says `not in the store the config names` in place of `not in profile home`.
 
-`secret get` prints the same kind of hint. The sample was captured without a terminal, where `secret get` stops before it looks up the name unless you give `--force`:
+`secret get` prints the same kind of hint. The sample was captured without a terminal, where `secret get` stops before it looks up the name unless you give `--force`. Inside an AI agent such as Claude Code, `secret get --force` is refused, so run it in your own shell:
 
 ```
 $ npx secretless-ai secret get --force DEMO_TEAM_NAME --profile home
@@ -177,7 +181,19 @@ When a profile's store cannot be read, the prompt is blocked and that profile is
 Secretless: prompt not sent: the stored values of profile team (fetch failed) could not be read, so the prompt was not compared with them. Check that store, then send the prompt again.
 ```
 
-The source does the same for `clean` and `watch`: they compare with every profile, and `clean` exits 1 when a profile's store cannot be read. The samples on this page come from the prompt check only. If you define no profile, every check works as it did before.
+`clean` and `watch` use the stores for less. They find credentials in transcripts by pattern, and only the values they redact are compared with every profile's store. A stored value that matches no credential pattern is not found, and with nothing redacted no store is read. With the Vault stand-in stopped, `clean` on a transcript that held the value stored in `team`, which matches no pattern, printed this and exited 0 (output trimmed):
+
+```
+  No credentials found. Transcripts are clean.
+```
+
+When `clean` has redacted something and a profile's store cannot be read, it exits 1. With the stand-in still stopped, it redacted a made-up key, ended with this line and exited 1 (output trimmed):
+
+```
+  Not compared: profile team (fetch failed). The run exits 1 until every profile's store can be read.
+```
+
+`watch` was not run for this page; that part is from its source. If you define no profile, every check works as it did before.
 
 ## What this does not do
 
