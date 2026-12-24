@@ -39,6 +39,7 @@ The guides themselves are in [use-cases/](use-cases/):
 - [Storage backends](use-cases/storage-backends.md): how do I see which backend is in use, switch it, and read the refusal or "not read" line for a backend this version does not support?
 - [Named profiles](use-cases/named-profiles.md): how do I choose which store a command uses, list the names in every profile, and read a miss that says another profile holds the name?
 - [Run the broker](use-cases/run-broker.md): how do I run the local daemon that mediates credential access for one or more agents under policy rules?
+- [broker start was refused: the policy file is malformed](use-cases/broker-policy-refused.md): what does `Failed to load policies from` mean, how do I correct the policy file, which line confirms the fix, and is there anything to clean up first?
 - [Point an agent's API base URL at the broker](use-cases/broker-proxy.md): how does an agent keep calling its API the way it always has while the broker adds a short-lived scoped token?
 - [Connect the broker to your identity provider: the token exchange](use-cases/broker-exchange.md): how does the grant file name my token endpoint, how does the broker prove it is the client I registered, and what do I see when the token endpoint says yes or no?
 - [Add a provider and its binding to the grant file](use-cases/broker-connect.md): how do I add one exchange provider and one binding to my grant file with one command, and never leave a file the broker would refuse?
