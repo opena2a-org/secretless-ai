@@ -2,7 +2,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { init } from '../init';
 import { RULES_FILENAME } from '../custom-rules';
-import { scan, emptySkips, unreadReason, matchedValueOf, lineValuesOf, scoredPathOf, envFileOperand, SOURCE_SKIP_REASONS, UNREAD_REASONS, MAX_FILES_LIMIT, type ScanFinding } from '../scan';
+import { scan, emptySkips, unreadReason, matchedValueOf, lineValuesOf, scoredPathOf, envFileOperand, SOURCE_SKIP_REASONS, UNREAD_REASONS, MAX_FILES_LIMIT, WORKTREE_DIRS, type ScanFinding } from '../scan';
 import { IGNORE_FILENAME } from '../secretlessignore';
 import { startsWithIgnoreHeader } from './ignore';
 import { scanToSarif } from '../sarif';
@@ -842,6 +842,80 @@ function offeredAsScanOneFile(filePath: string): boolean {
   return !SCAN_ONE_FILE_NAMES_NOT_OFFERED.has(name) && !IGNORE_FILE_NAME.test(name);
 }
 
+/**
+ * The main-tree path a path inside a worktree directory is a checkout of:
+ * the path with each `.worktrees/<name>` pair taken out, `/`-separated. Null
+ * for a path that is not inside one.
+ */
+function mainTreePathOf(file: string): string | null {
+  const parts = file.split(/[\\/]/);
+  const kept: string[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    // A worktree directory, the checkout's name, and a path inside it.
+    if (WORKTREE_DIRS.has(parts[i]) && i + 2 < parts.length) i += 1;
+    else kept.push(parts[i]);
+  }
+  return kept.length < parts.length ? kept.join('/') : null;
+}
+
+/** Whether two files under the scanned directory hold the same bytes. False when either cannot be read. */
+function sameBytes(projectDir: string, a: string, b: string): boolean {
+  const nodeFs = require('fs') as typeof import('fs');
+  const [fileA, fileB] = [path.resolve(projectDir, a), path.resolve(projectDir, b)];
+  try {
+    // Sizes first, so two files that differ in size are not read again.
+    if (nodeFs.statSync(fileA).size !== nodeFs.statSync(fileB).size) return false;
+    return nodeFs.readFileSync(fileA).equals(nodeFs.readFileSync(fileB));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The `--json` report with each worktree copy of a finding marked (#410). A
+ * tree holding linked git worktrees under `.worktrees/` reports a finding in a
+ * config or key file once in the main tree and once more in each checkout,
+ * and nothing said the later ones were the same file.
+ *
+ * A finding in `<dir>/.worktrees/<name>/<rest>` gets `duplicateOf`, the path
+ * of the main-tree finding, when `<dir>/<rest>` holds the same bytes and the
+ * report has a finding there with the same line, pattern and preview. A
+ * main-tree file read through a symlink is looked up by its `aliases` too, and
+ * `duplicateOf` is the path its finding is reported under.
+ *
+ * Every finding stays in the report, in its place, and the counts and the exit
+ * code are computed without this: a marked finding is still a credential on disk.
+ * A finding only in a worktree, or in a file that differs from the main one,
+ * is not marked. `summary.distinct` is `total` less the marked ones.
+ */
+function withWorktreeCopiesMarked<F extends ScanFinding, R extends { findings: F[]; summary: { total: number } }>(
+  projectDir: string,
+  report: R,
+): R & { findings: Array<F & { duplicateOf?: string }>; summary: R['summary'] & { distinct: number } } {
+  const key = (file: string, f: ScanFinding) => JSON.stringify([withSlashSeparators(file), f.line, f.patternId, f.preview]);
+  const inMainTree = new Map<string, F>();
+  for (const f of report.findings) {
+    for (const file of [f.file, ...(f.aliases ?? [])]) {
+      const k = key(file, f);
+      if (mainTreePathOf(file) === null && !inMainTree.has(k)) inMainTree.set(k, f);
+    }
+  }
+  const same = new Map<string, boolean>();
+  let copies = 0;
+  const findings = report.findings.map((f): F & { duplicateOf?: string } => {
+    const mainPath = mainTreePathOf(f.file);
+    const original = mainPath === null ? undefined : inMainTree.get(key(mainPath, f));
+    // Itself, when the main-tree path is a link into this worktree.
+    if (!original || original === f) return f;
+    const pair = JSON.stringify([f.file, original.file]);
+    if (!same.has(pair)) same.set(pair, sameBytes(projectDir, f.file, original.file));
+    if (!same.get(pair)) return f;
+    copies += 1;
+    return { ...f, duplicateOf: original.file };
+  });
+  return { ...report, findings, summary: { ...report.summary, distinct: report.summary.total - copies } };
+}
+
 export interface RunScanOptions {
   includeTests?: boolean;
   includeConfig?: boolean;
@@ -978,11 +1052,14 @@ export async function runScan(projectDir: string, options?: RunScanOptions): Pro
       notEnteredDirs: stats.skips.dirs,
       unscannedConfigFiles: stats.unscannedConfig.files,
     };
+    // Which findings are worktree copies of another, and how many are not.
+    const marked = withWorktreeCopiesMarked(projectDir, report);
     // SARIF is built from the same report, so the two formats cannot disagree
-    // about a finding, its validity answer included.
+    // about a finding, its validity answer included. Its results carry no
+    // `duplicateOf`; the summary on its run is the one `--json` prints.
     const document = options?.format === 'sarif'
-      ? scanToSarif({ version: report.version, projectDir, findings: report.findings, summary: report.summary })
-      : report;
+      ? scanToSarif({ version: marked.version, projectDir, findings: marked.findings, summary: marked.summary })
+      : marked;
     console.log(JSON.stringify(document, null, 2));
     // An incomplete scan is not a pass. `total: 0` with `truncated: true`, an
     // unreadable file, a file skipped for size, or a path the tree's own

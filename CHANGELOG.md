@@ -88,6 +88,22 @@ severity, confidence, counts and exit code. The text report prints its
 `(looks like a test fixture)` tag beside them, and SARIF output carries the
 same value, since both read this field. `src/scan.test.ts` covers it.
 
+**`scan --json` marks a worktree copy of a finding with `duplicateOf` and drops
+none (#410).** A tree holding git worktrees under `.worktrees/` reports a
+credential in a key or config file once in the main tree and once more in each
+checkout, and nothing said the later ones were the same file. A finding in
+`<dir>/.worktrees/<name>/<path>` now carries `duplicateOf`, the path of the
+finding in `<dir>/<path>`, when the two files hold the same bytes and that
+finding has the same line and pattern. When `<dir>/<path>` is a symlink the
+scan lists under `aliases`, `duplicateOf` is the path that finding is reported
+under. Every finding is still reported, the existing counts and the exit code
+are as they were, and the summary gains `distinct`: `total` less the marked
+findings. A finding only in a worktree, or in a worktree file that differs from
+the main one, is not marked. The text report is unchanged, and so are the
+results of `--format sarif`, whose run carries the same summary. The findings
+are built in `src/commands/core.ts`, `docs/scanning.md` says so, and
+`src/commands/scan-worktree-copies.test.ts` covers it.
+
 **A recording older than the quick-start capture fails a test.**
 `docs/vhs/record-init.sh` writes the sha256 of `docs/captures/quick-start.txt`
 to the recording's sidecar as `quickStartCaptureSha256`, and
