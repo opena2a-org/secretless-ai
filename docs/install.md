@@ -57,6 +57,8 @@ Upgrading the package changes nothing in your projects. Run `init` again in each
 secretless-ai init
 ```
 
+`init` leaves the git pre-commit hook as it is. [The pre-commit hook](#the-pre-commit-hook) below gives the command for it.
+
 What a second `init` does in such a project, checked by setting up a project with the published 0.22.1 and running `init` from the build of this repository (0.23.1), and against `src/init.ts`:
 
 - **Hook scripts.** `init` compares `.claude/hooks/secretless-guard.sh` and `.claude/hooks/secretless-output-check.cjs` with the text it writes. A missing script is created. One that differs is replaced, and its old bytes are kept in `~/.secretless-ai/replaced/` under a UTC timestamp and the file name. `init` cannot tell an older version's script from one you edited, so it keeps the copy either way and prints the start of its sha256 and the `git log` command that shows your own changes.
@@ -134,6 +136,58 @@ The Stop hook and prompt check commands name the copy of Secretless that wrote t
 `init` from the current copy rewrote both commands, and `status` then showed both as installed. When `init` runs from the npx cache, the commands name `npx --yes secretless-ai@` and the exact version that ran it (`src/hook-prefix.ts`), so they run that version until `init` is run again with the newer one.
 
 `verify` does not compare the hook scripts or the deny patterns with the version you run (`src/verify.ts` makes no such comparison): it checks that keys are usable but hidden from the AI. In the 0.22.1 project its output had no line about the hooks. Use `status` for a project after an upgrade.
+
+### The pre-commit hook
+
+`init` does not write or change the git pre-commit hook, and `status` has no row for it. In this package only `hook install` writes that file, and `hook status` reports on it (`src/git-hook.ts`), so the hook stays as it was written until `hook install` runs again.
+
+A pre-commit hook this version writes is pinned to the copy of Secretless that wrote it. To see what a project's hook runs, read the last line of `.git/hooks/pre-commit`, the one that ends in `scan-staged`:
+
+```bash
+tail -n 1 .git/hooks/pre-commit
+```
+
+The line has one of three forms. Each was checked by writing the hook with the published 0.22.1 or with the build of this repository (0.23.1), and against `src/hook-prefix.ts`:
+
+- **Two paths.** Written by `hook install` from an installed copy or a build. The line ends in the node binary and the `cli.js` of that copy as quoted absolute paths, after a test that the `cli.js` file is there. From a copy of the build in a temporary folder, the end of the line:
+
+  ```
+  '/opt/homebrew/bin/node' '/private/tmp/secretless-hook-demo/new/node_modules/secretless-ai/dist/cli.js' scan-staged
+  ```
+
+  This form holds no version number: the hook runs whatever is at that path. Run the two quoted paths with `--version` after them to print the version. An upgrade that puts the newer version at the same path changes what the hook runs, and one that moves or removes the file leaves a hook that blocks each commit, as shown below. Which of the two each upgrade command above does was not checked for this page.
+- **An exact version.** Written by `hook install` from a copy in npm's npx cache, which npm may remove. The line names the version that wrote it, and upgrading the package does not change it:
+
+  ```
+  npm_config_offline=true npx --yes secretless-ai@0.23.1 scan-staged
+  ```
+
+  This line came from a copy of the build placed under a directory named `_npx`, the name `src/hook-prefix.ts` knows the cache by. `npx` itself was not run to write it, and the `npx` form of the command below was not run for this page.
+- **No pin.** The published 0.22.1 wrote `npx secretless-ai scan-staged`, which names no copy and no version, so `npx` chooses one at each commit. In the project checked here it found none and printed `npm warn exec The following package was not found and will be installed: secretless-ai@0.23.0` before the scan ran.
+
+To move the hook to the version you now run, run `hook install` with that version in the project:
+
+```bash
+secretless-ai hook install                       # with npx: npx secretless-ai@latest hook install
+```
+
+When the hook there is one Secretless wrote, in any of the three forms, `hook install` writes the whole file again, prints `Pre-commit hook updated.` and exits 0. It keeps no copy of the old file, so a line you added to the hook is gone. It does the same when the hook is already the one it writes. `hook install` tells its own hook by a comment that 0.22.1 and this build both write on the second line of the file. A pre-commit hook without that comment is left as it is: `hook install` prints `A pre-commit hook already exists (not from secretless). Append this line to it:` with the line it would have written, and exits 1.
+
+When the copy that a hook names by path is gone, the hook stops the commit with exit code 1 and one line. In a project whose hook named a copy that was then deleted:
+
+```
+secretless-ai: pre-commit scanner not found at /private/tmp/secretless-hook-demo/gone/node_modules/secretless-ai/dist/cli.js. Reinstall: npx secretless-ai hook install
+```
+
+`hook status` from the 0.23.1 copy then printed:
+
+```
+  Pre-commit hook: installed, target missing: /private/tmp/secretless-hook-demo/gone/node_modules/secretless-ai/dist/cli.js
+  Verify: ls -l /private/tmp/secretless-hook-demo/gone/node_modules/secretless-ai/dist/cli.js
+  Fix:    npx secretless-ai hook install
+```
+
+`hook install` from the 0.23.1 copy printed `Pre-commit hook updated.`, and the next commit passed. In every other case here `hook status` printed `Pre-commit hook: installed`, for all three forms, and it names no version, so read the line.
 
 ### Stored secrets and settings outside projects
 
