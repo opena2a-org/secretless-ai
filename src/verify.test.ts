@@ -5,7 +5,7 @@ import * as os from 'os';
 
 // Mock transcript module so unit tests don't scan real ~/.claude/projects/
 vi.mock('./transcript', () => ({
-  discoverTranscripts: () => [],
+  findTranscripts: () => ({ files: [], notRead: [] }),
   scanTranscriptFile: () => ({ findings: [], redactedLines: null }),
 }));
 

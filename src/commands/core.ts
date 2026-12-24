@@ -9,6 +9,7 @@ import { scanToSarif } from '../sarif';
 import { checkFindings, summarizeValidity, stateLabel, type ProbeDeps, type ValidityResult, type ValidityState } from '../validity';
 import { status, protection, USER_SETTINGS_PATH, type HookScript } from '../status';
 import { verify, type VerifyResult } from '../verify';
+import type { TranscriptNotRead } from '../transcript';
 import { toolDisplayName, toolEnforcement, AIDER_IGNORE_FILE, type AITool, type Enforcement } from '../detect';
 import { doctor, quickDiagnosis, fixProfiles, noKeysFinding, type StoreCount } from '../doctor';
 import { SecretStore } from '../secret-store';
@@ -1974,16 +1975,33 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
   // "Transcripts clean (8850 files scanned)" alongside `clean --dry-run` finding
   // 882 credentials in 168 of those files. Say what was read, and say what was
   // not, the same way the scan coverage warnings do.
+  //
+  // With a path not read, the files that were read are not "the most recent",
+  // and "Transcripts clean" would cover the one nobody opened.
+  const unreadTranscripts = tp.transcriptsNotRead?.length ?? 0;
+  const scannedPlural = tp.transcriptFilesScanned === 1 ? '' : 's';
+  const sample = unreadTranscripts > 0
+    ? `${tp.transcriptFilesScanned} recent transcript${scannedPlural} that ${tp.transcriptFilesScanned === 1 ? 'was' : 'were'} read`
+    : `${tp.transcriptFilesScanned} most recent transcript${scannedPlural}`;
   if (tp.transcriptSecretsFound > 0) {
-    addRow({ glyph: '⚠', label: `${tp.transcriptSecretsFound} credential${tp.transcriptSecretsFound === 1 ? '' : 's'} in the ${tp.transcriptFilesScanned} most recent transcript${tp.transcriptFilesScanned === 1 ? '' : 's'}`, action: 'secretless-ai clean' });
+    addRow({ glyph: '⚠', label: `${tp.transcriptSecretsFound} credential${tp.transcriptSecretsFound === 1 ? '' : 's'} in the ${sample}`, action: 'secretless-ai clean' });
   } else if (tp.transcriptFilesScanned > 0 && tp.transcriptFilesScanned < tp.transcriptFiles) {
     addRow({
       glyph: '✓',
-      label: `No credentials in the ${tp.transcriptFilesScanned} most recent transcripts (${tp.transcriptFiles} found; the rest were not read)`,
+      label: `No credentials in the ${sample} (${tp.transcriptFiles} found; the rest were not read)`,
       action: 'secretless-ai clean --dry-run',
     });
+  } else if (unreadTranscripts > 0 && tp.transcriptFilesScanned > 0) {
+    addRow({ glyph: '✓', label: `No credentials in the ${sample}` });
   } else if (tp.transcriptFilesScanned > 0) {
     addRow({ glyph: '✓', label: `Transcripts clean (${tp.transcriptFilesScanned} file${tp.transcriptFilesScanned === 1 ? '' : 's'} scanned)` });
+  }
+  if (unreadTranscripts > 0) {
+    addRow({
+      glyph: '⚠',
+      label: `${describeTranscriptsNotRead(unreadTranscripts)}, so not known to be clean`,
+      action: 'secretless-ai clean --dry-run',
+    });
   }
 
   // Exposed stored secrets not yet rotated (#236). A redacted transcript does
@@ -2067,7 +2085,8 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
       // `stopHookTargetMissing`: the node or CLI file the installed Stop hook
       // names and that is gone, so the hook cleans nothing; null otherwise.
       // `promptCheckTargetMissing`: the same for the prompt check, which then
-      // refuses nothing.
+      // refuses nothing. `transcriptsNotRead`: each transcript path that was
+      // not read, with the reason; absent when there is none.
       transcriptProtection: tp,
       // Null when the metadata file could not be read, never 0 (#236).
       exposuresOpen: s.exposuresOpen,
@@ -2246,6 +2265,13 @@ export function runVerify(projectDir: string, showAll = false): number {
     }
   }
 
+  // List the transcripts that were not read, as `clean` lists them.
+  const notRead = result.transcriptsNotRead ?? [];
+  if (notRead.length > 0) {
+    console.log();
+    for (const line of transcriptsNotReadLines(notRead)) console.log(line);
+  }
+
   // Surface suppressed placeholders BEFORE the verdict, so a green pass is never silent
   // over a value verify chose to hide (a real key whose body contains a token like
   // `sample`/`xxx`, or a real key on a `# example` line, is suppressed by the shared
@@ -2259,6 +2285,19 @@ export function runVerify(projectDir: string, showAll = false): number {
 
   // Verdict
   console.log();
+  if (notRead.length > 0 && setVars.length > 0
+    && result.exposedInContext.length === 0 && result.exposedInTranscripts.length === 0) {
+    // Nothing was found, and a transcript was not read: neither PASS nor a
+    // finding. The backend that was not read is named here too (#182).
+    const backend = unsupported ? ` and backend ${describeUnsupportedBackend(unsupported)} was not read` : '';
+    console.log(`  ${c.boldYellow('NOT CHECKED')} ${c.yellow(`No credentials found in what was read, but ${describeTranscriptsNotRead(notRead.length)}${backend}, so this is not a pass.`)}`);
+    if (unsupported) {
+      console.log(divider('Next Steps'));
+      console.log(`  ${c.cyan('Fix:')} npx secretless-ai backend set local`);
+    }
+    console.log();
+    return 1;
+  }
   if (result.passed && unsupported) {
     console.log(`  ${c.boldYellow('NOT CHECKED')} ${c.yellow(`No credentials found in AI context or transcripts, but backend ${describeUnsupportedBackend(unsupported)} was not read, so this is not a pass.`)}`);
     console.log(divider('Next Steps'));
@@ -2336,7 +2375,38 @@ function describeFilesRead(result: VerifyResult): string {
   const read: string[] = [...result.filesRead];
   const n = result.transcriptsRead;
   if (n > 0) read.push(`${n} recent transcript${n === 1 ? '' : 's'}`);
-  return read.length > 0 ? `files read: ${read.join(', ')}` : 'files read: none (no AI context file or transcript found)';
+  if (read.length > 0) return `files read: ${read.join(', ')}`;
+  // A transcript that could not be read was found, so "none found" is untrue.
+  return result.transcriptsNotRead?.length ? 'files read: none' : 'files read: none (no AI context file or transcript found)';
+}
+
+/** `1 transcript path was not read`, for a `status` row and a `verify` verdict. */
+function describeTranscriptsNotRead(n: number): string {
+  return n === 1 ? '1 transcript path was not read' : `${n} transcript paths were not read`;
+}
+
+/**
+ * @internal The lines `clean` and `verify` print for each transcript file or
+ * directory that could not be read and each symbolic link that is not
+ * followed, with the reason and a command that shows it. A file that could not
+ * be opened was counted as read and the other two were passed over without a
+ * word, so a clean verdict covered all three.
+ */
+export function transcriptsNotReadLines(notRead: readonly TranscriptNotRead[]): string[] {
+  const n = notRead.length;
+  return [
+    `  Not read: ${n} path${n > 1 ? 's' : ''}, so not known to be clean:`,
+    ...notRead.flatMap((entry) => [
+      `    ${escapePathForDisplay(displayDir(entry.path))}  ${entry.state} (${entry.reason})`,
+      `      Verify: ls -ld ${pathOperand(entry.path)}`,
+    ]),
+  ];
+}
+
+/** @internal A directory as the user reads it: the home directory shown as `~`. */
+export function displayDir(dir: string): string {
+  const home = os.homedir();
+  return dir === home || dir.startsWith(home + path.sep) ? '~' + dir.slice(home.length) : dir;
 }
 
 /**

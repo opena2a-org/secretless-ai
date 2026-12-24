@@ -6,7 +6,7 @@ import { startWatch, stopWatch, isWatchRunning, watchStatus, installWatcher, uni
 import type { InstallWatcherResult, WatchStatus } from '../watch';
 import { askOnTerminal } from './secrets';
 import { scanHistory, cleanHistory, HISTORY_LINES_NOT_READ, MAX_LINES as HISTORY_MAX_LINES, type HistoryScanResult } from '../history';
-import { pathOperand, shellQuote } from './core';
+import { displayDir, pathOperand, shellQuote, transcriptsNotReadLines } from './core';
 import { CLI, CLI_BARE, VERSION } from './utils';
 import { escapeForDisplay, escapePathForDisplay } from '../display-safe';
 import { EXIT_USAGE } from '../argv';
@@ -34,20 +34,10 @@ function reportLinesNotRead(result: CleanResult): void {
   console.log(`  Verify:   awk 'length($0) > ${MAX_LINE_SIZE} { print FNR ": " length($0) }' ${shellQuote(result.linesNotRead[0].path)}\n`);
 }
 
-/**
- * Name each transcript file or directory `clean` could not read and each
- * symbolic link it does not follow, with the reason and a command that shows
- * it. A file it could not open was counted as read and the other two were
- * passed over without a word, so "Transcripts are clean" covered all three.
- */
+/** List what `clean` could not read or did not follow, if there is any. */
 function reportTranscriptsNotRead(result: CleanResult): void {
-  const n = result.notRead.length;
-  if (n === 0) return;
-  console.log(`  Not read: ${n} path${n > 1 ? 's' : ''}, so not known to be clean:`);
-  for (const entry of result.notRead) {
-    console.log(`    ${escapePathForDisplay(displayDir(entry.path))}  ${entry.state} (${entry.reason})`);
-    console.log(`      Verify: ls -ld ${pathOperand(entry.path)}`);
-  }
+  if (result.notRead.length === 0) return;
+  for (const line of transcriptsNotReadLines(result.notRead)) console.log(line);
   console.log();
 }
 
@@ -308,12 +298,6 @@ export async function runClean(args: string[], options: RunCleanOptions = {}): P
     return 1;
   }
   return exitCode;
-}
-
-/** A directory as the user reads it: the home directory shown as `~`. */
-function displayDir(dir: string): string {
-  const home = os.homedir();
-  return dir === home || dir.startsWith(home + path.sep) ? '~' + dir.slice(home.length) : dir;
 }
 
 /** `(watching A, B)`, for a status line. */

@@ -25,10 +25,10 @@ const FAKE_TRANSCRIPTS = Array.from({ length: DISCOVERED }, (_, i) => `/fake/tra
 const filesActuallyRead: string[] = [];
 
 vi.mock('./transcript', () => ({
-  discoverTranscripts: () => FAKE_TRANSCRIPTS,
+  findTranscripts: () => ({ files: FAKE_TRANSCRIPTS, notRead: [] }),
   scanTranscriptFile: (file: string) => {
     filesActuallyRead.push(file);
-    return { findings: [], redacted: '' };
+    return { findings: [], redacted: '', notRead: null };
   },
 }));
 
@@ -60,7 +60,7 @@ describe('status transcript scope', () => {
 
   it('reads the most recent transcripts, which is what the output claims', async () => {
     await status(dir);
-    // discoverTranscripts sorts by mtime descending, so "most recent" is the
+    // findTranscripts sorts by mtime descending, so "most recent" is the
     // head of the list. If that ever changes, the wording in the status row
     // becomes false and this fails.
     expect(filesActuallyRead).toEqual(FAKE_TRANSCRIPTS.slice(0, TRANSCRIPT_SAMPLE_SIZE));

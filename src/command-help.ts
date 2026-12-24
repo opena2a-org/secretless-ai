@@ -217,8 +217,9 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
     notes: [
       'Exits 0 when an API key is set in the environment and no credential is',
       'found in AI context or a transcript. Exits 1 when one is found there, when',
-      'no API key is set in the environment (there is then nothing to verify), or',
-      'when [dir] is missing or cannot be opened. A refused command line exits 2.',
+      'a transcript could not be read or is a symbolic link, which is not followed,',
+      'when no API key is set in the environment (there is then nothing to verify),',
+      'or when [dir] is missing or cannot be opened. A refused command line exits 2.',
     ],
   },
   'scan-staged': {

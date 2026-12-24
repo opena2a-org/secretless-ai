@@ -7,7 +7,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { detectAITools, type AITool, type Enforcement } from './detect';
 import { scan, newScanStats, coverageIncomplete } from './scan';
-import { discoverTranscripts, scanTranscriptFile } from './transcript';
+import { findTranscripts, scanTranscriptFile, type TranscriptNotRead } from './transcript';
 import { isWatchRunning } from './watch';
 import { watchStatus } from './watch-state';
 import { defaultAnnotationsPath, readAnnotations } from './secret-annotations';
@@ -222,6 +222,13 @@ export interface StatusResult {
      */
     transcriptFilesScanned: number;
     transcriptSecretsFound: number;
+    /**
+     * Transcript files and directories that could not be read and symbolic
+     * links that are not followed, as `clean` reports them. A file is opened
+     * only when it is in the sample, so an older one that cannot be opened is
+     * not here. Absent when there is none.
+     */
+    transcriptsNotRead?: TranscriptNotRead[];
   };
   /**
    * Stored secrets with an open exposure: recorded by `secret exposed`, `clean`
@@ -473,8 +480,9 @@ export async function status(projectDir: string, options?: { homeDir?: string })
 
   // Transcript protection metrics
   try {
-    const transcripts = discoverTranscripts();
-    const jsonlFiles = transcripts.filter(f => f.endsWith('.jsonl'));
+    const found = findTranscripts();
+    const notRead = [...found.notRead];
+    const jsonlFiles = found.files.filter(f => f.endsWith('.jsonl'));
     result.transcriptProtection.transcriptFiles = jsonlFiles.length;
     result.transcriptProtection.watcherRunning = isWatchRunning();
     // The directories come from the PID file the running watcher wrote (#237).
@@ -484,15 +492,20 @@ export async function status(projectDir: string, options?: { homeDir?: string })
 
     // Sample the most recent transcripts so `status` stays sub-second — a full
     // pass over every transcript takes tens of seconds and belongs in `clean`.
-    // `discoverTranscripts` sorts by mtime descending, so these really are the
+    // `findTranscripts` sorts by mtime descending, so these really are the
     // most recent. The count of what was read is recorded and reported: a zero
     // over three files is not a statement about the other 8847.
     const recentFiles = jsonlFiles.slice(0, TRANSCRIPT_SAMPLE_SIZE);
     for (const file of recentFiles) {
-      const { findings: transcriptFindings } = scanTranscriptFile(file, true);
+      const { findings: transcriptFindings, notRead: unread } = scanTranscriptFile(file, true);
+      if (unread) {
+        notRead.push(unread);
+        continue;
+      }
       result.transcriptProtection.transcriptSecretsFound += transcriptFindings.length;
       result.transcriptProtection.transcriptFilesScanned += 1;
     }
+    if (notRead.length > 0) result.transcriptProtection.transcriptsNotRead = notRead;
   } catch {
     // Transcript scanning is best-effort
   }
