@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+**The release workflow publishes the reviewed tarball by a path that starts
+with `./`.** The digest check, the publish step and the verification after it
+each read `./tarball/<name>`, which the package manager opens as a file. They
+read `tarball/<name>`, a form it takes as a repository shorthand, so the
+publish step would have failed. What is packed and published does not change.
+`src/release-workflow.test.ts` fails when a value handed to the publish command
+does not start with `./` or `/`.
+
 **`scopeCheck` is a policy constraint again, and it denies.** A broker rule
 with `"scopeCheck": true` allows a resolve only while the credential holds no
 permission its stored baseline lacks. On each resolve the broker looks up the

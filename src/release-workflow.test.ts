@@ -143,6 +143,41 @@ function guardScript(job: string): string {
     .join('\n');
 }
 
+/** Every value a block's `env:` entries give to `name`, unquoted. */
+function envValues(block: string, name: string): string[] {
+  return [...block.matchAll(new RegExp(`^ +${name}: *(.*)$`, 'gm'))].map((m) =>
+    m[1].trim().replace(/^(['"])(.*)\1$/, '$2'),
+  );
+}
+
+/**
+ * Every value handed to `npm publish`. A literal argument is returned as it is
+ * written. An environment variable stands for each value the job's steps give
+ * it, so the steps that check the tarball are held to the path that is
+ * published. A publish whose argument is absent, or is a variable its own step
+ * does not set, yields '' and so never passes as a path.
+ */
+function publishTargets(workflow: string): string[] {
+  const targets: string[] = [];
+  for (const jobId of jobIds(workflow)) {
+    const job = jobBlock(workflow, jobId);
+    for (const step of stepBlocks(job)) {
+      for (const [, args] of step.matchAll(/\bnpm publish\b(.*)$/gm)) {
+        const words = args.trim().split(/\s+/).map((word) => word.replace(/^(['"])(.*)\1$/, '$2'));
+        const target = words.find((word) => !word.startsWith('-')) ?? '';
+        const variable = /^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$/.exec(target);
+        if (variable === null) {
+          targets.push(target);
+        } else {
+          if (envValues(step, variable[1]).length === 0) targets.push('');
+          targets.push(...envValues(job, variable[1]));
+        }
+      }
+    }
+  }
+  return targets;
+}
+
 // ---------------------------------------------------------------------------
 // SLS-06.AC1 — the split release path
 // ---------------------------------------------------------------------------
@@ -214,6 +249,22 @@ describe('release.yml is split into build, tarball review and publish', () => {
     expect(jobPermissions(publish)).toEqual(['id-token: write']);
     expect(publish).not.toContain('actions/checkout');
     expect(publish).toContain('run: npm publish "$TARBALL" --provenance --access public');
+  });
+
+  it('SLS-06.AC1 every value handed to npm publish is a file path that starts with ./ or /', () => {
+    // npm reads a bare `directory/name` argument as a repository shorthand and
+    // never opens the file. Only a leading ./ or / makes it a path.
+    const isFilePath = (target: string) => /^\.?\//.test(target);
+    const targets = publishTargets(RELEASE);
+    // The digest check, the publish and the verification after it.
+    expect(targets).toHaveLength(3);
+    expect(targets.filter((target) => !isFilePath(target))).toEqual([]);
+
+    // The reading catches the bare form, through the variable and written out.
+    const bare = publishTargets(RELEASE.replace(/TARBALL: \.\/tarball\//g, 'TARBALL: tarball/'));
+    expect(bare.map(isFilePath)).toEqual([false, false, false]);
+    const literal = publishTargets(RELEASE.replace('npm publish "$TARBALL"', 'npm publish tarball/x.tgz'));
+    expect(literal).toEqual(['tarball/x.tgz']);
   });
 
   it('SLS-06.AC1 no job other than publish carries id-token: write', () => {
