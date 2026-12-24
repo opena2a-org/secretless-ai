@@ -18,7 +18,7 @@ import * as path from 'path';
  */
 
 vi.mock('./transcript', () => ({
-  discoverTranscripts: () => [],
+  findTranscripts: () => ({ files: [], notRead: [] }),
   scanTranscriptFile: () => ({ findings: [], redacted: '' }),
 }));
 

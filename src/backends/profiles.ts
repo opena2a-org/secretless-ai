@@ -154,6 +154,11 @@ export function setProfileFlag(name: string | undefined): void {
   profileFlag = name;
 }
 
+/** The `--profile` value of this run, or undefined when none was given. */
+export function profileFlagValue(): string | undefined {
+  return profileFlag;
+}
+
 /** A profile that could not be resolved. Commands print it and exit non-zero. */
 export class ProfileSelectionError extends Error {
   constructor(message: string) {

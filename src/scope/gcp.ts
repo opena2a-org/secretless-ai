@@ -11,7 +11,7 @@
  */
 
 import * as crypto from 'crypto';
-import type { ScopeProvider } from './types';
+import type { DiscoverOptions, ScopeProvider } from './types';
 
 /**
  * AI-relevant GCP permissions to probe.
@@ -228,26 +228,29 @@ export class GCPScopeProvider implements ScopeProvider {
     this.credential = credential;
   }
 
-  async discover(credential?: string): Promise<string[]> {
+  async discover(credential?: string, options?: DiscoverOptions): Promise<string[]> {
     const cred = credential ?? this.credential;
     const key = parseServiceAccountKey(cred);
     this.key = key;
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const signal = options?.signal
+      ? AbortSignal.any([controller.signal, options.signal])
+      : controller.signal;
 
     try {
       const accessToken = await getAccessToken(
         key.client_email,
         key.private_key,
-        controller.signal,
+        signal,
       );
 
       const grantedPermissions = await testIamPermissions(
         key.project_id,
         accessToken,
         AI_RELEVANT_PERMISSIONS,
-        controller.signal,
+        signal,
       );
 
       return grantedPermissions.sort();

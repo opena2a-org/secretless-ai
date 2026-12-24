@@ -17,6 +17,6 @@
     "resolveJsonModule": true,
     "moduleResolution": "node16"
   },
-  "include": ["src/**/*"],
+  "include": ["src/**/*", "src/sbom.cdx.json"],
   "exclude": ["node_modules", "dist", "src/**/*.test.ts", "src/**/*.test-support.ts"]
 }

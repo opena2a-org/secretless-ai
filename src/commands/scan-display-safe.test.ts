@@ -485,7 +485,8 @@ describe('scan prints names and excerpts from the repository escaped', () => {
 
     expectNoControlBytes();
     const text = out.join('\n');
-    expect(text).toContain('         cfg\\e]52;c;ZXZpbA==\\x07/app.ts:1');
+    // The scan root lies outside the shell's cwd, so the file is named by its full path.
+    expect(text).toContain(`         ${dir.split(path.sep).join('/')}/cfg\\e]52;c;ZXZpbA==\\x07/app.ts:1`);
     expect(text).toContain('[GitHub Token REDACTED]"; // \\e[2K');
     expect(out).toContain('         Context (generated, unverified): A token in cfg\\e]52;c;ZXZpbA==\\x07 grants repository access.');
     // The second line of the generated text sits under the block's indent.

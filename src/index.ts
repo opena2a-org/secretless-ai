@@ -15,7 +15,7 @@ export { verify, type VerifyResult } from './verify';
 export { detectAITools, toolDisplayName, type AITool, type Enforcement } from './detect';
 export { CREDENTIAL_PATTERNS, SECRET_FILE_PATTERNS, CONFIG_FILES, CREDENTIAL_PREFIX_QUICK_CHECK, type CredentialPattern } from './patterns';
 export { loadSecretlessIgnore, buildMatcher, DEFAULT_IGNORE_PATTERNS, type IgnoreMatcher, type LoadOptions as IgnoreLoadOptions } from './secretlessignore';
-export { cleanTranscripts, discoverTranscripts, defaultTranscriptDir, type CleanResult, type CleanOptions, type TranscriptFinding } from './transcript';
+export { cleanTranscripts, discoverTranscripts, defaultTranscriptDir, type CleanResult, type CleanOptions, type TranscriptFinding, type TranscriptNotRead } from './transcript';
 export { startWatch, stopWatch, isWatchRunning, watchStatus, installWatcher, resolveWatchDirs, type WatchStatus, type InstallWatcherResult } from './watch';
 export {
   checkPromptText, matchedPatterns, storedValuesIn, refusalReason, promptTextOf, runPromptCheck,
@@ -47,7 +47,7 @@ export {
 // Secret management
 export { SecretStore, type SecretStoreOptions } from './secret-store';
 export { runWithSecrets, type RunOptions } from './run';
-export { parseEnvFile, importEnvFile, detectEnvFiles, type EnvEntry, type ImportResult } from './env-import';
+export { parseEnvFile, importEnvFile, importEnvFiles, detectEnvFiles, EnvImportError, type EnvEntry, type ImportResult, type FileImport } from './env-import';
 export { parseManifest, readManifest, checkManifest, type ManifestEntry, type ManifestCheck } from './manifest';
 export { runSetup, type SetupOptions, type SetupResult } from './setup';
 export { installPreCommitHook, uninstallPreCommitHook, isHookInstalled } from './git-hook';
@@ -55,10 +55,11 @@ export { scanStagedFiles } from './scan-staged';
 
 // Scope discovery
 export {
-  discoverScope, detectProvider, createScopeProvider,
+  discoverScope, detectProvider, createScopeProvider, lookUpScope,
   GCPScopeProvider, AWSScopeProvider, VaultScopeProvider,
   saveBaseline, loadBaseline, listBaselines, compareToBaseline, resetBaseline,
   type ScopeBaseline, type ScopeCheckResult, type ScopeProvider,
+  type ScopeLookup, type DiscoverOptions,
 } from './scope';
 
 // Shell history scanning
@@ -85,6 +86,17 @@ export {
   type CredentialEvent, type CredentialEventAnchor, type CredentialEventType, type AlertLevel,
 } from './broker';
 
+// Kept for callers of the package entry. A grant file chooses its provider's adapter by name
+// (`adapter` and `adapterOptions`), so the core exports no vendor's factory.
+import {
+  createOktaExchangeProvider as adapterFactory,
+  type OktaAdapterOptions as AdapterFactoryOptions,
+} from './broker/cpi/adapters/okta';
+/** @deprecated Name the adapter in the grant file instead: `"adapter"` and `"adapterOptions"`. */
+export const createOktaExchangeProvider = adapterFactory;
+/** @deprecated Name the adapter in the grant file instead: `"adapter"` and `"adapterOptions"`. */
+export type OktaAdapterOptions = AdapterFactoryOptions;
+
 // Phantom references (secret:// URI scheme)
 export {
   parseSecretRef, isSecretRef, findSecretRefs, buildSecretRef,
@@ -103,7 +115,7 @@ export {
 // only their types are re-exported here, via ./broker.
 export {
   GrantPolicy, EphemeralWorker, HttpsDownstreamCaller, GrantResolver,
-  ExchangeProvider, HttpsTokenExchangeTransport, createOktaExchangeProvider,
+  ExchangeProvider, HttpsTokenExchangeTransport, TokenExchangeRefusedError,
   MapProviderRegistry, mintBrokerAssertion, generateBrokerSigningKey, brokerPublicJwk,
   mintBrokerAssertionMlDsa65, mintHybridBrokerAssertion, generateBrokerPqcSigningKey,
   brokerPublicAkpJwk,
@@ -117,7 +129,7 @@ export {
   type CpiMode, type ResourceBinding, type ScopedCredential,
   type CredentialProvider, type ProviderRegistry,
   type ExchangeProviderConfig, type TokenExchangeRequest, type TokenExchangeResponse,
-  type TokenExchangeTransport, type OktaAdapterOptions, type BrokerSigningKey,
+  type TokenExchangeTransport, type BrokerSigningKey,
   type BrokerPqcSigningKey, type PqcMintOptions, type JwsGeneralJson,
 } from './broker';
 

@@ -8,7 +8,7 @@
  * Zero SDK dependency -- raw fetch calls to the Vault HTTP API.
  */
 
-import type { ScopeProvider } from './types';
+import type { DiscoverOptions, ScopeProvider } from './types';
 
 /** Vault paths relevant to credential and secret management. */
 const VAULT_PROBE_PATHS = [
@@ -53,7 +53,7 @@ export class VaultScopeProvider implements ScopeProvider {
     this.token = token ?? process.env.VAULT_TOKEN ?? '';
   }
 
-  async discover(): Promise<string[]> {
+  async discover(_credential?: string, options?: DiscoverOptions): Promise<string[]> {
     if (!this.addr) {
       throw new Error('VAULT_ADDR not set');
     }
@@ -63,6 +63,9 @@ export class VaultScopeProvider implements ScopeProvider {
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const signal = options?.signal
+      ? AbortSignal.any([controller.signal, options.signal])
+      : controller.signal;
 
     try {
       const url = `${this.addr.replace(/\/$/, '')}/v1/sys/capabilities-self`;
@@ -75,7 +78,7 @@ export class VaultScopeProvider implements ScopeProvider {
           'User-Agent': 'secretless-ai-scope/1.0',
         },
         body: JSON.stringify({ paths: VAULT_PROBE_PATHS }),
-        signal: controller.signal,
+        signal,
       });
 
       if (response.status === 403) {
@@ -88,6 +91,12 @@ export class VaultScopeProvider implements ScopeProvider {
       }
 
       const body = await response.json() as CapabilitiesSelfResponse;
+      if (options?.requireComplete) {
+        const answered = body.data ?? body.capabilities ?? {};
+        if (!VAULT_PROBE_PATHS.every(p => Array.isArray(answered[p]))) {
+          throw new Error('Vault capabilities-self did not answer for every path it was asked about');
+        }
+      }
       return capabilitiesToPermissions(body);
     } finally {
       clearTimeout(timeout);

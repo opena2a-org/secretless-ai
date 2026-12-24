@@ -19,7 +19,8 @@
 # stop with exit 1 and npm's error code. For either build the sidecar records commit, the commit
 # HEAD names when the render starts; a packed build is packed from that commit. It records
 # prerelease false for the published build and for a pack of the commit the tag v<version> names,
-# and true for any other pack.
+# and true for any other pack. It also records the sha256 docs/captures/quick-start.txt had when the
+# render started, so src/recording-sidecar.test.ts can tell when that capture has changed since.
 #
 # The hostname is `laptop`. The tape's hidden setup creates the fixture with setup-fixture.sh, a new
 # project directory and a new empty home directory, and the tool runs in them. The image carries no
@@ -92,6 +93,10 @@ render_in_container() {
   fi
   if [ "${PRERELEASE:-}" != "true" ] && [ "${PRERELEASE:-}" != "false" ]; then
     echo "record-init.sh: PRERELEASE is '${PRERELEASE:-}', not the true or false the host passes; not recording." >&2
+    exit 1
+  fi
+  if ! [[ "${QUICK_START_CAPTURE_SHA256:-}" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "record-init.sh: QUICK_START_CAPTURE_SHA256 is '${QUICK_START_CAPTURE_SHA256:-}', not the sha256 of docs/captures/quick-start.txt the host passes; not recording." >&2
     exit 1
   fi
   if ! grep -qF "setup-fixture.sh $FIXTURE_PROJECT $FIXTURE_HOME && cd $FIXTURE_PROJECT && export HOME=$FIXTURE_HOME" "$TAPE"; then
@@ -301,6 +306,8 @@ const out = {
   // The commit HEAD named on the host when the render started, whichever build the recording shows.
   commit: env.COMMIT,
   ...build,
+  // The sha256 of docs/captures/quick-start.txt on the host when the render started.
+  quickStartCaptureSha256: env.QUICK_START_CAPTURE_SHA256,
   fixtureScript: "docs/vhs/setup-fixture.sh",
   fixturePath: env.FIXTURE_PROJECT,
   fixtureHome: env.FIXTURE_HOME,
@@ -361,6 +368,9 @@ if [ "$FIXTURE_UNCOMMITTED_CHANGES" != "0" ]; then
   echo "record-init.sh: git status reports uncommitted changes to $FIXTURE_SCRIPT ($FIXTURE_STATUS); commit them and run again." >&2
   exit 1
 fi
+
+# The container mounts docs/vhs only, so the hash of the quick-start capture is taken here.
+QUICK_START_CAPTURE_SHA256="$(sha256_of "$REPO_ROOT/docs/captures/quick-start.txt")"
 
 DOCKER="${DOCKER:-docker}"
 VERSION="$(node -p "require(process.argv[1]).version" "$REPO_ROOT/package.json")"
@@ -458,6 +468,7 @@ fi
   -e FIXTURE_SHA="$FIXTURE_SHA" \
   -e FIXTURE_UNCOMMITTED_CHANGES="$FIXTURE_UNCOMMITTED_CHANGES" \
   -e COMMIT="$COMMIT" \
+  -e QUICK_START_CAPTURE_SHA256="$QUICK_START_CAPTURE_SHA256" \
   -e NPM_INTEGRITY="$NPM_INTEGRITY" \
   -e PACKED_FROM_COMMIT="$PACKED_FROM_COMMIT" \
   -e PACKED_TARBALL_SHA256="$PACKED_TARBALL_SHA256" \

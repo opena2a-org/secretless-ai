@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { isKnownExample, findRealMatch, scan, fixFor, isEnvFile, countDirsEntered, newScanStats, type ScanStats } from './scan';
+import { isKnownExample, findRealMatch, scan, fixFor, isEnvFile, countDirsEntered, newScanStats, type ScanFinding, type ScanStats } from './scan';
 import { CREDENTIAL_PATTERNS } from './patterns';
 import { buildMatcher, loadSecretlessIgnore } from './secretlessignore';
 
@@ -773,6 +774,17 @@ describe('scan() — an explicitly named FILE is scanned (release-test P1)', () 
   it('a file with no credential is still clean', () => {
     const dir = tmpProjectWith({ 'clean.js': 'const x = 1;\n' });
     expect(scan(path.join(dir, 'clean.js'), { scanGlobal: false })).toEqual([]);
+  });
+
+  it('a directory scan reads README.md, as naming the file does (#410)', () => {
+    // `scan README.md` found the key; a scan of its directory skipped the file
+    // as an unsupported file type and reported the tree clean.
+    const dir = tmpProjectWith({ 'README.md': `Set OPENAI_API_KEY=${KEY}\n`, 'docs/README.md': `key: ${KEY}\n` });
+    expect(scan(path.join(dir, 'README.md'), { scanGlobal: false }).length).toBe(1);
+    const stats = newScanStats();
+    const findings = scan(dir, { scanGlobal: false }, stats);
+    expect(findings.map((f) => f.file).sort()).toEqual(['README.md', path.join('docs', 'README.md')]);
+    expect(stats.skips?.files.map((f) => f.path) ?? []).not.toContain('README.md');
   });
 });
 
@@ -1749,5 +1761,77 @@ describe('scan: each credential on a line is its own finding (#471)', () => {
 
     expect(findings.map(f => f.patternId)).toEqual(['npm']);
     expect(stats.placeholdersSuppressed).toBe(1);
+  });
+});
+
+// #410: the flag was set only under `--no-ignore`, and only for a path on the
+// default-ignore list, which `test-fixtures/` is not on.
+describe('scan --json: looksLikeFixture under a test-fixtures folder (#410)', () => {
+  const CLI = path.join(__dirname, '..', 'dist', 'cli.js');
+  const KEY = ['sk-proj-', 'M4N5B6V7C8X9Z1L2K3J4H5G6F7D8S9A1P2O3I4U5Y6T7'].join('');
+  const NPM = ['npm_', 'Qm7Rz2Lw9Xc4Vb6Nk1Ty8Hj3Gf5Ds0PaEuWi'].join('');
+  const LINE = `const k = "${KEY}";\n`;
+
+  /** A project and an empty home directory, so no file of this machine's home is read. */
+  function tree(files: Record<string, string>, homeFiles: Record<string, string> = {}): { dir: string; home: string } {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scan-fixture-')));
+    const dir = path.join(root, 'project');
+    const home = path.join(root, 'home');
+    for (const [base, set] of [[dir, files], [home, homeFiles]] as const) {
+      fs.mkdirSync(base);
+      for (const [rel, content] of Object.entries(set)) {
+        fs.mkdirSync(path.dirname(path.join(base, rel)), { recursive: true });
+        fs.writeFileSync(path.join(base, rel), content);
+      }
+    }
+    return { dir, home };
+  }
+
+  function scanJson({ dir, home }: { dir: string; home: string }, ...args: string[]) {
+    const run = spawnSync(process.execPath, [CLI, 'scan', ...args, '--json'], {
+      cwd: dir,
+      encoding: 'utf-8',
+      env: { ...process.env, HOME: home, USERPROFILE: home },
+    });
+    const doc = JSON.parse(run.stdout) as { findings: ScanFinding[]; summary: Record<string, unknown> };
+    return { status: run.status, doc, flags: Object.fromEntries(doc.findings.map(f => [f.file, f.looksLikeFixture])) };
+  }
+
+  it('is true for the finding under test-fixtures and false for the one outside it, and both are reported', () => {
+    const { status, doc, flags } = scanJson(tree({ 'test-fixtures/keys.ts': LINE, 'src/keys.ts': LINE }));
+
+    expect(flags).toEqual({ 'test-fixtures/keys.ts': true, 'src/keys.ts': false });
+    expect(status).toBe(1);
+    expect(doc.summary).toMatchObject({ total: 2, critical: 0, high: 2 });
+    // Only the flag tells the two apart: same fields, severity and confidence.
+    const [a, b] = doc.findings.map(f => ({ ...f, file: '', looksLikeFixture: null }));
+    expect(a).toEqual(b);
+  });
+
+  it('is true for every kind of finding, at any depth, and only for a folder of that exact name', () => {
+    const { flags } = scanJson(tree({
+      'packages/a/test-fixtures/deep/config.json': `{"key": "${KEY}"}\n`,
+      'test-fixtures/.mcp.json': JSON.stringify({ mcpServers: { s: { command: 'x', env: { NPM_TOKEN: NPM } } } }, null, 2),
+      'test-fixtures/store.p12': 'binary',
+      'test-fixtures/out.secretless-bundle': 'binary',
+      'my-test-fixtures/keys.ts': LINE,
+      'src/test-fixtures.ts': LINE,
+    }));
+
+    expect(flags).toEqual({
+      'packages/a/test-fixtures/deep/config.json': true,
+      'test-fixtures/.mcp.json': true,
+      'test-fixtures/store.p12': true,
+      'test-fixtures/out.secretless-bundle': true,
+      'my-test-fixtures/keys.ts': false,
+      'src/test-fixtures.ts': false,
+    });
+  });
+
+  it('is true when the folder, or a file in it, is the scan target, and stays false for a home-directory file', () => {
+    const made = tree({ 'test-fixtures/keys.ts': LINE }, { '.claude/CLAUDE.md': `key ${KEY}\n` });
+
+    expect(scanJson(made, 'test-fixtures').flags).toEqual({ 'keys.ts': true, '~/.claude/CLAUDE.md': false });
+    expect(scanJson(made, 'test-fixtures/keys.ts').flags).toEqual({ 'test-fixtures/keys.ts': true });
   });
 });

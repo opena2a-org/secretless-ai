@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { spawnSync } from 'child_process';
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -666,6 +667,47 @@ describe('startDaemon serves POST /resolve only when it loads a policy file', ()
 
     for (const file of ['broker.pid', 'broker.sock', 'broker.token']) {
       expect(fs.existsSync(path.join(dir, file))).toBe(false);
+    }
+  });
+
+  it('a start refused for a malformed policy file leaves no assertion key files', async () => {
+    // The broker directory is the one under the temporary HOME, where a grant file that names
+    // no keyFile keeps the assertion key.
+    const brokerDir = path.dirname(DEFAULT_POLICY_FILE);
+    const grantFile = path.join(brokerDir, 'broker-grants.json');
+    const keyFile = path.join(brokerDir, 'broker-assertion.key');
+    expect(brokerDir).toBe(path.join(testHome.dir, '.secretless-ai'));
+    // The public half of a key pair made for this run: the grant file is one a start accepts,
+    // so the policy file is the only reason this start is refused.
+    const issuerJwk = crypto.generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }) as { x: string };
+    fs.mkdirSync(brokerDir, { recursive: true });
+    fs.writeFileSync(
+      grantFile,
+      JSON.stringify({
+        trust: {
+          trustedIssuers: ['did:opena2a:authority:issuer.test'],
+          publicKeys: [{ algorithm: 'Ed25519', publicKeyHex: Buffer.from(issuerJwk.x, 'base64url').toString('hex') }],
+        },
+        assertion: { issuer: 'https://broker.example.test', keyId: 'broker-key-1' },
+        providers: {},
+        bindings: [],
+      }),
+    );
+    const policyFile = path.join(dir, 'policies.json');
+    writePolicy(policyFile, '{');
+
+    try {
+      await expect(startDaemon(options({ policyFile }))).rejects.toThrow(
+        `Failed to load policies from ${policyFile}`,
+      );
+
+      expect(fs.existsSync(keyFile)).toBe(false);
+      expect(fs.existsSync(`${keyFile}.pub.json`)).toBe(false);
+      for (const file of ['broker.pid', 'broker.sock', 'broker.token']) {
+        expect(fs.existsSync(path.join(dir, file))).toBe(false);
+      }
+    } finally {
+      for (const file of [grantFile, keyFile, `${keyFile}.pub.json`]) fs.rmSync(file, { force: true });
     }
   });
 

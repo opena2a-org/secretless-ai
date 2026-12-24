@@ -12,6 +12,8 @@ import * as os from 'os';
 import type { PolicyRule, PolicyConstraints, AgentIdentity, PolicyEvaluationCode } from './types';
 import { RateLimiter } from './rate-limiter';
 import { nearestMatch } from '../near-miss';
+import { compareToBaseline, loadBaseline } from '../scope/baselines';
+import type { ScopeLookup } from '../scope/types';
 
 const DEFAULT_POLICY_FILE = path.join(os.homedir(), '.secretless-ai', 'broker-policies.json');
 
@@ -24,12 +26,19 @@ export interface PolicyEvaluation {
   reason: string;
   /** The check that decided, as the audit record carries it. */
   code: PolicyEvaluationCode;
+  /**
+   * Present on a denial that stands only because the credential's permissions
+   * have not been looked up: every other constraint of the rule passed. Pass
+   * the evaluation and a lookup to `applyScopeLookup` for the decision. A
+   * caller that does not read this member denies.
+   */
+  awaitsScopeLookup?: true;
 }
 
 /** The result of an allow rule's constraints: passed, or the check that failed. */
 type ConstraintCheck =
   | { passed: true; reason: '' }
-  | { passed: false; reason: string; code: PolicyEvaluationCode };
+  | { passed: false; reason: string; code: PolicyEvaluationCode; awaitsScopeLookup?: true };
 
 export class PolicyEngine {
   private rules: PolicyRule[] = [];
@@ -192,10 +201,8 @@ export class PolicyEngine {
    *
    * It used to validate nothing. Measured on 0.22.1: a closed `timeWindow`
    * denied, the SAME window under a misspelled `timeWindoww` allowed, and
-   * `scopeCheck: true` allowed — the key `loadPolicies()` refuses outright.
-   * That is the 0.22.1 fail-open reached through a second entry point, and it
-   * made a sentence in our published advisory false: "a rule naming
-   * `scopeCheck` is refused at load" carries no qualifier naming the file.
+   * `scopeCheck: true` allowed — a key `loadPolicies()` refused outright then.
+   * That is the 0.22.1 fail-open reached through a second entry point.
    *
    * It also used to ALIAS the caller's objects — `{ ...r }` is shallow, so
    * `constraints` stayed the caller's. Measured: deleting `timeWindow` from
@@ -225,6 +232,10 @@ export class PolicyEngine {
    * 1. Deny rules checked first (any match = denied)
    * 2. Allow rules checked next (first match with passing constraints = allowed)
    * 3. Default deny if no allow rule matches
+   *
+   * Synchronous, so it makes no lookup. A rule with `scopeCheck` whose other
+   * constraints pass comes back denied with `awaitsScopeLookup` set, and
+   * `applyScopeLookup` turns that into the decision.
    */
   evaluate(
     agentId: string,
@@ -265,6 +276,7 @@ export class PolicyEngine {
           matchedRuleId: rule.id,
           reason: constraintResult.reason,
           code: constraintResult.code,
+          ...(constraintResult.awaitsScopeLookup ? { awaitsScopeLookup: true as const } : {}),
         };
       }
 
@@ -282,6 +294,53 @@ export class PolicyEngine {
       matchedRuleId: '',
       reason: 'No matching allow rule (default deny)',
       code: 'rule-default-deny',
+    };
+  }
+
+  /**
+   * Decide an evaluation that waits on a scope lookup.
+   *
+   * FAILURE DIRECTION: DENY. Access is allowed only when the lookup answered in
+   * full, a baseline is stored for this credential and provider, and the
+   * credential holds no permission the baseline lacks. A lookup that failed or
+   * ran out of time denies, and so does a baseline that is missing, unreadable
+   * or of another provider. Passing on any of those would leave a check that
+   * holds only while nothing goes wrong, and an outage, or a key stripped of
+   * the right to list its own policies, would open it.
+   *
+   * Permissions the credential has lost do not deny: the baseline is a ceiling.
+   *
+   * An evaluation that waits on no lookup is returned unchanged, so this cannot
+   * turn any other denial into an allow. No permission name is put in `reason`,
+   * which the agent receives.
+   */
+  applyScopeLookup(evaluation: PolicyEvaluation, credentialName: string, lookup: ScopeLookup): PolicyEvaluation {
+    if (!evaluation.awaitsScopeLookup) return evaluation;
+    const { matchedRuleId } = evaluation;
+    const deny = (reason: string, code: PolicyEvaluationCode): PolicyEvaluation =>
+      ({ allowed: false, matchedRuleId, reason, code });
+
+    if (!lookup.ok) {
+      return lookup.cause === 'timed-out'
+        ? deny('Scope check: the permission lookup ran out of time', 'rule-scope-lookup-timed-out')
+        : deny('Scope check: the permission lookup failed', 'rule-scope-lookup-failed');
+    }
+
+    // Read here and not left to compareToBaseline, which takes a missing
+    // baseline as an empty one: a credential with no permissions would pass.
+    const baseline = loadBaseline(credentialName);
+    if (!baseline || !Array.isArray(baseline.permissions) || baseline.provider !== lookup.provider) {
+      return deny('Scope check: no baseline is stored for this credential', 'rule-scope-no-baseline');
+    }
+    if (compareToBaseline(credentialName, lookup.provider, lookup.permissions).hasExpanded) {
+      return deny('Scope check: the credential holds permissions its baseline does not', 'rule-scope-expanded');
+    }
+
+    return {
+      allowed: true,
+      matchedRuleId,
+      reason: `Allowed by rule "${matchedRuleId}"`,
+      code: 'rule-allow',
     };
   }
 
@@ -358,14 +417,6 @@ export class PolicyEngine {
       }
     }
 
-    // No scope check. It lived here, and it could not deny: it called
-    // compareToBaseline with an empty current-permission list, and expansion is
-    // computed from that list, so the deny branch was unreachable for every
-    // baseline. The key is now refused at load (UNENFORCED_CONSTRAINT_KEYS)
-    // rather than accepted and not applied, so there is nothing to enforce
-    // here. Real enforcement needs live permission discovery in the resolve
-    // path — latency, egress and error semantics — and is its own unit.
-
     // Capability check. `!== undefined`, not truthiness — see the load-time
     // check: an empty string is falsy and used to skip this whole block.
     if (constraints.requireCapability !== undefined) {
@@ -385,8 +436,8 @@ export class PolicyEngine {
       }
     }
 
-    // Rate limit check — evaluated LAST so that denied requests from other
-    // constraints do not consume rate limit slots
+    // Rate limit check — evaluated after every constraint above so that a
+    // request one of them denies does not consume a rate limit slot
     if (constraints.rateLimit) {
       const key = `${agentId}:${credentialName}`;
       if (!this.rateLimiter.check(key, constraints.rateLimit.maxPerMinute)) {
@@ -396,6 +447,20 @@ export class PolicyEngine {
           code: 'rule-rate-limit-exceeded',
         };
       }
+    }
+
+    // Scope check — after the rate limit, because it costs calls to the
+    // provider. A request it denies has used a slot, so an agent that retries
+    // a denied credential sends the provider no more lookups than the rule
+    // allows resolves. The comparison is in applyScopeLookup; until a lookup
+    // is given to it, this denies.
+    if (constraints.scopeCheck) {
+      return {
+        passed: false,
+        reason: 'Scope check: the credential\'s permissions have not been looked up',
+        code: 'rule-scope-lookup-failed',
+        awaitsScopeLookup: true,
+      };
     }
 
     return { passed: true, reason: '' };
@@ -504,6 +569,7 @@ const CONSTRAINT_KEYS = new Set([
   'rateLimit',
   'minTrustScore',
   'requireCapability',
+  'scopeCheck',
 ]);
 
 /**
@@ -610,31 +676,6 @@ function checkSubKeys(ruleId: string, constraint: string, value: object): void {
 }
 
 /**
- * Constraints this build parses but does not enforce, with the reason.
- *
- * A rule naming one is REFUSED, not ignored. `scopeCheck` sat in the known set
- * and was documented as "deny if credential permissions expanded since last
- * baseline", while `checkConstraints` called
- * `compareToBaseline(credentialName, '', [])` — an empty current-permission
- * list, from which `hasExpanded` is computed, so it was false for every
- * baseline and the deny branch was unreachable. Measured: the same function
- * returns `hasExpanded: true` when given real permissions, so the call site was
- * what disabled it, not the comparison. An operator's scope-drift gate was
- * inert while every surface reported it enforced.
- *
- * Accepting the key with no enforcement is the failure mode this file is about,
- * so it is refused until the enforcement exists.
- */
-const UNENFORCED_CONSTRAINT_KEYS = new Map<string, string>([
-  [
-    'scopeCheck',
-    'this build does not enforce scopeCheck — it never denied a request, so accepting it ' +
-    'would report a scope-drift gate that is not there. Remove it from the rule; a rule ' +
-    'without it is enforced exactly as written.',
-  ],
-]);
-
-/**
  * A rule key starting with this holds an operator's note (#143).
  *
  * Accepted on a RULE only — not on the file envelope, not inside
@@ -650,7 +691,7 @@ const ANNOTATION_PREFIX = 'x-';
 
 /**
  * Names the part after `x-` may not resemble: every rule field and every
- * constraint, enforced or not.
+ * constraint.
  *
  * `x-` is a shared prefix, so a plain `startsWith('x-')` allowlist ships the
  * fail-open KNOWN_RULE_KEYS closes wearing a prefix: `x-constraints` would load
@@ -661,7 +702,6 @@ const ANNOTATION_PREFIX = 'x-';
 const ANNOTATION_RESERVED_NAMES: readonly string[] = [
   ...KNOWN_RULE_KEYS,
   ...KNOWN_CONSTRAINT_KEYS,
-  ...UNENFORCED_CONSTRAINT_KEYS.keys(),
 ];
 
 /** Why `key` cannot name an annotation, or null if it can. `key` starts with the prefix. */
@@ -781,10 +821,6 @@ function validateRule(raw: unknown): PolicyRule {
     const c = r.constraints as Record<string, unknown>;
 
     for (const key of Object.keys(c)) {
-      const unenforced = UNENFORCED_CONSTRAINT_KEYS.get(key);
-      if (unenforced) {
-        throw new Error(`Rule "${r.id}": ${unenforced}`);
-      }
       if (key.startsWith(ANNOTATION_PREFIX)) {
         throw new Error(
           `Rule "${r.id}": constraints carries the annotation "${key}". Annotations are ` +
@@ -866,6 +902,17 @@ function validateRule(raw: unknown): PolicyRule {
       constraints.requireCapability = c.requireCapability;
     }
 
+    if (c.scopeCheck !== undefined) {
+      // `false` is refused too: it reads as a rule that has the check while
+      // the check is off, and leaving the key out says the same plainly.
+      if (c.scopeCheck !== true) {
+        throw new Error(
+          `Rule "${r.id}": scopeCheck must be true (got ${JSON.stringify(c.scopeCheck)}). ` +
+          `Leave it out for a rule that does not check the credential's permissions.`,
+        );
+      }
+      constraints.scopeCheck = true;
+    }
   }
 
   return {

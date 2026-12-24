@@ -6,7 +6,7 @@ import { startWatch, stopWatch, isWatchRunning, watchStatus, installWatcher, uni
 import type { InstallWatcherResult, WatchStatus } from '../watch';
 import { askOnTerminal } from './secrets';
 import { scanHistory, cleanHistory, HISTORY_LINES_NOT_READ, MAX_LINES as HISTORY_MAX_LINES, type HistoryScanResult } from '../history';
-import { pathOperand, shellQuote } from './core';
+import { displayDir, pathOperand, shellQuote, transcriptsNotReadLines } from './core';
 import { CLI, CLI_BARE, VERSION } from './utils';
 import { escapeForDisplay, escapePathForDisplay } from '../display-safe';
 import { EXIT_USAGE } from '../argv';
@@ -32,6 +32,13 @@ function reportLinesNotRead(result: CleanResult): void {
   if (files > 10) console.log(`    … and ${files - 10} more files`);
   console.log('  A line over this length is skipped whole, so a credential on it is neither reported nor redacted.');
   console.log(`  Verify:   awk 'length($0) > ${MAX_LINE_SIZE} { print FNR ": " length($0) }' ${shellQuote(result.linesNotRead[0].path)}\n`);
+}
+
+/** List what `clean` could not read or did not follow, if there is any. */
+function reportTranscriptsNotRead(result: CleanResult): void {
+  if (result.notRead.length === 0) return;
+  for (const line of transcriptsNotReadLines(result.notRead)) console.log(line);
+  console.log();
 }
 
 /**
@@ -207,10 +214,14 @@ export async function runClean(args: string[], options: RunCleanOptions = {}): P
   // The run time is printed with the file count, so a slow run says how slow.
   const took = formatRunTime(now() - startedAt);
 
-  // No file read is no verdict: an empty directory is not a clean transcript.
-  if (result.filesScanned === 0) {
+  // What was not read is listed below, and the run exits 1 for it.
+  const exitCode = result.notRead.length > 0 ? 1 : 0;
+
+  // No file found is no verdict: an empty directory is not a clean transcript.
+  if (result.filesFound === 0) {
     console.log('  Scanned: 0 files — nothing to report.\n');
-    return 0;
+    reportTranscriptsNotRead(result);
+    return exitCode;
   }
 
   if (result.totalFindings === 0) {
@@ -218,7 +229,15 @@ export async function runClean(args: string[], options: RunCleanOptions = {}): P
     if (result.totalLinesNotRead > 0) {
       console.log('  No credentials found in the lines that were read.\n');
       reportLinesNotRead(result);
-      return 0;
+      reportTranscriptsNotRead(result);
+      return exitCode;
+    }
+    if (result.notRead.length > 0) {
+      console.log(result.filesScanned === 0
+        ? '  No transcript was read.\n'
+        : '  No credentials found in the files that were read.\n');
+      reportTranscriptsNotRead(result);
+      return exitCode;
     }
     console.log('  No credentials found. Transcripts are clean.\n');
     return 0;
@@ -260,6 +279,7 @@ export async function runClean(args: string[], options: RunCleanOptions = {}): P
   spans.length = 0;
   reportExposures(marks, dryRun);
   reportLinesNotRead(result);
+  reportTranscriptsNotRead(result);
   // The redaction is done, and what it found is listed above. Whether a
   // redacted value is one of the stored secrets was not read, so the run is
   // not a clean exit: 1, as an aborted file is (#182).
@@ -277,13 +297,7 @@ export async function runClean(args: string[], options: RunCleanOptions = {}): P
     }
     return 1;
   }
-  return 0;
-}
-
-/** A directory as the user reads it: the home directory shown as `~`. */
-function displayDir(dir: string): string {
-  const home = os.homedir();
-  return dir === home || dir.startsWith(home + path.sep) ? '~' + dir.slice(home.length) : dir;
+  return exitCode;
 }
 
 /** `(watching A, B)`, for a status line. */

@@ -74,6 +74,21 @@ function base64url(input: Buffer | string): string {
 }
 
 /**
+ * The signature algorithm of the broker's compact assertion, as the JWS `alg` name: the
+ * assertion's header carries it, the public JWK the broker publishes carries it, and the
+ * issuer's discovery document lists it (src/broker/issuer.ts).
+ *
+ * The client assertion (`mintClientAssertion`) is signed with the same key and names the same
+ * constant.
+ *
+ * How it is replaced: change this one constant and the key type that
+ * `loadOrCreateAssertionKey` (src/broker/grant-config.ts) makes and checks. The signature is
+ * made by `crypto.sign(null, ...)`, which takes the algorithm from the key, so no other line
+ * names it. The hybrid form below states the algorithm of each of its two entries itself.
+ */
+export const BROKER_SIGNING_ALG = 'EdDSA';
+
+/**
  * The latest issue time a mint function accepts, in seconds since the epoch:
  * 9999-12-31T23:59:59Z, the last second a four-digit year can state.
  *
@@ -107,10 +122,60 @@ export function mintBrokerAssertion(
   nowSeconds: number = Math.floor(Date.now() / 1000),
   jti: string = crypto.randomBytes(16).toString('hex'),
 ): string {
-  const header = { alg: 'EdDSA', typ: 'JWT', kid: key.kid };
+  const header = { alg: BROKER_SIGNING_ALG, typ: 'JWT', kid: key.kid };
   const signingInput = `${base64url(JSON.stringify(header))}.${base64url(
     JSON.stringify(buildAssertionClaims(ctx, binding, key.issuer, nowSeconds, jti)),
   )}`;
+  const signature = crypto.sign(null, Buffer.from(signingInput), key.privateKey);
+  return `${signingInput}.${base64url(signature)}`;
+}
+
+/**
+ * How long a client assertion lives, in seconds: `exp` is `iat` plus this. It authenticates one
+ * token request, sent as soon as it is signed, so it needs to outlive only that request.
+ */
+export const CLIENT_ASSERTION_TTL_SECONDS = 60;
+
+/**
+ * Mint a client assertion (RFC 7523 §2.2): the broker authenticating itself as an OAuth client
+ * of the token endpoint, with the same key and algorithm (BROKER_SIGNING_ALG) as its broker
+ * assertion. The broker key is the only client key; no client secret is used.
+ *
+ * `iss` and `sub` are the client id the token endpoint registered for the broker, `aud` is the
+ * token endpoint URL, and the assertion lives CLIENT_ASSERTION_TTL_SECONDS. `nowSeconds` and
+ * `jti` are injectable for tests; the defaults are the production behaviour. The error texts
+ * name the argument that was refused and never its value.
+ */
+export function mintClientAssertion(
+  key: BrokerSigningKey,
+  clientId: string,
+  audience: string,
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+  jti: string = crypto.randomBytes(16).toString('hex'),
+): string {
+  if (typeof clientId !== 'string' || clientId === '') {
+    throw new Error('client assertion minting: clientId must be a non-empty string');
+  }
+  if (typeof audience !== 'string' || audience === '') {
+    throw new Error('client assertion minting: audience must be the token endpoint URL');
+  }
+  const issuedAt: unknown = nowSeconds;
+  if (typeof issuedAt !== 'number' || !(issuedAt >= 0 && issuedAt <= MAX_ISSUE_TIME_SECONDS)) {
+    throw new Error(
+      'client assertion minting: nowSeconds must be a number of seconds since the epoch from 0 ' +
+        `to ${MAX_ISSUE_TIME_SECONDS}, not ${describeRefused(issuedAt)}`,
+    );
+  }
+  const header = { alg: BROKER_SIGNING_ALG, typ: 'JWT', kid: key.kid };
+  const claims = {
+    iss: clientId,
+    sub: clientId,
+    aud: audience,
+    iat: issuedAt,
+    exp: issuedAt + CLIENT_ASSERTION_TTL_SECONDS,
+    jti,
+  };
+  const signingInput = `${base64url(JSON.stringify(header))}.${base64url(JSON.stringify(claims))}`;
   const signature = crypto.sign(null, Buffer.from(signingInput), key.privateKey);
   return `${signingInput}.${base64url(signature)}`;
 }
@@ -196,7 +261,7 @@ function buildAssertionClaims(
 export function brokerPublicJwk(key: BrokerSigningKey): Record<string, unknown> {
   const pub = crypto.createPublicKey(key.privateKey);
   const jwk = pub.export({ format: 'jwk' }) as Record<string, unknown>;
-  return { ...jwk, kid: key.kid, use: 'sig', alg: 'EdDSA' };
+  return { ...jwk, kid: key.kid, use: 'sig', alg: BROKER_SIGNING_ALG };
 }
 
 // --- post-quantum suite (ML-DSA-65, RFC 9964) -----------------------------------

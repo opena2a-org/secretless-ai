@@ -382,7 +382,9 @@ export function doctor(options?: DoctorOptions): DoctorResult {
         findings.push({
           severity: 'error',
           message: `${v} is in PowerShell $PROFILE (session-only) but not set as a system environment variable`,
-          fix: `Run: setx ${v} "<value>" (sets persistent user env var)`,
+          // setx would take the value on its command line; in PowerShell,
+          // where $PROFILE has set it, this copies it without typing it.
+          fix: `Run in PowerShell: [Environment]::SetEnvironmentVariable('${v}', $env:${v}, 'User') (sets persistent user env var, as setx does)`,
         });
       }
     }

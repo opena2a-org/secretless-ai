@@ -39,7 +39,7 @@ ${banner}${description}
     ${CLI} watch     Monitor transcripts in real-time
 
   Secret Management:
-    ${CLI} secret set <NAME[=VALUE]>  Store a secret (prompts with input hidden)
+    ${CLI} secret set <NAME>          Store a secret (prompts with input hidden)
     ${CLI} secret set NAME --from-clipboard
                                       Store a key copied from a web page, then clear the clipboard
     ${CLI} secret set NAME --description TEXT --meta key=value
@@ -49,6 +49,7 @@ ${banner}${description}
     ${CLI} secret show <NAME>         Description and metadata, never the value
     ${CLI} secret exposed <NAME> --where NOTE  Record that a value was exposed
     ${CLI} secret list --needs-rotation  Exposed secrets not yet rotated (exit 1 if any)
+    ${CLI} secret list --all-profiles  Names held by each profile, never values
     ${CLI} secret get <NAME>          Retrieve a secret value
     ${CLI} secret get --force <NAME>
                                       Retrieve in non-interactive contexts; refused inside an AI agent runtime
@@ -128,8 +129,13 @@ ${banner}${description}
 
   Credential Broker:
     ${CLI} broker start        Start the credential broker daemon
+    ${CLI} broker start --agent-atx <path>   Serve /g/<grant>/ as one agent's API base URL
     ${CLI} broker stop         Stop the running broker daemon
     ${CLI} broker status       Show broker daemon status
+    ${CLI} broker issuer export --out <dir>  Write the discovery document and key set
+    ${CLI} broker try          Watch one grant work end to end, against local stand-ins
+    ${CLI} broker check <id>   Test one provider against its real token endpoint and API
+    ${CLI} broker connect <id> Add one exchange provider and one binding to the grant file
 
   Session Management:
     ${CLI} warm                Warm biometric session (Touch ID)

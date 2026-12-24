@@ -2,6 +2,174 @@
 
 ## [Unreleased]
 
+**`scopeCheck` is a policy constraint again, and it denies.** A broker rule
+with `"scopeCheck": true` allows a resolve only while the credential holds no
+permission its stored baseline lacks. On each resolve the broker looks up the
+credential's permissions at its provider, with the value it is about to send,
+and compares them with the baseline `scope discover` saved. It was removed in
+0.22.1 because it compared an empty list and so could not deny.
+
+A lookup that does not succeed denies: the provider refused, could not be
+reached, answered in part, or did not answer within 5 seconds. So does a
+missing baseline, or one of another provider. For AWS, `scope discover` reads
+a refused IAM step as no permissions from that step; the broker's lookup takes
+it as a failure, and does the same for a policy it cannot read in full. The
+lookup runs after the rule's other constraints, `rateLimit` included, so the
+limit bounds the calls to the provider. `scopeCheck` takes `true` only, and
+any other value is refused at load. The audit log gains four reason codes:
+`rule-scope-expanded`, `rule-scope-no-baseline`, `rule-scope-lookup-failed`
+and `rule-scope-lookup-timed-out`.
+
+In the library, `PolicyEngine.evaluate()` makes no lookup: for such a rule it
+denies with `awaitsScopeLookup` set, and `applyScopeLookup()` gives the
+decision from the result of the new `lookUpScope()`.
+`docs/use-cases/run-broker.md` says what the check needs and what it does not
+see. `src/broker/scope-check.test.ts` and `src/scope/lookup.test.ts` cover it.
+
+**`import --detect` does not store an entry whose whole value is a
+placeholder.** It stored every entry, so a template line set to
+`PLACEHOLDER_KEY` became a stored secret, and one in a later file replaced a
+real value from an earlier one. An entry is now left out when its entire
+value, in upper or lower case, is `PLACEHOLDER_KEY`, `placeholder`,
+`changeme`, `change_me`, `replace_me`, `todo`, `your_..._here`, `<...>`, or
+three or more `x` and nothing else. The output gives the name of each with
+`skipped as a placeholder`, and never the value. A longer value that only
+contains one of these is stored as before. `import <file>` still stores every
+entry. In the library, `importEnvFiles` does this when `skipPlaceholders` is
+set, and each result lists the names in `placeholders`.
+`docs/use-cases/migrate-from-dotenv.md` says so, and `src/env-import.test.ts`
+covers it.
+
+**The npm archive lists the package's dependencies.** `dist/sbom.cdx.json` is a
+CycloneDX 1.5 document: `metadata.component` names `secretless-ai` and its
+version, and there is one component for each package an install brings in,
+with its name, version, package URL and the SHA-512 of the lockfile's
+`integrity`. A package that is only installed for development is not listed.
+A package an install reaches only as an optional dependency, or through one,
+carries `"scope": "optional"`.
+`scripts/generate-sbom.mjs` writes the file to `src/sbom.cdx.json` from
+`package.json` and `package-lock.json`, with no timestamp and no serial number,
+so the same input gives the same bytes, and the build emits it into `dist/`.
+`src/sbom-listed.test.ts` fails when the file is out of step with the lockfile
+or the version, or missing from the archive, and names the command that writes
+it again: `node scripts/generate-sbom.mjs`.
+
+**`import --detect` ends with a next step naming each `.env` file it imported
+from.** The command stores the entries and leaves the files as they were, and
+its output stopped at the total, so nothing said the values were still on disk
+in plain text. After the total it now names each file at least one entry was
+imported from, says the file still holds the imported values in plain text,
+and says to start the app with `run -- <command>` and, once it runs, to delete
+the imported lines. A file nothing was imported from is not named, and when
+nothing was imported at all the step is not printed. No value is printed, no
+file is edited, and what is read and stored is unchanged.
+
+The step does not say to delete a line whose value the store does not hold.
+The store keeps one value for each name, so when two files, or two lines of
+one file, give a name different values, only the last one read is stored; the
+step lists the other line under `Keep them:` with the file whose value the
+store holds, and says to delete the other imported lines. A file whose import
+stops at an entry that cannot be stored, after earlier entries were stored, is
+now named in the step, its stored entries are counted in the total, and the
+entry it stopped at and those after it are listed to keep. For this
+`importEnvFile` throws `EnvImportError`, with the store's message, the entries
+stored before the stop and the name it stopped at, and the new
+`importEnvFiles` imports several files and reports for each the names another
+value replaced. `import <file>` prints what it did before when it succeeds;
+when it stops part-way it now also names the entries stored before the error
+and says which lines to keep. `docs/use-cases/migrate-from-dotenv.md` shows
+the new lines, and `src/env-import.test.ts` covers the step.
+
+**`scan --json` sets `looksLikeFixture: true` on a finding in a file under a
+`test-fixtures` folder.** The field was `false` there, because it was set only
+under `--no-ignore` and only for a path on the default-ignore list, which does
+not name that folder. The same findings are reported as before, with the same
+severity, confidence, counts and exit code. The text report prints its
+`(looks like a test fixture)` tag beside them, and SARIF output carries the
+same value, since both read this field. `src/scan.test.ts` covers it.
+
+**A recording older than the quick-start capture fails a test.**
+`docs/vhs/record-init.sh` writes the sha256 of `docs/captures/quick-start.txt`
+to the recording's sidecar as `quickStartCaptureSha256`, and
+`src/recording-sidecar.test.ts` fails, naming the script to run, when the
+capture has changed since that render. Nothing compared the two, so the
+recording could show output `init` no longer prints. The committed sidecar was
+rendered before the field existed and is not held to it until the next render.
+
+**`clean` lists each transcript it could not read and exits 1.** A transcript
+file `clean` could not open was counted as read, a directory it could not list
+and a symbolic link it does not follow were passed over without a word, and
+`No credentials found. Transcripts are clean.` was printed at exit 0 over all
+three. `clean` now lists each one as `not read` or `not followed` with the
+reason and a `Verify:` command, counts only the files it read, does not call
+the transcripts clean and exits 1. Symbolic links are still not followed.
+With nothing unread the output and the exit code are as before.
+`src/transcript-not-read.test.ts` covers it.
+
+**`run --only` keeps the stored secrets it did not name out of the command's
+environment, also in a shell that already exports them.** `run` handed the
+command a copy of the calling environment with the named secrets added. In a
+terminal that had loaded the shell profile hook `secret set` offers, that copy
+already held every stored secret, so the command received the ones `--only`
+did not name as well. A variable named after a stored secret that `--only` did
+not name is now left out of the command's environment, whatever value the
+shell gave it, and one line on standard error names it. No value is compared
+or printed. Every other inherited variable is passed on as before, `run`
+without `--only` still injects the whole store, and the calling shell keeps its
+own variables. `run --help`, `docs/getting-started.md` and
+`docs/use-cases/shell-profile-hook.md` state the boundary and advise declining
+the hook for a trial. `src/run-only-inherited-env.test.ts` reads the command's
+environment with and without the hook, in-process and through the built CLI
+in a bash that read the profile.
+
+**`DO_NOT_TRACK` turns telemetry off for the run, as `OPENA2A_TELEMETRY=off`
+does.** A run with `DO_NOT_TRACK` set to anything other than an empty string,
+`0` or `false` (trimmed, any letter case) sends no usage event, does not call
+the telemetry library's `init`, `status` or `setOptOut`, derives no install id
+and deletes one an earlier run stored, keeping the stored setting. The pinned
+`@opena2a/telemetry` 0.1.2 did not read the variable, so the first use of a
+command sent an event. `telemetry on` does not override it; `telemetry status`,
+`telemetry on` and the `--version` hint name the variable and say
+`unset DO_NOT_TRACK`, and name both variables when `OPENA2A_TELEMETRY=off` is
+set too. `src/telemetry-automated-run.test.ts` and
+`src/telemetry-install-id.test.ts` cover it.
+
+**`broker try` shows one grant work end to end on this machine, against a
+local stand-in.** `npx secretless-ai broker try` makes a temporary folder with
+a test issuer key, a signed agent credential and a grant file, starts the
+broker, a stand-in token endpoint and a stand-in API on loopback, each on a
+free port, and runs one grant through the broker's grant path. It prints what
+the agent asked for, the claims of the assertion the broker sent to the token
+endpoint, the API's answer, and that the agent's side did not receive the
+token. It then stops everything and removes the folder, also on a failed step
+or Ctrl-C. It does not use the broker's usual port or socket and does not read
+or write `~/.secretless-ai`. `--replay-refusal` replays the stand-in's
+refusal and exits 1. The stand-in answers from
+`src/broker/stand-in/answers/exchange.json`, documented examples of the token
+exchange standard (RFC 8693) that are not recordings from a live identity
+provider, and the command says so on every run. `daemon.ts` exports
+`grantDependencies` (marked internal, not in the package's exports) so the run
+builds its broker the way `startDaemon` does. `src/broker/try.test.ts` covers
+it.
+
+**A directory scan reads README.md (#410).** `scan README.md` found a key
+that `scan` of its directory skipped as an unsupported file type, so the tree
+was reported clean. `README.md` is now on the built-in config list beside
+`CLAUDE.md`, in every directory the walk enters, and `scan --help` names
+`CHANGELOG.md` as its Markdown example of a file it does not open.
+
+**Named profiles, part 3 of 3 (#181): names across profiles, and a miss that
+names the profile holding the name.** `secret list --all-profiles` lists the
+names each defined profile's store holds and marks the selected one, in text
+or with `--json`; a profile whose store cannot be read is named as NOT READ,
+the others are still listed, and the exit is 1. It cannot be combined with
+`--long`, `--app`, `--needs-rotation` or `--profile` (exit 2). When `secret
+get NAME` or `run --only NAME` finds nothing in the store it uses, the other
+profiles' stores are asked for their names, and each profile that holds the
+name is named with the command that reads it from there; a value is never
+read for this or printed. A store that cannot be read adds no hint.
+`src/profile-hints.test.ts` covers each case.
+
 **Named profiles, part 1 of 3 (#181): a profile is chosen for use, and the
 checks compare against every profile.** The user config
 (`~/.secretless-ai/config.json`) can define `profiles`, each with a `backend`,

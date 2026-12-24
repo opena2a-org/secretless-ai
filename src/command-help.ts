@@ -24,7 +24,6 @@ import { printHelp } from './commands/help';
 import { VERBS } from './argv';
 import { MANIFEST_FORMAT_HINT } from './manifest';
 import {
-  CONFIG_FILES,
   CONFIG_SHAPED_BASENAMES,
   CONFIG_SHAPED_EXTENSIONS,
   SOURCE_FILE_EXTENSIONS,
@@ -42,6 +41,7 @@ import {
   GLOBAL_CONFIG_LABELS,
   MAX_FILES_LIMIT,
   isEnvFile,
+  SCAN_CONFIG_FILES,
 } from './scan';
 import { validityHelpLines } from './validity';
 
@@ -87,7 +87,7 @@ function skipReasonDetails(): Record<keyof typeof SOURCE_SKIP_REASONS, string[]>
   const buildDirs = [...SOURCE_SKIP_DIRS].filter((d) => d !== '.git').map((d) => `${d}/`);
   return {
     unsupportedType: [
-      `${at}any other file, e.g. notes.txt, README.md, report.ipynb, and`,
+      `${at}any other file, e.g. notes.txt, CHANGELOG.md, report.ipynb, and`,
       `${at}generated lockfiles such as package-lock.json`,
     ],
     configNotListed: [
@@ -135,7 +135,7 @@ function skipReasonDetails(): Record<keyof typeof SOURCE_SKIP_REASONS, string[]>
  */
 function scanCoverageNotes(): string[] {
   const templates = [...ENV_TEMPLATE_SUFFIXES].map((t) => `.env.${t}`).join(' ');
-  const configNames = CONFIG_FILES.filter((f) => !isEnvFile(f));
+  const configNames = SCAN_CONFIG_FILES.filter((f) => !isEnvFile(f));
   const details = skipReasonDetails();
   const reasons = (Object.keys(SOURCE_SKIP_REASONS) as Array<keyof typeof SOURCE_SKIP_REASONS>)
     .flatMap((key) => [`  ${SOURCE_SKIP_REASONS[key]}`, ...details[key]]);
@@ -217,8 +217,9 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
     notes: [
       'Exits 0 when an API key is set in the environment and no credential is',
       'found in AI context or a transcript. Exits 1 when one is found there, when',
-      'no API key is set in the environment (there is then nothing to verify), or',
-      'when [dir] is missing or cannot be opened. A refused command line exits 2.',
+      'a transcript could not be read or is a symbolic link, which is not followed,',
+      'when no API key is set in the environment (there is then nothing to verify),',
+      'or when [dir] is missing or cannot be opened. A refused command line exits 2.',
     ],
   },
   'scan-staged': {
@@ -290,6 +291,10 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
       'run refuses one of eight or more characters, verbatim or URL-encoded, unless',
       '--allow-argv is given. Shorter values are not checked. Let the command read',
       'the value from its environment instead.',
+      '',
+      'The command inherits the variables of the shell that starts it. With --only,',
+      'one named after a stored secret that --only did not name is left out, and a',
+      'line on standard error names it. Every other variable is passed on.',
     ],
   },
   env: {
@@ -372,9 +377,10 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
   secret: {
     summary: 'Store, list, describe, retrieve, remove, sync or push secrets, and track exposed ones until rotated.',
     usage: [
-      'set <NAME[=VALUE]> [--description <text>] [--meta <key=value>]... [--no-shell-hook]',
+      'set <NAME> [--description <text>] [--meta <key=value>]... [--no-shell-hook]',
       'set <NAME> --from-clipboard [--keep-clipboard] [--description <text>] [--meta <key=value>]... [--no-shell-hook]',
       'list [--long] [--json] [--app <name>] [--needs-rotation]',
+      'list --all-profiles [--json]',
       'show [--json] <NAME>',
       'exposed <NAME> --where <note> [--at <date>]',
       'get [--force] <NAME>',
@@ -392,6 +398,7 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
       '--long': 'list: show descriptions and metadata',
       '--app': ['<name>', 'list: only secrets recorded with --meta app=<name>'],
       '--needs-rotation': 'list: exposed secrets not yet rotated; exits 1 while any is open',
+      '--all-profiles': 'list: the names each profile holds; exits 1 when a profile cannot be read',
       '--where': ['<note>', 'exposed: where the value was exposed (never the value)'],
       '--at': ['<date>', 'exposed: when, as 2026-10-07 or an ISO 8601 time (default now)'],
       '--json': 'list, show: machine-readable JSON output',
@@ -430,6 +437,8 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
       'redact its value. A value written by `sync`, `import` (a .env file or a',
       'bundle) or `setup` closes or leaves an exposure the same way, but those',
       'commands do not print which; `list --needs-rotation` shows what is open.',
+      'When `get` finds no NAME, and another profile holds it, that profile is',
+      'named (never the value); `run --only NAME` does the same.',
       'A missing NAME, an unknown subcommand and an unknown option are usage',
       'errors: each exits 2.',
     ],
@@ -566,14 +575,33 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
   },
   broker: {
     summary: 'Control the credential broker daemon.',
-    usage: ['start [options]', 'stop', 'status'],
+    usage: [
+      'start [options]', 'stop', 'status', 'try [--replay-refusal]',
+      'check <id> [--grant <grant://name>] [--path <path>] [--grant-file <path>]',
+      'connect <id> --token-endpoint <url> [--client-id <id>] --grant <grant://name> --trust-class <class> [--min-trust-level <n>] [--oasb-level <floor>] --scope <scope> --audience <url> --ttl <seconds> [--grant-file <path>]',
+      'issuer export --out <dir> [--grant-file <path>] [--no-previous]',
+    ],
     flags: {
       '--aim-url': ['<url>', 'AIM server URL for identity verification'],
-      '--aim-token': ['<token>', 'Bearer token for AIM auth (or env SECRETLESS_AIM_TOKEN)'],
+      '--aim-token': ['<token>', 'Bearer token for AIM auth; prefer env SECRETLESS_AIM_TOKEN (a flag value shows in ps and shell history)'],
       '--port': ['<port>', 'HTTP port (default: 19421)'],
       '--grant-file': ['<path>', 'Grant file path (turns on POST /grant)'],
+      '--agent-atx': ['<path>', 'Agent credential file (turns on /g/<grant>/)'],
       '--policy-file': ['<path>', 'Policy file path (turns on POST /resolve)'],
       '--no-resolve': 'Keep POST /resolve off (default policy file not read)',
+      '--replay-refusal': 'try only: replay the stand-in token endpoint\'s refusal',
+      '--grant': ['<grant>', 'check: the grant to check, when the provider has several; connect: the grant the new binding is for'],
+      '--path': ['<path>', 'check only: the path of the audience the GET is made on (default: /)'],
+      '--token-endpoint': ['<url>', 'connect only: the URL of the new provider\'s OAuth token endpoint'],
+      '--client-id': ['<id>', 'connect only: the client id the provider registered for the broker'],
+      '--trust-class': ['<class>', 'connect only: the capability an agent must hold for the grant'],
+      '--min-trust-level': ['<n>', 'connect only: the lowest trust level the grant admits'],
+      '--oasb-level': ['<floor>', 'connect only: the lowest OASB level the grant admits, such as \'>=L2\''],
+      '--scope': ['<scope>', 'connect only: the scope the broker asks the provider for'],
+      '--audience': ['<url>', 'connect only: the origin of the API the token is for'],
+      '--ttl': ['<seconds>', 'connect only: the longest life of a credential under the grant'],
+      '--out': ['<dir>', 'issuer export only: folder the two files are written under'],
+      '--no-previous': 'issuer export only: leave the previous key out of the key set',
     },
     notes: [
       'POST /grant and POST /resolve are on only when their files load. With no',
@@ -583,6 +611,31 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
       '',
       'Serve grants only:',
       `  ${CLI} broker start --grant-file <path> --no-resolve`,
+      '',
+      'Serve one agent\'s API calls under its grants. The agent sets its API base',
+      'URL to http://127.0.0.1:<port>/g/<grant> and sends the broker token as its',
+      'bearer token:',
+      `  ${CLI} broker start --grant-file <path> --agent-atx <path>`,
+      '',
+      'Watch one grant work end to end on this machine, against a local stand-in',
+      'token endpoint and API, then watch one refused:',
+      `  ${CLI} broker try`,
+      `  ${CLI} broker try --replay-refusal`,
+      '',
+      'Test one provider of the grant file against its real token endpoint and API.',
+      'It prints ok only after a token and a 2xx answer from the API:',
+      `  ${CLI} broker check <id> --path /orders`,
+      '',
+      'Add one exchange provider and one binding to the grant file. The file is',
+      'replaced only by one that loads, an id that is there is never overwritten,',
+      'and no request is made. The broker reads the file at start:',
+      `  ${CLI} broker connect orders-idp --token-endpoint https://idp.example.com/token \\`,
+      '    --grant grant://orders-db --trust-class orders:read --scope orders.read \\',
+      '    --audience https://api.example.com --ttl 300',
+      '',
+      'Write the discovery document and key set a verifier reads the broker\'s keys',
+      'from, for the grant file named or ~/.secretless-ai/broker-grants.json:',
+      `  ${CLI} broker issuer export --out <dir>`,
     ],
   },
   vault: {

@@ -15,7 +15,8 @@ import {
  * files, and these tests hold that sidecar to the repository. An edit to the
  * tape, the fixture or the package version that is not followed by a render
  * fails here, which is what keeps the recording from showing a build that is
- * no longer the one a reader installs.
+ * no longer the one a reader installs. So does a change to the quick-start
+ * capture, once a render has recorded that file's hash.
  *
  * The recording is also held to a pace a viewer can follow: typing they can
  * read, a pause before each command runs, each screen held for the time its
@@ -33,6 +34,9 @@ const NARRATION = 'docs/vhs/init.narration.json';
 const RECORDING = 'docs/vhs/init.gif';
 const FIXTURE_SCRIPT = 'docs/vhs/setup-fixture.sh';
 const VHS_PATCH = 'docs/vhs/docker/vhs-0.12.0-render-context.patch';
+const RENDER_SCRIPT = 'docs/vhs/record-init.sh';
+/** What `init` prints, in full: the README links it, and the recording shows the same command. */
+const QUICK_START_CAPTURE = 'docs/captures/quick-start.txt';
 const README = 'README.md';
 /** The image line of the README block; docs/vhs/record-init.sh writes the same line. */
 const IMAGE_LINE = `![secretless-ai init sets up a project, then verify checks it](${RECORDING})`;
@@ -132,6 +136,20 @@ function homeShorthandLines(): string[] {
   expect(watcher, 'init names the transcript directory it did not find').not.toBeNull();
   const transcripts = ['~', ...path.relative(os.homedir(), defaultTranscriptDir({})).split(path.sep)].join('/');
   return [scope![1], `${watcher![1]}${transcripts}${watcher![2]}`];
+}
+
+/**
+ * What is wrong with the quick-start capture's hash in the sidecar under
+ * `root`, or null. The render records the hash of the capture it started
+ * beside, so a capture that changed since then means the recording can show
+ * output the tool no longer prints. A sidecar rendered before the script
+ * recorded the hash has no such field and is not held to it.
+ */
+function staleQuickStartCapture(root: string): string | null {
+  const recorded = JSON.parse(fs.readFileSync(path.join(root, SIDECAR), 'utf-8')).quickStartCaptureSha256;
+  if (recorded === undefined) return null;
+  const current = createHash('sha256').update(fs.readFileSync(path.join(root, QUICK_START_CAPTURE))).digest('hex');
+  return recorded === current ? null : `${QUICK_START_CAPTURE} changed after the render: run ${RENDER_SCRIPT}`;
 }
 
 describe('the recorded walkthrough and its sidecar', () => {
@@ -243,6 +261,39 @@ describe('the recorded walkthrough and its sidecar', () => {
     // At most 1200 px wide, so a README column scales it down and never crops it.
     expect(s.outputs.gif.width).toBeLessThanOrEqual(1200);
     expect(s.outputs.capture).toBe(CAPTURE);
+  });
+
+  it('was rendered beside the quick-start capture the repository carries, when it records that hash', () => {
+    expect(staleQuickStartCapture(REPO_ROOT)).toBeNull();
+  });
+
+  it('can tell a quick-start capture that changed after the render from one that did not', () => {
+    // Pinned on copies in a temporary directory, so it holds whether or not
+    // the committed sidecar records the hash yet.
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'recording-sidecar-'));
+    try {
+      for (const file of [SIDECAR, QUICK_START_CAPTURE]) {
+        fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        fs.copyFileSync(path.join(REPO_ROOT, file), path.join(root, file));
+      }
+      const { quickStartCaptureSha256: _recorded, ...withoutHash } = sidecar();
+      const writeSidecar = (fields: object) => fs.writeFileSync(path.join(root, SIDECAR), JSON.stringify({ ...withoutHash, ...fields }));
+
+      writeSidecar({ quickStartCaptureSha256: sha256(QUICK_START_CAPTURE) });
+      expect(staleQuickStartCapture(root), 'the hash matches').toBeNull();
+
+      fs.appendFileSync(path.join(root, QUICK_START_CAPTURE), 'a line init prints now\n');
+      expect(staleQuickStartCapture(root), 'the capture changed after the render')
+        .toBe('docs/captures/quick-start.txt changed after the render: run docs/vhs/record-init.sh');
+
+      writeSidecar({ quickStartCaptureSha256: '' });
+      expect(staleQuickStartCapture(root), 'an empty hash is not a missing one').not.toBeNull();
+
+      writeSidecar({});
+      expect(staleQuickStartCapture(root), 'a sidecar from before the hash was recorded').toBeNull();
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('starts with the keys of the demo-sidecar/2 schema, in its order', () => {

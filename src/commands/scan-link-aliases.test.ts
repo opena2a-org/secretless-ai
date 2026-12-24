@@ -35,6 +35,11 @@ function plain(lines: string[]): string[] {
   return lines.join('\n').replace(/\x1b\[[0-9;]*m/g, '').split('\n');
 }
 
+/** `p` with `/` between its parts, as the report prints a path. */
+function slashed(p: string): string {
+  return p.split(path.sep).join('/');
+}
+
 type JsonFinding = { file: string; aliases?: string[] };
 
 describe('scan output for a file also reached through a link (#398)', () => {
@@ -57,7 +62,8 @@ describe('scan output for a file also reached through a link (#398)', () => {
     const lines = captureLog();
     await runScan(dir, {});
     const out = plain(lines);
-    const at = out.findIndex(l => l.endsWith(' src/app.ts:1'));
+    // The scan root lies outside the shell's cwd, so the file is named by its full path.
+    const at = out.findIndex(l => l.endsWith(` ${slashed(path.join(dir, 'src/app.ts'))}:1`));
     expect(at).toBeGreaterThanOrEqual(0);
     expect(out[at + 1]).toMatch(/^ {2}\S Also linked as: \.alias\/app\.ts$/);
     expect(out.join('\n')).not.toContain('.alias/app.ts:1');
@@ -68,7 +74,7 @@ describe('scan output for a file also reached through a link (#398)', () => {
     const lines = captureLog();
     await runScan(dir, { explain: true });
     const out = plain(lines);
-    const at = out.indexOf('         src/app.ts:1');
+    const at = out.indexOf(`         ${slashed(path.join(dir, 'src/app.ts'))}:1`);
     expect(at).toBeGreaterThanOrEqual(0);
     expect(out[at + 1]).toBe('         Also linked as: .alias/app.ts');
   });

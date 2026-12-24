@@ -68,6 +68,8 @@ export interface SecretStoreOptions {
 export class SecretStore {
   private readonly backend: WritableSecretBackend;
   private readonly annotations: SecretAnnotations;
+  /** The profile whose store this is, or undefined for the store the config names (#181). */
+  readonly profile: string | undefined;
 
   constructor(options?: SecretStoreOptions) {
     this.annotations = new SecretAnnotations(
@@ -79,10 +81,13 @@ export class SecretStore {
     }
 
     if (options?.backendType === undefined && options?.profile !== false) {
-      const spec = options?.profile !== undefined ? namedProfile(options.profile) : selectProfile()?.spec;
-      if (spec) {
-        const { type, config } = profileBackend(spec);
+      const selected = options?.profile !== undefined
+        ? { name: options.profile, spec: namedProfile(options.profile) }
+        : selectProfile();
+      if (selected) {
+        const { type, config } = profileBackend(selected.spec);
         this.backend = createBackend(type, config, true, { role: 'profile' });
+        this.profile = selected.name;
         return;
       }
     }
@@ -269,6 +274,16 @@ export class SecretStore {
    * never mentions secretless.
    */
   async loadSecrets(only?: string[]): Promise<Record<string, string>> {
+    return (await this.loadScoped(only)).secrets;
+  }
+
+  /**
+   * `loadSecrets`, with the names the store holds that `only` did not ask
+   * for. `run --only` keeps those out of the command's environment when the
+   * calling shell already exports them. Names, never their values; empty
+   * without `only`.
+   */
+  async loadScoped(only?: string[]): Promise<{ secrets: Record<string, string>; unrequested: string[] }> {
     const all = await this.backend.resolve(SECRET_PREFIX);
     const result: Record<string, string> = {};
     const normalizedOnly = only?.map((k) => k.toUpperCase());
@@ -299,7 +314,8 @@ export class SecretStore {
         throw unmatchedSecretsError(unmatched, available);
       }
     }
-    return result;
+    const unrequested = normalizedOnly ? available.filter((name) => !Object.prototype.hasOwnProperty.call(result, name)) : [];
+    return { secrets: result, unrequested };
   }
 }
 
@@ -384,7 +400,15 @@ const MAX_HINTED = 10;
  * Verify line points at it. The near-miss hint is drawn from names actually in
  * the store, so it cannot suggest something that does not exist.
  */
-function unmatchedSecretsError(unmatched: string[], available: string[]): Error {
+/** `run --only` named secrets the store does not hold. */
+export class UnmatchedSecretsError extends Error {
+  constructor(message: string, readonly unmatched: string[]) {
+    super(message);
+    this.name = 'UnmatchedSecretsError';
+  }
+}
+
+function unmatchedSecretsError(unmatched: string[], available: string[]): UnmatchedSecretsError {
   const plural = unmatched.length === 1 ? '' : 's';
   const lines = [
     `Requested secret${plural} not found in the store: ${unmatched.join(', ')}`,
@@ -418,7 +442,7 @@ function unmatchedSecretsError(unmatched: string[], available: string[]): Error 
   lines.push('', '  Verify:  secretless-ai secret list');
   const settable = unmatched.find((name) => isSettableSecretName(name));
   if (settable !== undefined) lines.push(`  Fix:     secretless-ai secret set ${settable}`);
-  return new Error(lines.join('\n'));
+  return new UnmatchedSecretsError(lines.join('\n'), unmatched);
 }
 
 /**
