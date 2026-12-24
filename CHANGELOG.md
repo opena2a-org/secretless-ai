@@ -16,6 +16,20 @@ set, and each result lists the names in `placeholders`.
 `docs/use-cases/migrate-from-dotenv.md` says so, and `src/env-import.test.ts`
 covers it.
 
+**The npm archive lists the package's dependencies.** `dist/sbom.cdx.json` is a
+CycloneDX 1.5 document: `metadata.component` names `secretless-ai` and its
+version, and there is one component for each package an install brings in,
+with its name, version, package URL and the SHA-512 of the lockfile's
+`integrity`. A package that is only installed for development is not listed.
+A package an install reaches only as an optional dependency, or through one,
+carries `"scope": "optional"`.
+`scripts/generate-sbom.mjs` writes the file to `src/sbom.cdx.json` from
+`package.json` and `package-lock.json`, with no timestamp and no serial number,
+so the same input gives the same bytes, and the build emits it into `dist/`.
+`src/sbom-listed.test.ts` fails when the file is out of step with the lockfile
+or the version, or missing from the archive, and names the command that writes
+it again: `node scripts/generate-sbom.mjs`.
+
 **`import --detect` ends with a next step naming each `.env` file it imported
 from.** The command stores the entries and leaves the files as they were, and
 its output stopped at the total, so nothing said the values were still on disk

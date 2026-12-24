@@ -1,0 +1,241 @@
+{
+    "$schema": "http://cyclonedx.org/schema/bom-1.5.schema.json",
+    "bomFormat": "CycloneDX",
+    "specVersion": "1.5",
+    "version": 1,
+    "metadata": {
+        "component": {
+            "type": "application",
+            "bom-ref": "pkg:npm/secretless-ai@0.23.1",
+            "name": "secretless-ai",
+            "version": "0.23.1",
+            "purl": "pkg:npm/secretless-ai@0.23.1"
+        }
+    },
+    "components": [
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40nanomind/engine@0.1.1",
+            "name": "@nanomind/engine",
+            "version": "0.1.1",
+            "scope": "optional",
+            "purl": "pkg:npm/%40nanomind/engine@0.1.1",
+            "hashes": [
+                {
+                    "alg": "SHA-512",
+                    "content": "56bed372a1e795a06c8aff7399a311d63299021d0df6c5de0d9c4f08ac591f99b2bb90a0c8f9fde8c4210979f6a444963d21f2779ded6e597791928eaa3b405b"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40nanomind/guard@0.1.1",
+            "name": "@nanomind/guard",
+            "version": "0.1.1",
+            "scope": "optional",
+            "purl": "pkg:npm/%40nanomind/guard@0.1.1",
+            "hashes": [
+                {
+                    "alg": "SHA-512",
+                    "content": "94cef5d7f99da394a91bb0850eedcd451cbb046f1c0454faa3324866164c0f16cc8971845ab42c0ba8379def88a155e40339ae4761a85067e7a27095f6e90e43"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40noble/ciphers@2.2.0",
+            "name": "@noble/ciphers",
+            "version": "2.2.0",
+            "scope": "required",
+            "purl": "pkg:npm/%40noble/ciphers@2.2.0",
+            "hashes": [
+                {
+                    "alg": "SHA-512",
+                    "content": "67aa63219ffc2097021b36f64bfd0fc7927cd728a3f39c404ae935b5e2cd7a0ef96df4f4ecc5776bf3b632d9f5236b1ee37937964544705691d7437872041c64"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40noble/curves@2.2.0",
+            "name": "@noble/curves",
+            "version": "2.2.0",
+            "scope": "required",
+            "purl": "pkg:npm/%40noble/curves@2.2.0",
+            "hashes": [
+                {
+                    "alg": "SHA-512",
+                    "content": "4ff0681e01578ab6f410d48f06abb35f4adc8d778ce8ba3cf766b68e560992a93cdcba99c7497539fec3ce5289ea3929bccae41d29c07206f925e80bf1278891"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40noble/hashes@2.2.0",
+            "name": "@noble/hashes",
+            "version": "2.2.0",
+            "scope": "required",
+            "purl": "pkg:npm/%40noble/hashes@2.2.0",
+            "hashes": [
+                {
+                    "alg": "SHA-512",
+                    "content": "218a831a24d769be859e20209d2759c2059ba26c69cbd16d62f2cab3bc0252cd9af119084c6f831463b50ccf5cafe137fd18000d1a458eb295689d73eac8ed12"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40noble/post-quantum@0.6.1",
+            "name": "@noble/post-quantum",
+            "version": "0.6.1",
+            "scope": "required",
+            "purl": "pkg:npm/%40noble/post-quantum@0.6.1",
+            "hashes": [
+                {
+                    "alg": "SHA-512",
+                    "content": "fa9a2b9ab0d9c23470d3953c0032b82691de8e8f3bfa005dfa6b91041fe8cf3b47e728432cc0c5e231d058ddcd41002cbb5cc134f5931b4670548d02476f47d0"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40opena2a/aim-core@0.2.0",
+            "name": "@opena2a/aim-core",
+            "version": "0.2.0",
+            "scope": "optional",
+            "purl": "pkg:npm/%40opena2a/aim-core@0.2.0",
+            "hashes": [
+                {
+                    "alg": "SHA-512",
+                    "content": "78ecd02f68513860804788e042d6b24c3c7685709e76ca2349069f6c37b699575a64c588120db10ce5a17025c2bd3b806c05a275e19e053742fb455e671c6c1c"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40opena2a/atx-verify@0.3.0",
+            "name": "@opena2a/atx-verify",
+            "version": "0.3.0",
+            "scope": "required",
+            "purl": "pkg:npm/%40opena2a/atx-verify@0.3.0",
+            "hashes": [
+                {
+                    "alg": "SHA-512",
+                    "content": "da44726c149f42fd76f2385c99f8194a91b4cbdb8af7cf697602fce9d0888aa1278f9fd85cba68623ac5d228c782da5f25d84f7a4c1aa6b9d46c35e2d61b6a87"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40opena2a/cli-ui@0.4.0",
+            "name": "@opena2a/cli-ui",
+            "version": "0.4.0",
+            "scope": "required",
+            "purl": "pkg:npm/%40opena2a/cli-ui@0.4.0",
+            "hashes": [
+                {
+                    "alg": "SHA-512",
+                    "content": "c2ba3e9a4d739ebd4f6c4afd5ef748d63a2f3fca85a5fb8aa01628b9fe975641d37cb275cf4f59a658ba7448c1e9b173fc7c4bb596c9f7383c69ababa85c538d"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40opena2a/credential-patterns@0.1.3",
+            "name": "@opena2a/credential-patterns",
+            "version": "0.1.3",
+            "scope": "required",
+            "purl": "pkg:npm/%40opena2a/credential-patterns@0.1.3",
+            "hashes": [
+                {
+                    "alg": "SHA-512",
+                    "content": "bb424289e271115193b6d09ae0dd930d4c59f211c4ee0884b3ac7cb3e14f35ada2fff94d56a7ade94d87bc6b36f7bcd4f2b1fc762c3e0a88b859395251a833e9"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40opena2a/telemetry@0.1.2",
+            "name": "@opena2a/telemetry",
+            "version": "0.1.2",
+            "scope": "required",
+            "purl": "pkg:npm/%40opena2a/telemetry@0.1.2",
+            "hashes": [
+                {
+                    "alg": "SHA-512",
+                    "content": "94c6cdb700dfad7beb3d6c84317058dedb54fd15d6850dbfc7349f09aa2c56fba315bab1b56bb2abc618ef6e4812943da306bbb89f8f0a9e2693167c50a5b7c0"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/argparse@2.0.1",
+            "name": "argparse",
+            "version": "2.0.1",
+            "scope": "optional",
+            "purl": "pkg:npm/argparse@2.0.1",
+            "hashes": [
+                {
+                    "alg": "SHA-512",
+                    "content": "f3ef56a9e6db173a57f4e47e59ae8edbd6ac22881e44ccdc1ad00835da4c1c7c80835d1fd3969215505b704a867ff3d7c35123019faadbf6c4060dc3beeacadd"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/canonicalize@2.1.0",
+            "name": "canonicalize",
+            "version": "2.1.0",
+            "scope": "required",
+            "purl": "pkg:npm/canonicalize@2.1.0",
+            "hashes": [
+                {
+                    "alg": "SHA-512",
+                    "content": "17bd393b7c6bb14b60b7df23ee579eb4d85358f7bee52ef6ae52f93b88c0d692aa05543f753d4ed43e8f1719925ef7344943a29d64b9ec32b1d08dc21eb5c91d"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/chalk@5.6.2",
+            "name": "chalk",
+            "version": "5.6.2",
+            "scope": "required",
+            "purl": "pkg:npm/chalk@5.6.2",
+            "hashes": [
+                {
+                    "alg": "SHA-512",
+                    "content": "ecdcc12f4acde9f3145be7fb03a228e21e34a90946fb11a6b4cc5f6e71ff2bb4c0b6df094165502beea0d145ca31e549a3257912490db04ad0f29543ddb2c76c"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/js-yaml@4.3.2",
+            "name": "js-yaml",
+            "version": "4.3.2",
+            "scope": "optional",
+            "purl": "pkg:npm/js-yaml@4.3.2",
+            "hashes": [
+                {
+                    "alg": "SHA-512",
+                    "content": "48534ebd227e0e07fff409fdd38631f828129483c2908a5aa38aa8e7596979edb94c845e8dd1f7ae1478119306a0dc77fd33f73bec335ae893165e2ca9b96dcc"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/tweetnacl@1.0.3",
+            "name": "tweetnacl",
+            "version": "1.0.3",
+            "scope": "optional",
+            "purl": "pkg:npm/tweetnacl@1.0.3",
+            "hashes": [
+                {
+                    "alg": "SHA-512",
+                    "content": "eabb7e44deda3a2d6718cc82e176b90dd622ba497651609b7097eded887145e046403ece00cf0f6f1c3a60ca38af676234403c1449aedf660e9fdae16a2139cb"
+                }
+            ]
+        }
+    ]
+}
