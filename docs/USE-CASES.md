@@ -14,6 +14,7 @@ Step-by-step guides for common secretless-ai workflows. Each guide takes 2-5 min
 | [Bring Your Own Vault](use-cases/bring-your-own-vault.md) | Point Secretless at HashiCorp Vault, GCP SM, or 1Password | 3 min |
 | [Named Profiles](use-cases/named-profiles.md) | Choose which store a command uses, list every profile, read a miss that names another profile (source build) | 5 min |
 | [Run the Broker](use-cases/run-broker.md) | Policy-gated credential daemon for multi-agent runtimes | 3 min |
+| [Broker Start Refused: Malformed Policy File](use-cases/broker-policy-refused.md) | What `Failed to load policies from` means, the form of a valid policy file, and the line that confirms the fix (source build) | 3 min |
 | [Point an Agent's API Base URL at the Broker](use-cases/broker-proxy.md) | The agent keeps calling its API; the broker adds the credential (source build) | 5 min |
 | [Publish the Broker's Discovery Document and Key Set](use-cases/broker-issuer-export.md) | Let an identity provider that trusts an issuer URL verify the broker's assertions (source build) | 5 min |
 | [Grants Checked Against AIM](use-cases/broker-aim-grants.md) | What a deny means when AIM is unreachable or does not know the agent, and the step that fixes each | 5 min |
