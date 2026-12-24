@@ -1,10 +1,12 @@
 # First-run checklist
 
+<!-- src/first-run-checklist.test.ts runs the checks on this page. Each "check:" comment names the command whose output the block under it shows. -->
+
 Setup is not finished when `init` exits 0. It is finished when the tool has confirmed each part works. Run these six checks in order in a project you have just set up with `secretless-ai init`. For each one, this page gives the command, the line that means it worked and the exit code. If you get something else, the page linked in that step explains it.
 
 This page only confirms. [Getting started](getting-started.md) explains what each command does and how to set the project up. Without a global install ([Install](install.md)), put `npx` in front of each command.
 
-The full output of every command on this page, as the built tool printed it, is in [the captured run](captures/first-run-checklist.txt). The lines shown under "If it does not confirm" come from [the runs that did not confirm](captures/first-run-not-confirmed.txt).
+The full output of every command on this page, as the built tool printed it, is in [the captured run](captures/first-run-checklist.txt). The lines shown under "If it does not confirm", and the verdict of a project set up for Cursor only, come from [the runs that did not confirm](captures/first-run-not-confirmed.txt).
 
 Blocks marked trimmed leave out lines. Every other block is the whole output, apart from the blank lines before and after it. No line was changed.
 
@@ -16,6 +18,8 @@ secretless-ai status
 
 In a project holding a `.claude/` directory, trimmed:
 
+<!-- check: status in a project holding .claude/ -->
+
 ```
   ── Verdict ─────────────────────────────────────────────────
   Protected (3 observations need attention)
@@ -23,9 +27,11 @@ In a project holding a `.claude/` directory, trimmed:
 
 In a project set up for Cursor only, trimmed:
 
+<!-- check: status in a project holding .cursor/ -->
+
 ```
   ── Verdict ─────────────────────────────────────────────────
-  Advisory only: instructions for Cursor, which nothing enforces (6 observations need attention)
+  Advisory only: instructions for Cursor, which nothing enforces (7 observations need attention)
 ```
 
 Exit code: 0, with either verdict.
@@ -59,6 +65,8 @@ secretless-ai verify
 
 Trimmed:
 
+<!-- check: verify -->
+
 ```
   AI context: clean (no credentials found)
 
@@ -82,6 +90,8 @@ Exit code: 1. A credential is in a file an AI tool reads; the lines above this o
 ```bash
 secretless-ai scan
 ```
+
+<!-- check: scan -->
 
 ```
   Secretless Scanner
@@ -110,12 +120,16 @@ secretless-ai secret list
 
 Type the value at the hidden prompt. For this check, use a plain word, not a real key. The output below was captured with the word piped in on standard input. In a terminal, `secret set` asks whether to add the shell profile hook instead of printing the two lines about the shell profile ([The shell profile hook](use-cases/shell-profile-hook.md)).
 
+<!-- check: secret set -->
+
 ```
   Stored: FIRST_RUN_WORD (5 chars, alphanumeric)
   Shell profile not changed: there is no terminal to ask on before editing ~/.zshenv.
   To give one command this secret:  secretless-ai run --only FIRST_RUN_WORD -- <command>
   The next `secretless-ai secret set` run in a terminal asks again.
 ```
+
+<!-- check: secret list -->
 
 ```
   1 secret(s):
@@ -149,6 +163,8 @@ The `Scope:` line under it names the backend that was listed. See [Storage backe
 secretless-ai run --only FIRST_RUN_WORD -- sh -c 'echo "FIRST_RUN_WORD has ${#FIRST_RUN_WORD} characters"'
 ```
 
+<!-- check: run -->
+
 ```
 FIRST_RUN_WORD has 5 characters
 ```
@@ -172,6 +188,8 @@ secretless-ai doctor
 ```
 
 In a scratch home directory with one secret stored and no shell profile:
+
+<!-- check: doctor, last line -->
 
 ```
   Secretless Doctor
