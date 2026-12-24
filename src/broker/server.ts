@@ -32,6 +32,7 @@ import { PolicyEngine } from './policy';
 import { CredentialResolver } from './resolver';
 import { AuditLogger } from './audit';
 import { AimClient } from './aim-client';
+import { lookUpScope } from '../scope';
 import { parseJsonRefusingDuplicates } from './strict-json';
 import { parsedAgentId, unparsed } from './parsed-form';
 import type { GrantResolver, GrantResolveInput } from './grant-resolver';
@@ -507,7 +508,8 @@ export class BrokerServer {
 
       const latencyMs = Date.now() - startTime;
 
-      if (!evaluation.allowed) {
+      // An evaluation that waits on a scope lookup is decided below, on the value to be served.
+      if (!evaluation.allowed && !evaluation.awaitsScopeLookup) {
         this.audit.logEvent(
           'resolve',
           recordedAgent,
@@ -540,13 +542,33 @@ export class BrokerServer {
 
         // The resolver returned a value for the name, so the name is one it resolves.
         recordedName = request.credentialName;
+
+        // The lookup is made with the value read above, and that value is the one sent, so the
+        // permissions checked are those of the credential the agent gets.
+        const decision = evaluation.awaitsScopeLookup
+          ? policy.applyScopeLookup(evaluation, request.credentialName, await lookUpScope(value))
+          : evaluation;
+        if (!decision.allowed) {
+          this.audit.logEvent(
+            'resolve',
+            recordedAgent,
+            recordedName,
+            decision.matchedRuleId,
+            'denied',
+            decision.code,
+            Date.now() - startTime,
+          );
+          this.sendJson(res, 403, { error: 'Access denied', reason: decision.reason });
+          return;
+        }
+
         this.audit.logEvent(
           'resolve',
           recordedAgent,
           recordedName,
-          evaluation.matchedRuleId,
+          decision.matchedRuleId,
           'allowed',
-          evaluation.code,
+          decision.code,
           Date.now() - startTime,
         );
 

@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+**`scopeCheck` is a policy constraint again, and it denies.** A broker rule
+with `"scopeCheck": true` allows a resolve only while the credential holds no
+permission its stored baseline lacks. On each resolve the broker looks up the
+credential's permissions at its provider, with the value it is about to send,
+and compares them with the baseline `scope discover` saved. It was removed in
+0.22.1 because it compared an empty list and so could not deny.
+
+A lookup that does not succeed denies: the provider refused, could not be
+reached, answered in part, or did not answer within 5 seconds. So does a
+missing baseline, or one of another provider. For AWS, `scope discover` reads
+a refused IAM step as no permissions from that step; the broker's lookup takes
+it as a failure, and does the same for a policy it cannot read in full. The
+lookup runs after the rule's other constraints, `rateLimit` included, so the
+limit bounds the calls to the provider. `scopeCheck` takes `true` only, and
+any other value is refused at load. The audit log gains four reason codes:
+`rule-scope-expanded`, `rule-scope-no-baseline`, `rule-scope-lookup-failed`
+and `rule-scope-lookup-timed-out`.
+
+In the library, `PolicyEngine.evaluate()` makes no lookup: for such a rule it
+denies with `awaitsScopeLookup` set, and `applyScopeLookup()` gives the
+decision from the result of the new `lookUpScope()`.
+`docs/use-cases/run-broker.md` says what the check needs and what it does not
+see. `src/broker/scope-check.test.ts` and `src/scope/lookup.test.ts` cover it.
+
 **`import --detect` does not store an entry whose whole value is a
 placeholder.** It stored every entry, so a template line set to
 `PLACEHOLDER_KEY` became a stored secret, and one in a later file replaced a

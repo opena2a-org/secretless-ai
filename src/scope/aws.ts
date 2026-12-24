@@ -10,7 +10,8 @@
  */
 
 import * as crypto from 'crypto';
-import type { ScopeProvider } from './types';
+import { matchGlob } from '../broker/policy';
+import type { DiscoverOptions, ScopeProvider } from './types';
 
 /**
  * AI-relevant AWS permissions to detect in policy documents.
@@ -203,6 +204,11 @@ async function getCallerIdentity(
   return { account, arn, userId: userId ?? '' };
 }
 
+/** An IAM step the key may not take, for a caller that needs the whole list. */
+function refusedStep(action: string): Error {
+  return new Error(`IAM ${action} refused (HTTP 403), so the permissions cannot be listed in full`);
+}
+
 /**
  * Call IAM GetUser to get the user name from the ARN.
  */
@@ -212,6 +218,7 @@ async function getUser(
   region: string,
   sessionToken?: string,
   signal?: AbortSignal,
+  requireComplete = false,
 ): Promise<string> {
   const url = new URL('https://iam.amazonaws.com/');
   const body = 'Action=GetUser&Version=2010-05-08';
@@ -236,6 +243,7 @@ async function getUser(
   });
 
   if (response.status === 403) {
+    if (requireComplete) throw refusedStep('GetUser');
     // User may not have iam:GetUser permission -- not fatal
     return '';
   }
@@ -259,6 +267,7 @@ async function listAttachedUserPolicies(
   region: string,
   sessionToken?: string,
   signal?: AbortSignal,
+  requireComplete = false,
 ): Promise<string[]> {
   const url = new URL('https://iam.amazonaws.com/');
   const body = `Action=ListAttachedUserPolicies&UserName=${encodeURIComponent(userName)}&Version=2010-05-08`;
@@ -283,6 +292,7 @@ async function listAttachedUserPolicies(
   });
 
   if (response.status === 403) {
+    if (requireComplete) throw refusedStep('ListAttachedUserPolicies');
     return [];
   }
 
@@ -292,6 +302,9 @@ async function listAttachedUserPolicies(
   }
 
   const xml = await response.text();
+  if (requireComplete && extractXmlValue(xml, 'IsTruncated') === 'true') {
+    throw new Error('IAM ListAttachedUserPolicies answered with only part of the list');
+  }
   return extractXmlValues(xml, 'PolicyArn');
 }
 
@@ -305,6 +318,7 @@ async function getPolicy(
   region: string,
   sessionToken?: string,
   signal?: AbortSignal,
+  requireComplete = false,
 ): Promise<string> {
   const url = new URL('https://iam.amazonaws.com/');
   const body = `Action=GetPolicy&PolicyArn=${encodeURIComponent(policyArn)}&Version=2010-05-08`;
@@ -329,6 +343,7 @@ async function getPolicy(
   });
 
   if (response.status === 403) {
+    if (requireComplete) throw refusedStep('GetPolicy');
     return '';
   }
 
@@ -352,6 +367,7 @@ async function getPolicyVersion(
   region: string,
   sessionToken?: string,
   signal?: AbortSignal,
+  requireComplete = false,
 ): Promise<PolicyVersion> {
   const url = new URL('https://iam.amazonaws.com/');
   const body = `Action=GetPolicyVersion&PolicyArn=${encodeURIComponent(policyArn)}&VersionId=${encodeURIComponent(versionId)}&Version=2010-05-08`;
@@ -376,6 +392,7 @@ async function getPolicyVersion(
   });
 
   if (response.status === 403) {
+    if (requireComplete) throw refusedStep('GetPolicyVersion');
     return { document: '', versionId, isDefaultVersion: false };
   }
 
@@ -461,6 +478,40 @@ export function extractAiRelevantActions(policyDocument: string): string[] {
 }
 
 /**
+ * Why `extractAiRelevantActions` cannot report everything this document
+ * allows, or null when it can.
+ *
+ * It reads an exact action name or one ending in a single `*`, in the case AWS
+ * documents. IAM accepts more: `NotAction`, a wildcard elsewhere in the name,
+ * a single statement outside a list, and any letter case. Each of those grants
+ * permissions the extraction leaves out.
+ */
+export function unreadablePolicy(policyDocument: string): string | null {
+  let policy: { Statement?: unknown };
+  try {
+    policy = JSON.parse(policyDocument);
+  } catch {
+    return 'the document is not JSON';
+  }
+  if (!Array.isArray(policy?.Statement)) return 'its Statement is not a list';
+
+  const reported = new Set(extractAiRelevantActions(policyDocument));
+  for (const statement of policy.Statement as Array<{ Effect?: unknown; Action?: unknown }>) {
+    if (statement?.Effect === 'Deny') continue;
+    if (statement?.Effect !== 'Allow') return 'a statement has no readable Effect';
+    const actions = Array.isArray(statement.Action) ? statement.Action : [statement.Action];
+    for (const action of actions) {
+      if (typeof action !== 'string') return 'an Allow statement names no Action';
+      const missed = AI_RELEVANT_PERMISSIONS.some(
+        (perm) => !reported.has(perm) && matchGlob(action.toLowerCase(), perm.toLowerCase()),
+      );
+      if (missed) return 'an action is written in a form that is not read';
+    }
+  }
+  return null;
+}
+
+/**
  * AWS scope discovery provider.
  *
  * Reads AWS credentials from environment variables and discovers
@@ -491,7 +542,7 @@ export class AWSScopeProvider implements ScopeProvider {
     this.region = GLOBAL_ENDPOINT_SIGNING_REGION;
   }
 
-  async discover(credential?: string): Promise<string[]> {
+  async discover(credential?: string, options?: DiscoverOptions): Promise<string[]> {
     if (!this.accessKeyId || !this.secretAccessKey) {
       throw new Error(
         'AWS credentials not configured. Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.',
@@ -509,6 +560,10 @@ export class AWSScopeProvider implements ScopeProvider {
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const signal = options?.signal
+      ? AbortSignal.any([controller.signal, options.signal])
+      : controller.signal;
+    const requireComplete = options?.requireComplete ?? false;
 
     try {
       // Step 1: Verify credentials and get identity
@@ -517,7 +572,7 @@ export class AWSScopeProvider implements ScopeProvider {
         this.secretAccessKey,
         this.region,
         this.sessionToken,
-        controller.signal,
+        signal,
       );
 
       // Step 2: Get user name from IAM
@@ -538,11 +593,15 @@ export class AWSScopeProvider implements ScopeProvider {
           this.secretAccessKey,
           this.region,
           this.sessionToken,
-          controller.signal,
+          signal,
+          requireComplete,
         );
       }
 
       if (!userName) {
+        if (requireComplete) {
+          throw new Error('The access key belongs to no IAM user, so its policies cannot be listed');
+        }
         // Cannot determine user name -- return empty (might be a role, not a user)
         return [];
       }
@@ -554,7 +613,8 @@ export class AWSScopeProvider implements ScopeProvider {
         this.secretAccessKey,
         this.region,
         this.sessionToken,
-        controller.signal,
+        signal,
+        requireComplete,
       );
 
       if (policyArns.length === 0) {
@@ -571,10 +631,14 @@ export class AWSScopeProvider implements ScopeProvider {
           this.secretAccessKey,
           this.region,
           this.sessionToken,
-          controller.signal,
+          signal,
+          requireComplete,
         );
 
-        if (!defaultVersionId) continue;
+        if (!defaultVersionId) {
+          if (requireComplete) throw new Error('IAM GetPolicy named no default version');
+          continue;
+        }
 
         const version = await getPolicyVersion(
           policyArn,
@@ -583,8 +647,14 @@ export class AWSScopeProvider implements ScopeProvider {
           this.secretAccessKey,
           this.region,
           this.sessionToken,
-          controller.signal,
+          signal,
+          requireComplete,
         );
+
+        if (requireComplete) {
+          const problem = unreadablePolicy(version.document);
+          if (problem) throw new Error(`An attached policy cannot be read in full: ${problem}`);
+        }
 
         const actions = extractAiRelevantActions(version.document);
         for (const action of actions) {
