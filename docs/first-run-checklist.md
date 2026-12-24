@@ -1,6 +1,7 @@
 # First-run checklist
 
 <!-- src/first-run-checklist.test.ts runs the checks on this page. Each "check:" comment names the command whose output the block under it shows. -->
+<!-- src/first-run-checklist-not-confirmed.test.ts runs the checks in the states where they do not confirm. Each "does not confirm:" comment names the command and the state in which it prints the block under it. -->
 
 Setup is not finished when `init` exits 0. It is finished when the tool has confirmed each part works. Run these six checks in order in a project you have just set up with `secretless-ai init`. For each one, this page gives the command, the line that means it worked and the exit code. If you get something else, the page linked in that step explains it.
 
@@ -43,6 +44,8 @@ The observations marked `⚠` each name a command; they do not stop the verdict 
 
 If it does not confirm: in a folder where `init` was not run, trimmed:
 
+<!-- does not confirm: status, init was not run -->
+
 ```
   Not protected. Run `secretless-ai init` to install hooks.
 ```
@@ -50,6 +53,8 @@ If it does not confirm: in a folder where `init` was not run, trimmed:
 See [Troubleshooting: `status` says Not protected](troubleshooting.md#status-says-not-protected).
 
 If you expected `Protected` and the project was set up for Cursor only, trimmed:
+
+<!-- does not confirm: status, a project set up for Cursor only -->
 
 ```
   Advisory only: instructions for Cursor, which nothing enforces (7 observations need attention)
@@ -79,6 +84,8 @@ For the `WARN` line, see [Troubleshooting: `verify` warns that no API keys were 
 
 If it does not confirm: with a made-up token in `CLAUDE.md`, trimmed:
 
+<!-- does not confirm: verify, a made-up token in CLAUDE.md -->
+
 ```
   FAIL Credentials found in AI context or transcripts.
 ```
@@ -104,6 +111,8 @@ secretless-ai scan
 Exit code: 0.
 
 If it does not confirm: with a made-up token in `app.js`, trimmed:
+
+<!-- does not confirm: scan, a made-up token in app.js -->
 
 ```
   1 credential found
@@ -143,6 +152,8 @@ The lines that confirm this step are `Stored: FIRST_RUN_WORD` and the name `FIRS
 
 If it does not confirm: with no backend set and `SECRETLESS_OS_KEYCHAIN=off` in the environment, `secret set` exits 1, trimmed:
 
+<!-- does not confirm: secret set, no backend set -->
+
 ```
   Error: /usr/bin/security was not started: SECRETLESS_OS_KEYCHAIN=off is set in this process.
 ```
@@ -150,6 +161,8 @@ If it does not confirm: with no backend set and `SECRETLESS_OS_KEYCHAIN=off` in 
 See [Troubleshooting: `secret set` says the keychain was not started](troubleshooting.md#secret-set-says-the-keychain-was-not-started).
 
 `secret list` then exits 0 and shows no name, trimmed:
+
+<!-- does not confirm: secret list, no backend set -->
 
 ```
   No secrets stored.
@@ -172,6 +185,8 @@ FIRST_RUN_WORD has 5 characters
 The confirming line names the length you stored in step 4, not 0. Exit code: the command's own, here 0.
 
 If it does not confirm: with nothing stored under the name, trimmed:
+
+<!-- does not confirm: run, nothing stored under the name -->
 
 ```
   Error: Requested secret not found in the store: FIRST_RUN_WORD
@@ -215,6 +230,8 @@ In a scratch home directory with one secret stored and no shell profile:
 The last line names the next command to run. Exit code: 0.
 
 If it does not confirm: when `~/.zshrc` alone exports `ANTHROPIC_API_KEY` and the environment does not hold it, trimmed:
+
+<!-- does not confirm: doctor, ~/.zshrc alone exports ANTHROPIC_API_KEY -->
 
 ```
     [ERROR] ANTHROPIC_API_KEY is in ~/.zshrc (interactive-only) but not available in subprocesses
