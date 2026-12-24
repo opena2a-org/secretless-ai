@@ -81,7 +81,7 @@ Expected output:
     npx secretless-ai run -- <command>
 ```
 
-`import --detect` reads the `.env` files in the current directory and stores every entry, the Sentry DSN included. An entry whose name cannot be stored is counted as skipped. It copies and does not edit the files, so its last lines name each file an entry was imported from: the values stay there in plain text until you delete those lines.
+`import --detect` reads the `.env` files in the current directory and stores their entries, the Sentry DSN included. An entry whose name cannot be stored is counted as skipped. An entry whose whole value is a placeholder is not stored, and the output names it with `skipped as a placeholder`: `PLACEHOLDER_KEY`, `placeholder`, `changeme`, `change_me`, `replace_me`, `todo`, `your_..._here`, `<...>`, or three or more `x` and nothing else, in upper or lower case. A longer value that only contains one of these is stored. It copies and does not edit the files, so its last lines name each file an entry was imported from: the values stay there in plain text until you delete those lines.
 
 The store keeps one value for each name. When two files give a name different values, the store holds the value from the file read last (`.env`, `.env.local`, `.env.development`, `.env.production`, `.env.staging`, in that order), and the other value is only in its file. The next step then lists that line under `Keep them:` and says to delete the other imported lines, for example:
 
@@ -96,7 +96,7 @@ The store keeps one value for each name. When two files give a name different va
 
 A file whose import stops at an entry that cannot be stored is listed the same way, from that entry on: the entries before it are stored and counted, and the rest are not.
 
-To import a specific file instead:
+To import a specific file instead, placeholders included:
 
 ```bash
 npx secretless-ai import .env
