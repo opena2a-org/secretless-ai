@@ -1,0 +1,646 @@
+Secretless v0.23.1, built from this tree with npm run build; each `npx secretless-ai` below ran that build as `node dist/cli.js`. Run on macOS in a new project folder, /tmp/storage-backends-run/work, with a temporary HOME, /tmp/storage-backends-run/home, OPENA2A_TELEMETRY=off and SECRETLESS_OS_KEYCHAIN=off, from an otherwise empty environment (env -i) with no terminal on standard input or output. PATH held node, /usr/bin and /bin: no 1Password CLI (op), no vault program and no gcloud was on it. No account of 1Password, HashiCorp Vault or GCP was used, and no command reached one of those services or the OS keychain. The stored values were made at run time and piped in; none is printed. A line that starts with # is a note, not output.
+
+These are the commands of the "Storage backends" section of docs/how-it-works.md, in the order the section gives them: part 2 is the section's first command block as written, then the `backend` command the text under it names, and part 7 is its second command block as written. Four of those commands name 1password, and each of the four ran only as far as the tool's report that op is not installed. The other parts run the same commands with the backends that can be reached here.
+
+VAULT_ADDR and VAULT_TOKEN are not set in parts 1 to 3. From part 4 on, VAULT_ADDR is http://127.0.0.1:59368 and VAULT_TOKEN is a value made at run time. In part 4 nothing listens at that address. From part 5 on, a stand-in written for this run listens there: a small program that keeps values in memory and answers the KV v2 requests the tool sends, for that token only. It is not HashiCorp Vault, and what it shows is what the tool does with a store that answers, not anything about Vault itself.
+
+# 1. Nothing configured: the default backend
+
+$ npx secretless-ai backend
+
+  Secretless Backend
+
+  Current:      keychain-macos  (default, because a platform keychain is available; `secretless-ai backend set local` selects the encrypted file)
+  Config file:  (not set)
+  Keychain:     likely available (macOS Keychain assumed available (not probed))
+  1Password:    unavailable (1Password CLI (op) not found. Install from https://developer.1password.com/docs/cli)
+  Vault:        not configured (set VAULT_ADDR + VAULT_TOKEN)
+  GCP SM:       unavailable (Run `gcloud auth application-default login` or set GOOGLE_APPLICATION_CREDENTIALS)
+  Platform:     macOS
+
+  Commands:
+    npx secretless-ai backend set local       Use local encrypted file
+    npx secretless-ai backend set keychain     Use OS keychain
+    npx secretless-ai backend set 1password    Use 1Password vault
+    npx secretless-ai backend set vault        Use HashiCorp Vault
+    npx secretless-ai backend set gcp-sm       Use GCP Secret Manager
+    npx secretless-ai backend list             List all stored entries
+    npx secretless-ai backend purge            Delete all entries (--yes to confirm)
+
+[exit 0]
+
+$ npx secretless-ai secret set DEMO_SHARED_NAME   (the value piped in on standard input)
+
+  Error: /usr/bin/security was not started: SECRETLESS_OS_KEYCHAIN=off is set in this process.
+
+  Nothing was read from or written to any store.
+
+  Verify:  printenv SECRETLESS_OS_KEYCHAIN
+  Fix:     unset SECRETLESS_OS_KEYCHAIN
+
+[exit 1]
+
+$ npx secretless-ai secret list
+
+  No secrets stored.
+  Scope: global (keychain-macos backend) — shared across all projects on this machine
+  Store one:    npx secretless-ai secret set MY_KEY   (prompts, input hidden)
+  Import .env:  npx secretless-ai import .env
+
+[exit 0]
+
+# Nothing is stored, so this listing asked the keychain for nothing: the keychain backend lists names from an index
+# file under HOME. A read of a value held in the keychain was not run.
+
+$ npx secretless-ai migrate --from local --to keychain
+
+  Source and destination are the same store: --from local and --to keychain are both keychain-macos on this machine.
+  Nothing was copied, and the configured backend is unchanged.
+  To configure keychain without copying anything: secretless-ai backend set keychain
+
+[exit 1]
+
+# With no backend configured, local and keychain name one store on this Mac, as the message says. No keychain call
+# was made to print it.
+
+# 2. The section's first block, as written. No 1Password CLI (op) is on PATH and no account was used.
+
+$ npx secretless-ai backend set 1password
+
+  Cannot use 1Password backend: 1Password CLI (op) not found. Install from https://developer.1password.com/docs/cli
+
+[exit 1]
+
+$ npx secretless-ai migrate --from keychain --to 1password
+
+  Error: Destination backend "1password" is not reachable: 1Password CLI (op) not found. Install from https://developer.1password.com/docs/cli
+
+  Nothing was copied, and the configured backend is unchanged.
+
+  Verify:  op account get
+  Fix:     brew install 1password-cli && op signin
+  Fix:     Enable "Integrate with 1Password CLI" in the 1Password app under Settings > Developer
+
+[exit 1]
+
+$ npx secretless-ai backend
+
+  Secretless Backend
+
+  Current:      keychain-macos  (default, because a platform keychain is available; `secretless-ai backend set local` selects the encrypted file)
+  Config file:  (not set)
+  Keychain:     likely available (macOS Keychain assumed available (not probed))
+  1Password:    unavailable (1Password CLI (op) not found. Install from https://developer.1password.com/docs/cli)
+  Vault:        not configured (set VAULT_ADDR + VAULT_TOKEN)
+  GCP SM:       unavailable (Run `gcloud auth application-default login` or set GOOGLE_APPLICATION_CREDENTIALS)
+  Platform:     macOS
+
+  Commands:
+    npx secretless-ai backend set local       Use local encrypted file
+    npx secretless-ai backend set keychain     Use OS keychain
+    npx secretless-ai backend set 1password    Use 1Password vault
+    npx secretless-ai backend set vault        Use HashiCorp Vault
+    npx secretless-ai backend set gcp-sm       Use GCP Secret Manager
+    npx secretless-ai backend list             List all stored entries
+    npx secretless-ai backend purge            Delete all entries (--yes to confirm)
+
+[exit 0]
+
+# 3. backend set, for each other backend of the table
+
+$ npx secretless-ai backend set keychain
+
+  Cannot use keychain backend: /usr/bin/security was not started: SECRETLESS_OS_KEYCHAIN=off is set in this process.
+
+  Nothing was read from or written to any store.
+
+  Verify:  printenv SECRETLESS_OS_KEYCHAIN
+  Fix:     unset SECRETLESS_OS_KEYCHAIN
+
+[exit 1]
+
+$ npx secretless-ai backend set gcp-sm
+
+  Cannot use GCP Secret Manager backend: Run `gcloud auth application-default login` or set GOOGLE_APPLICATION_CREDENTIALS
+
+[exit 1]
+
+$ npx secretless-ai backend set vault
+
+  Cannot use Vault backend: VAULT_ADDR and VAULT_TOKEN must be set.
+
+  Set them in your shell profile:
+    export VAULT_ADDR=http://127.0.0.1:8200
+    export VAULT_TOKEN=<your-token>
+
+[exit 1]
+
+$ npx secretless-ai backend set local
+
+  Backend set to: local
+
+  Run `npx secretless-ai protect-mcp` to re-protect MCP servers with the new backend.
+  Or use `npx secretless-ai migrate --from keychain --to local` to migrate existing secrets.
+
+[exit 0]
+
+$ npx secretless-ai backend
+
+  Secretless Backend
+
+  Current:      local
+  Config file:  local
+  Keychain:     likely available (macOS Keychain assumed available (not probed))
+  1Password:    unavailable (1Password CLI (op) not found. Install from https://developer.1password.com/docs/cli)
+  Vault:        not configured (set VAULT_ADDR + VAULT_TOKEN)
+  GCP SM:       unavailable (Run `gcloud auth application-default login` or set GOOGLE_APPLICATION_CREDENTIALS)
+  Platform:     macOS
+
+  Commands:
+    npx secretless-ai backend set local       Use local encrypted file
+    npx secretless-ai backend set keychain     Use OS keychain
+    npx secretless-ai backend set 1password    Use 1Password vault
+    npx secretless-ai backend set vault        Use HashiCorp Vault
+    npx secretless-ai backend set gcp-sm       Use GCP Secret Manager
+    npx secretless-ai backend list             List all stored entries
+    npx secretless-ai backend purge            Delete all entries (--yes to confirm)
+
+[exit 0]
+
+$ npx secretless-ai secret set DEMO_SHARED_NAME   (the value piped in on standard input)
+  Stored: DEMO_SHARED_NAME (29 chars, printable ASCII)
+  Shell profile not changed: there is no terminal to ask on before editing ~/.zshenv.
+  To give one command this secret:  secretless-ai run --only DEMO_SHARED_NAME -- <command>
+  The next `secretless-ai secret set` run in a terminal asks again.
+[exit 0]
+
+$ npx secretless-ai secret list
+
+  1 secret(s):
+
+    DEMO_SHARED_NAME
+
+  Scope: global (local backend) — shared across all projects on this machine
+
+[exit 0]
+
+# 4. Switching backend with a secret already stored. VAULT_ADDR and VAULT_TOKEN are set from here on (see the top
+#    of this file), and nothing listens at VAULT_ADDR yet.
+
+$ npx secretless-ai backend set vault
+
+  Backend set to: vault
+
+  Run `npx secretless-ai protect-mcp` to re-protect MCP servers with the new backend.
+  Or use `npx secretless-ai migrate --from local --to vault` to migrate existing secrets.
+
+[exit 0]
+
+$ npx secretless-ai secret list
+
+  Error: fetch failed
+
+[exit 1]
+
+# backend set vault looked only at whether the two variables were set: it exited 0 with nothing listening, copied
+# nothing, and the next command through the new backend failed. The secret is still in the encrypted file:
+
+$ npx secretless-ai backend set local
+
+  Backend set to: local
+
+  Run `npx secretless-ai protect-mcp` to re-protect MCP servers with the new backend.
+  Or use `npx secretless-ai migrate --from vault --to local` to migrate existing secrets.
+
+[exit 0]
+
+$ npx secretless-ai secret list
+
+  1 secret(s):
+
+    DEMO_SHARED_NAME
+
+  Scope: global (local backend) — shared across all projects on this machine
+
+[exit 0]
+
+$ npx secretless-ai migrate --from local --to vault
+
+  Secretless Migration
+
+  From: local
+  To:   vault
+
+  Migrated: 0 secret(s)
+  Failed:   1 secret(s)
+    - secret/DEMO_SHARED_NAME: fetch failed
+
+  Backend config updated to: vault
+  Run `npx secretless-ai protect-mcp` to update MCP wrapper configs.
+
+[exit 1]
+
+$ npx secretless-ai backend
+
+  Secretless Backend
+
+  Current:      vault
+  Config file:  vault
+  Keychain:     likely available (macOS Keychain assumed available (not probed))
+  1Password:    unavailable (1Password CLI (op) not found. Install from https://developer.1password.com/docs/cli)
+  Vault:        configured (http://127.0.0.1:59368)
+  GCP SM:       unavailable (Run `gcloud auth application-default login` or set GOOGLE_APPLICATION_CREDENTIALS)
+  Platform:     macOS
+
+  Commands:
+    npx secretless-ai backend set local       Use local encrypted file
+    npx secretless-ai backend set keychain     Use OS keychain
+    npx secretless-ai backend set 1password    Use 1Password vault
+    npx secretless-ai backend set vault        Use HashiCorp Vault
+    npx secretless-ai backend set gcp-sm       Use GCP Secret Manager
+    npx secretless-ai backend list             List all stored entries
+    npx secretless-ai backend purge            Delete all entries (--yes to confirm)
+
+[exit 0]
+
+# No write reached the destination, and migrate still changed the configured backend to vault, with exit code 1.
+# The encrypted file still holds the secret:
+
+$ npx secretless-ai backend set local
+
+  Backend set to: local
+
+  Run `npx secretless-ai protect-mcp` to re-protect MCP servers with the new backend.
+  Or use `npx secretless-ai migrate --from vault --to local` to migrate existing secrets.
+
+[exit 0]
+
+$ npx secretless-ai secret list
+
+  1 secret(s):
+
+    DEMO_SHARED_NAME
+
+  Scope: global (local backend) — shared across all projects on this machine
+
+[exit 0]
+
+# 5. migrate, with the stand-in now listening at VAULT_ADDR
+
+$ npx secretless-ai migrate --from local --to vault
+
+  Secretless Migration
+
+  From: local
+  To:   vault
+
+  Migrated: 1 secret(s)
+
+  Backend config updated to: vault
+  Run `npx secretless-ai protect-mcp` to update MCP wrapper configs.
+
+[exit 0]
+
+$ npx secretless-ai backend
+
+  Secretless Backend
+
+  Current:      vault
+  Config file:  vault
+  Keychain:     likely available (macOS Keychain assumed available (not probed))
+  1Password:    unavailable (1Password CLI (op) not found. Install from https://developer.1password.com/docs/cli)
+  Vault:        configured (http://127.0.0.1:59368)
+  GCP SM:       unavailable (Run `gcloud auth application-default login` or set GOOGLE_APPLICATION_CREDENTIALS)
+  Platform:     macOS
+
+  Commands:
+    npx secretless-ai backend set local       Use local encrypted file
+    npx secretless-ai backend set keychain     Use OS keychain
+    npx secretless-ai backend set 1password    Use 1Password vault
+    npx secretless-ai backend set vault        Use HashiCorp Vault
+    npx secretless-ai backend set gcp-sm       Use GCP Secret Manager
+    npx secretless-ai backend list             List all stored entries
+    npx secretless-ai backend purge            Delete all entries (--yes to confirm)
+
+[exit 0]
+
+$ npx secretless-ai secret list
+
+  1 secret(s):
+
+    DEMO_SHARED_NAME
+
+  Scope: global (vault backend) — shared across all projects on this machine
+
+[exit 0]
+
+# 6. Two more names stored in the stand-in, then back to the encrypted file, which still holds what migrate copied
+
+$ npx secretless-ai secret set DEMO_NEW_NAME   (the value piped in on standard input)
+  Stored: DEMO_NEW_NAME (29 chars, printable ASCII)
+  Shell profile not changed: there is no terminal to ask on before editing ~/.zshenv.
+  To give one command this secret:  secretless-ai run --only DEMO_NEW_NAME -- <command>
+  The next `secretless-ai secret set` run in a terminal asks again.
+[exit 0]
+
+$ npx secretless-ai secret set DEMO_DIFFERS_NAME   (the value piped in on standard input)
+  Stored: DEMO_DIFFERS_NAME (29 chars, printable ASCII)
+  Shell profile not changed: there is no terminal to ask on before editing ~/.zshenv.
+  To give one command this secret:  secretless-ai run --only DEMO_DIFFERS_NAME -- <command>
+  The next `secretless-ai secret set` run in a terminal asks again.
+[exit 0]
+
+$ npx secretless-ai backend set local
+
+  Backend set to: local
+
+  Run `npx secretless-ai protect-mcp` to re-protect MCP servers with the new backend.
+  Or use `npx secretless-ai migrate --from vault --to local` to migrate existing secrets.
+
+[exit 0]
+
+$ npx secretless-ai secret list
+
+  1 secret(s):
+
+    DEMO_SHARED_NAME
+
+  Scope: global (local backend) — shared across all projects on this machine
+
+[exit 0]
+
+# migrate copied: the encrypted file still holds DEMO_SHARED_NAME, and the two names stored after the migration
+# are in the stand-in only.
+
+$ npx secretless-ai secret set DEMO_DIFFERS_NAME   (a different value piped in on standard input)
+  Stored: DEMO_DIFFERS_NAME (29 chars, printable ASCII)
+  Shell profile not changed: there is no terminal to ask on before editing ~/.zshenv.
+  To give one command this secret:  secretless-ai run --only DEMO_DIFFERS_NAME -- <command>
+  The next `secretless-ai secret set` run in a terminal asks again.
+[exit 0]
+
+$ npx secretless-ai secret set DEMO_LOCAL_ONLY_NAME   (the value piped in on standard input)
+  Stored: DEMO_LOCAL_ONLY_NAME (29 chars, printable ASCII)
+  Shell profile not changed: there is no terminal to ask on before editing ~/.zshenv.
+  To give one command this secret:  secretless-ai run --only DEMO_LOCAL_ONLY_NAME -- <command>
+  The next `secretless-ai secret set` run in a terminal asks again.
+[exit 0]
+
+# 7. The section's second block, as written. No 1Password CLI (op) is on PATH and no account was used.
+
+$ cat .secretless
+DEMO_SHARED_NAME
+DEMO_NEW_NAME
+DEMO_DIFFERS_NAME
+DEMO_LOCAL_ONLY_NAME
+DEMO_ABSENT_NAME
+[exit 0]
+
+$ npx secretless-ai secret sync --from 1password --dry-run
+
+  Error: Source backend "1password" is not reachable: 1Password CLI (op) not found. Install from https://developer.1password.com/docs/cli
+
+  Nothing was read from it, and nothing on this machine was changed.
+
+  Verify:  op account get
+  Fix:     brew install 1password-cli && op signin
+  Fix:     Enable "Integrate with 1Password CLI" in the 1Password app under Settings > Developer
+
+[exit 1]
+
+$ npx secretless-ai secret sync --from 1password
+
+  Error: Source backend "1password" is not reachable: 1Password CLI (op) not found. Install from https://developer.1password.com/docs/cli
+
+  Nothing was read from it, and nothing on this machine was changed.
+
+  Verify:  op account get
+  Fix:     brew install 1password-cli && op signin
+  Fix:     Enable "Integrate with 1Password CLI" in the 1Password app under Settings > Developer
+
+[exit 1]
+
+$ npx secretless-ai setup --check
+
+  Secretless Setup
+
+  Store:     local
+  Satisfied: 3 secret(s)
+  Missing:   2 required
+  Optional:  0 not set
+
+  Missing secrets:
+    - DEMO_NEW_NAME
+    - DEMO_ABSENT_NAME
+
+  FAIL: Run `secretless-ai setup` to configure missing secrets.
+        Or set them in the environment, as CI does.
+        Or copy them from a shared backend: `secretless-ai secret sync --from <1password|vault|gcp-sm>`
+
+[exit 1]
+
+# 8. The same block with the stand-in as the shared backend (--from vault)
+
+$ npx secretless-ai secret sync --from vault --dry-run
+
+  Secretless Sync
+
+  From:   vault
+  To:     local (this machine)
+  Names:  5 required in .secretless
+  Dry run: nothing is written.
+
+    unchanged     DEMO_SHARED_NAME      the local value already matches
+    would create  DEMO_NEW_NAME
+    conflict      DEMO_DIFFERS_NAME     the local value differs; left as is (--force replaces it)
+    kept          DEMO_LOCAL_ONLY_NAME  not in vault; the local value is left as is
+    not found     DEMO_ABSENT_NAME      not in vault, and not stored on this machine
+
+  5 name(s): 1 unchanged, 1 would create, 1 conflict, 1 kept, 1 not found
+
+  The local value of DEMO_DIFFERS_NAME differs from vault's and was left as is.
+  To replace it with vault's:
+  Fix:     npx secretless-ai secret sync --from vault --only DEMO_DIFFERS_NAME --force --dry-run
+
+  Not in vault and not stored on this machine: DEMO_ABSENT_NAME
+  Verify:  vault token lookup
+  Fix:     npx secretless-ai secret set DEMO_ABSENT_NAME
+           or add it to vault and sync again
+
+  Apply:   npx secretless-ai secret sync --from vault
+
+[exit 1]
+
+$ npx secretless-ai secret sync --from vault
+
+  Secretless Sync
+
+  From:   vault
+  To:     local (this machine)
+  Names:  5 required in .secretless
+
+    unchanged  DEMO_SHARED_NAME      the local value already matches
+    created    DEMO_NEW_NAME
+    conflict   DEMO_DIFFERS_NAME     the local value differs; left as is (--force replaces it)
+    kept       DEMO_LOCAL_ONLY_NAME  not in vault; the local value is left as is
+    not found  DEMO_ABSENT_NAME      not in vault, and not stored on this machine
+
+  5 name(s): 1 unchanged, 1 created, 1 conflict, 1 kept, 1 not found
+
+  The local value of DEMO_DIFFERS_NAME differs from vault's and was left as is.
+  To replace it with vault's:
+  Fix:     npx secretless-ai secret sync --from vault --only DEMO_DIFFERS_NAME --force
+
+  Not in vault and not stored on this machine: DEMO_ABSENT_NAME
+  Verify:  vault token lookup
+  Fix:     npx secretless-ai secret set DEMO_ABSENT_NAME
+           or add it to vault and sync again
+
+[exit 1]
+
+$ npx secretless-ai setup --check
+
+  Secretless Setup
+
+  Store:     local
+  Satisfied: 4 secret(s)
+  Missing:   1 required
+  Optional:  0 not set
+
+  Missing secrets:
+    - DEMO_ABSENT_NAME
+
+  FAIL: Run `secretless-ai setup` to configure missing secrets.
+        Or set them in the environment, as CI does.
+        Or copy them from a shared backend: `secretless-ai secret sync --from <1password|vault|gcp-sm>`
+
+[exit 1]
+
+$ npx secretless-ai secret sync --from vault --only DEMO_DIFFERS_NAME --force --dry-run
+
+  Secretless Sync
+
+  From:   vault
+  To:     local (this machine)
+  Names:  1 named by --only
+  Dry run: nothing is written.
+
+    would update  DEMO_DIFFERS_NAME  the local value would be replaced (--force)
+
+  1 name(s): 1 would update
+
+  Apply:   npx secretless-ai secret sync --from vault --only DEMO_DIFFERS_NAME --force
+
+[exit 0]
+
+$ npx secretless-ai secret sync --from vault --only DEMO_DIFFERS_NAME --force
+
+  Secretless Sync
+
+  From:   vault
+  To:     local (this machine)
+  Names:  1 named by --only
+
+    updated  DEMO_DIFFERS_NAME  the local value was replaced (--force)
+
+  1 name(s): 1 updated
+
+  Verify:  npx secretless-ai secret list
+
+[exit 0]
+
+$ npx secretless-ai secret sync --from local
+
+  --from local is this machine's own store (local), so there is nothing to copy.
+  Nothing was read or written.
+
+  Usage: secretless-ai secret sync --from <local|keychain|1password|vault|gcp-sm> [--only K1,K2 | --manifest <file>] [--dry-run] [--force]
+
+[exit 2]
+
+# 9. setup --check with the last required name in the environment only, then stored
+
+$ DEMO_ABSENT_NAME=<a value made at run time> npx secretless-ai setup --check
+
+  Secretless Setup
+
+  Store:     local
+  Satisfied: 5 secret(s) (1 from environment)
+  Missing:   0 required
+  Optional:  0 not set
+
+  From environment (not stored):
+    - DEMO_ABSENT_NAME
+
+  PASS: All required secrets are configured.
+
+[exit 0]
+
+$ npx secretless-ai secret list
+
+  4 secret(s):
+
+    DEMO_DIFFERS_NAME
+    DEMO_LOCAL_ONLY_NAME
+    DEMO_NEW_NAME
+    DEMO_SHARED_NAME
+
+  Scope: global (local backend) — shared across all projects on this machine
+
+[exit 0]
+
+$ npx secretless-ai secret set DEMO_ABSENT_NAME   (the value piped in on standard input)
+  Stored: DEMO_ABSENT_NAME (29 chars, printable ASCII)
+  Shell profile not changed: there is no terminal to ask on before editing ~/.zshenv.
+  To give one command this secret:  secretless-ai run --only DEMO_ABSENT_NAME -- <command>
+  The next `secretless-ai secret set` run in a terminal asks again.
+[exit 0]
+
+$ npx secretless-ai secret sync --from vault
+
+  Secretless Sync
+
+  From:   vault
+  To:     local (this machine)
+  Names:  5 required in .secretless
+
+    unchanged  DEMO_SHARED_NAME      the local value already matches
+    unchanged  DEMO_NEW_NAME         the local value already matches
+    unchanged  DEMO_DIFFERS_NAME     the local value already matches
+    kept       DEMO_LOCAL_ONLY_NAME  not in vault; the local value is left as is
+    kept       DEMO_ABSENT_NAME      not in vault; the local value is left as is
+
+  5 name(s): 3 unchanged, 2 kept
+
+  Verify:  npx secretless-ai setup --check
+
+[exit 0]
+
+$ npx secretless-ai setup --check
+
+  Secretless Setup
+
+  Store:     local
+  Satisfied: 5 secret(s)
+  Missing:   0 required
+  Optional:  0 not set
+
+  PASS: All required secrets are configured.
+
+[exit 0]
+
+# Not run
+
+# Nothing below was run, because each needs an account, a program that is not installed here, or this machine's
+# real keychain:
+#
+# - backend set 1password, migrate --to 1password and secret sync --from 1password past the report that op is not
+#   installed: with op installed and not signed in, and with op signed in.
+# - backend set gcp-sm past the report that no GCP credentials were found, and anything else with gcp-sm.
+# - Anything against HashiCorp Vault itself. Parts 5 to 9 used the stand-in.
+# - Anything that makes a call to the OS keychain: a secret stored in or read from it, migrate --from keychain with
+#   secrets in the keychain, and backend set keychain past the refusal above.
+# - SECRETLESS_OS_KEYCHAIN set to OFF, 0 or false, which the page says leave the keychain reachable.
+# - Linux: the Secret Service backend, and the default backend where secret-tool is or is not installed.
+# - A secret sync row labelled failed. The rows seen are unchanged, created, updated, conflict, kept and not found,
+#   and on a dry run would create and would update.
