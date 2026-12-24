@@ -35,6 +35,23 @@ function reportLinesNotRead(result: CleanResult): void {
 }
 
 /**
+ * Name each transcript file or directory `clean` could not read and each
+ * symbolic link it does not follow, with the reason and a command that shows
+ * it. A file it could not open was counted as read and the other two were
+ * passed over without a word, so "Transcripts are clean" covered all three.
+ */
+function reportTranscriptsNotRead(result: CleanResult): void {
+  const n = result.notRead.length;
+  if (n === 0) return;
+  console.log(`  Not read: ${n} path${n > 1 ? 's' : ''}, so not known to be clean:`);
+  for (const entry of result.notRead) {
+    console.log(`    ${escapePathForDisplay(displayDir(entry.path))}  ${entry.state} (${entry.reason})`);
+    console.log(`      Verify: ls -ld ${pathOperand(entry.path)}`);
+  }
+  console.log();
+}
+
+/**
  * Name the stored secrets whose values were among the redacted spans, and the
  * next step for each (#236). Redacting a transcript does not revoke a key.
  */
@@ -207,10 +224,14 @@ export async function runClean(args: string[], options: RunCleanOptions = {}): P
   // The run time is printed with the file count, so a slow run says how slow.
   const took = formatRunTime(now() - startedAt);
 
-  // No file read is no verdict: an empty directory is not a clean transcript.
-  if (result.filesScanned === 0) {
+  // What was not read is listed below, and the run exits 1 for it.
+  const exitCode = result.notRead.length > 0 ? 1 : 0;
+
+  // No file found is no verdict: an empty directory is not a clean transcript.
+  if (result.filesFound === 0) {
     console.log('  Scanned: 0 files — nothing to report.\n');
-    return 0;
+    reportTranscriptsNotRead(result);
+    return exitCode;
   }
 
   if (result.totalFindings === 0) {
@@ -218,7 +239,15 @@ export async function runClean(args: string[], options: RunCleanOptions = {}): P
     if (result.totalLinesNotRead > 0) {
       console.log('  No credentials found in the lines that were read.\n');
       reportLinesNotRead(result);
-      return 0;
+      reportTranscriptsNotRead(result);
+      return exitCode;
+    }
+    if (result.notRead.length > 0) {
+      console.log(result.filesScanned === 0
+        ? '  No transcript was read.\n'
+        : '  No credentials found in the files that were read.\n');
+      reportTranscriptsNotRead(result);
+      return exitCode;
     }
     console.log('  No credentials found. Transcripts are clean.\n');
     return 0;
@@ -260,6 +289,7 @@ export async function runClean(args: string[], options: RunCleanOptions = {}): P
   spans.length = 0;
   reportExposures(marks, dryRun);
   reportLinesNotRead(result);
+  reportTranscriptsNotRead(result);
   // The redaction is done, and what it found is listed above. Whether a
   // redacted value is one of the stored secrets was not read, so the run is
   // not a clean exit: 1, as an aborted file is (#182).
@@ -277,7 +307,7 @@ export async function runClean(args: string[], options: RunCleanOptions = {}): P
     }
     return 1;
   }
-  return 0;
+  return exitCode;
 }
 
 /** A directory as the user reads it: the home directory shown as `~`. */
