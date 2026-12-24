@@ -18,7 +18,7 @@ import * as ts from 'typescript';
  */
 
 vi.mock('./transcript', () => ({
-  discoverTranscripts: () => [],
+  findTranscripts: () => ({ files: [], notRead: [] }),
   scanTranscriptFile: () => ({ findings: [], redacted: '' }),
 }));
 vi.mock('./watch', () => ({ isWatchRunning: () => false }));
