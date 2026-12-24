@@ -1,6 +1,6 @@
 # Commands
 
-The scan command, MCP server protection, the flags for triaging findings, exit codes, and running Secretless through `opena2a-cli`. Commands for stored secrets are in [Store and use secrets](managing-secrets.md).
+The scan command, MCP server protection, the flags for triaging findings, exit codes, what a command started by `run --only` finds in its environment, and running Secretless through `opena2a-cli`. Commands for stored secrets are in [Store and use secrets](managing-secrets.md).
 
 ## Scan for hardcoded credentials
 
@@ -72,6 +72,20 @@ npx secretless-ai status --json                # protection state for CI (gate o
 Exit codes: `0` clean, `1` credentials found (or an incomplete scan, or a `scan`, `status` or `verify` target that is missing or cannot be opened, or a `clean` that met a transcript file or directory it could not read or a symbolic link it does not follow, each of which it lists, or an `init` that left a tool not configured, or a `verify` that found no API key in the environment to check), `2` the command line was refused and nothing ran, such as an unknown command or subcommand, a command given none of the arguments it needs, an argument `clean`, `doctor` or `init` does not take, a backend type, `backend purge` prefix or cache duration it does not take, a `rules test` pattern it does not take, one backend given to `migrate` as both `--from` and `--to`, or a flag it could not bind. Gate CI on `2` separately: it means the tool did not answer the question, not that the answer was clean.
 
 A scan that stops at the file cap, or cannot open a path, exits 1 and says `No credentials found in the files scanned` rather than `No hardcoded credentials found`; `summary.truncated` and `summary.unreadable` carry the same signal in `--json`. An unrecognised flag, or a flag without a value it can use, is refused with exit 2 before anything runs, rather than partly ignored; `feedback`, `diff` and `mcp-status` instead warn about an unrecognised flag and continue. [Scan coverage and exit codes](scanning.md) says what a directory scan opens, which gaps fail a build and which do not, and shows a sample `--json` summary.
+
+## What a command started by `run --only` receives
+
+```bash
+npx secretless-ai run --only NAME -- cmd
+```
+
+`cmd` starts with a copy of the calling shell's environment, changed as follows:
+
+- **The named secret** is set to its stored value. If the shell already exports a variable with that name, the stored value replaces it.
+- **The other stored secrets** are not added. If the shell exports a variable with the name of one of them, `cmd` does not receive that variable, whatever its value, and one line on standard error names it.
+- **Credential variables the shell exports that are not in the store** are passed on. `--only` compares names with the store and does not judge whether a variable looks like a credential, so an exported `OTHER_TOKEN` that was never stored reaches `cmd`, and no message says so. To keep it out, remove it for that one command: `env -u OTHER_TOKEN npx secretless-ai run --only NAME -- cmd`.
+
+The calling shell keeps its own variables in every case. [The captured run](captures/run-only.txt) shows each case with three stored test secrets and one exported variable that is not stored; for the first point, the shell exports the named secret as an empty variable. The run prints whether each name is set, never a value.
 
 ## Using with opena2a-cli
 
