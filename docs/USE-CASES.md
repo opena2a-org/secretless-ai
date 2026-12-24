@@ -1,6 +1,6 @@
 # Use cases
 
-Step-by-step guides for common secretless-ai workflows. Each guide takes 2-5 minutes and includes expected output so you know it worked.
+Step-by-step guides for common secretless-ai workflows. Each guide takes 2-10 minutes and includes expected output so you know it worked.
 
 ## Guides
 
@@ -14,6 +14,7 @@ Step-by-step guides for common secretless-ai workflows. Each guide takes 2-5 min
 | [Bring Your Own Vault](use-cases/bring-your-own-vault.md) | Point Secretless at HashiCorp Vault, GCP SM, or 1Password | 3 min |
 | [Named Profiles](use-cases/named-profiles.md) | Choose which store a command uses, list every profile, read a miss that names another profile (source build) | 5 min |
 | [Run the Broker](use-cases/run-broker.md) | Policy-gated credential daemon for multi-agent runtimes | 3 min |
+| [From `broker try` to Your First Real Provider](use-cases/broker-first-provider.md) | The order of the broker pages, from the local stand-in to one real exchange provider (source build) | 2 min to read |
 | [Broker Start Refused: Malformed Policy File](use-cases/broker-policy-refused.md) | What `Failed to load policies from` means, the form of a valid policy file, and the line that confirms the fix (source build) | 3 min |
 | [Point an Agent's API Base URL at the Broker](use-cases/broker-proxy.md) | The agent keeps calling its API; the broker adds the credential (source build) | 5 min |
 | [Publish the Broker's Discovery Document and Key Set](use-cases/broker-issuer-export.md) | Let an identity provider that trusts an issuer URL verify the broker's assertions (source build) | 5 min |
@@ -22,6 +23,12 @@ Step-by-step guides for common secretless-ai workflows. Each guide takes 2-5 min
 | [Identity File Errors](use-cases/identity-file-errors.md) | What an identity.json error means and the command that fixes it | 3 min |
 | [Team Setup](use-cases/team-setup.md) | Set up secretless for a team with shared backend | 5 min |
 | [Migrate from .env](use-cases/migrate-from-dotenv.md) | Move from .env files to secure storage | 3 min |
+| [Import a .env File](use-cases/import-env.md) | Import a project's .env file, check the stored names and run a command with the values (source build) | 5 min |
+| [Run doctor](use-cases/run-doctor.md) | When to run `doctor`, what each line means and the command that fixes it | 5 min |
+| [The Shell Profile Hook](use-cases/shell-profile-hook.md) | What adds the hook, what it exports, how to check for it and how to remove it | 5 min |
+| [Run with Telemetry Off](use-cases/telemetry-off.md) | Make sure secretless-ai sends nothing, and check it | 2 min |
+| [Remove from a Project](use-cases/remove-from-project.md) | What `init` wrote, how to take it out, and what `status` says after | 5 min |
+| [Remove from a Machine](use-cases/remove-from-machine.md) | What Secretless left outside your projects and how to remove each | 10 min |
 
 ## Which guide should I start with?
 
