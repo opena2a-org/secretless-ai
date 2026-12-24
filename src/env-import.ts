@@ -83,6 +83,24 @@ export function parseEnvFile(content: string): EnvEntry[] {
   return entries;
 }
 
+/**
+ * Values a template puts where a secret goes, each matched against the whole
+ * value. A word such as `todo` or `xxx` inside a longer value says nothing
+ * about it: a real password can hold one, and leaving a real secret out of the
+ * store is worse than storing a placeholder.
+ */
+const PLACEHOLDER_VALUES: RegExp[] = [
+  /^(?:placeholder_key|placeholder|changeme|change_me|replace_me|todo)$/i,
+  /^your_[a-z0-9_-]+_here$/i,
+  /^<[^<>]+>$/,
+  /^x{3,}$/i,
+];
+
+/** Whether the entire value is a placeholder. When unsure, it is not. */
+function isPlaceholderValue(value: string): boolean {
+  return PLACEHOLDER_VALUES.some((pattern) => pattern.test(value));
+}
+
 export interface ImportResult {
   imported: number;
   skipped: number;
@@ -126,6 +144,8 @@ async function importEntries(
   filePath: string,
   options: ImportEnvOptions | undefined,
   onStored?: OnStored,
+  /** When given, an entry whose whole value is a placeholder is not stored, and its name is passed here. */
+  onPlaceholder?: (name: string) => void,
 ): Promise<ImportResult> {
   const content = fs.readFileSync(filePath, 'utf-8');
   const entries = parseEnvFile(content);
@@ -139,6 +159,11 @@ async function importEntries(
     // Validate name is safe for storage
     if (!/^[a-zA-Z0-9_-]+$/.test(entry.name)) {
       skipped++;
+      continue;
+    }
+
+    if (onPlaceholder && isPlaceholderValue(entry.value)) {
+      onPlaceholder(entry.name);
       continue;
     }
 
@@ -189,6 +214,17 @@ export interface FileImport extends ImportResult {
    * the store holds.
    */
   replaced: Array<{ name: string; by: string }>;
+  /**
+   * Names not stored because their whole value is a placeholder, in file
+   * order. Empty unless `skipPlaceholders` was set. `skipped` does not count
+   * them.
+   */
+  placeholders: string[];
+}
+
+export interface ImportEnvFilesOptions extends ImportEnvOptions {
+  /** Leave out an entry whose whole value is a placeholder, such as `changeme`. Off by default. */
+  skipPlaceholders?: boolean;
 }
 
 /**
@@ -200,22 +236,28 @@ export interface FileImport extends ImportResult {
  */
 export async function importEnvFiles(
   files: string[],
-  options?: ImportEnvOptions,
+  options?: ImportEnvFilesOptions,
 ): Promise<FileImport[]> {
   const results: FileImport[] = [];
   const writes: Array<{ at: number; name: string; value: string }> = [];
 
   for (const file of files) {
     const at = results.length;
+    const placeholders: string[] = [];
     try {
-      const result = await importEntries(file, options, (name, value) => writes.push({ at, name, value }));
-      results.push({ file, ...result, replaced: [] });
+      const result = await importEntries(
+        file,
+        options,
+        (name, value) => writes.push({ at, name, value }),
+        options?.skipPlaceholders ? (name) => placeholders.push(name) : undefined,
+      );
+      results.push({ file, ...result, replaced: [], placeholders });
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
       if (err instanceof EnvImportError) {
-        results.push({ file, ...err.partial, error, stoppedAt: err.stoppedAt, replaced: [] });
+        results.push({ file, ...err.partial, error, stoppedAt: err.stoppedAt, replaced: [], placeholders });
       } else {
-        results.push({ file, imported: 0, skipped: 0, entries: [], error, replaced: [] });
+        results.push({ file, imported: 0, skipped: 0, entries: [], error, replaced: [], placeholders });
       }
     }
   }

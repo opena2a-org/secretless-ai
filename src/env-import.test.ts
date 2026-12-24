@@ -302,6 +302,82 @@ describe('import --detect next step for the plain-text file', () => {
     expect(lines.join('\n')).not.toMatch(/marmalade|tard|teal/);
   });
 
+  it('skips an entry whose whole value is a placeholder and imports the rest', async () => {
+    const stored = {
+      GREETING: 'teal',
+      CHORE: 'mytodolist',
+      CLOTH: 'a sample of linen',
+      LETTERS: 'maxxxed',
+      LESSON: 'for example marmalade',
+      // 24 characters, three of them distinct.
+      FRUIT: 'banana'.repeat(4),
+    };
+    fs.writeFileSync(path.join(projectDir, '.env'), [
+      'UNSET=PLACEHOLDER_KEY',
+      ...Object.entries(stored).map(([name, value]) => `${name}=${value}`),
+    ].join('\n') + '\n');
+
+    const lines = await detectOutput();
+    const store = new SecretStore();
+    expect(await store.getSecret('UNSET')).toBeUndefined();
+    for (const [name, value] of Object.entries(stored)) {
+      expect(await store.getSecret(name), name).toBe(value);
+    }
+    expect(lines).toContain('  .env: 6 imported');
+    expect(lines.filter((line) => line.includes('skipped'))).toEqual(['    UNSET: skipped as a placeholder']);
+    for (const value of ['PLACEHOLDER_KEY', ...Object.values(stored)]) {
+      expect(lines.join('\n')).not.toContain(value);
+    }
+  });
+
+  it('skips each placeholder form in either case, and stores a value that only resembles one', async () => {
+    const placeholders = [
+      'PLACEHOLDER_KEY', 'placeholder', 'Changeme', 'CHANGE_ME', 'replace_me', 'TODO',
+      'your_name_here', 'YOUR_FAVOURITE_COLOUR_HERE', '<colour>', '"<your colour>"', 'xxx', 'XXXXXX',
+    ];
+    const kept = [
+      'xx', 'xxxy', 'changeme2', 'todo later', 'your_here', 'put your_name_here', '<teal> or <plum>', '<>', 'sample', 'example',
+    ];
+    fs.writeFileSync(path.join(projectDir, '.env'), [
+      ...placeholders.map((value, i) => `SKIP_${i}=${value}`),
+      ...kept.map((value, i) => `KEEP_${i}=${value}`),
+    ].join('\n') + '\n');
+
+    const lines = await detectOutput();
+    expect(lines.filter((line) => line.includes('skipped')))
+      .toEqual(placeholders.map((_, i) => `    SKIP_${i}: skipped as a placeholder`));
+    const store = new SecretStore();
+    for (const [i, value] of kept.entries()) expect(await store.getSecret(`KEEP_${i}`), value).toBe(value);
+    expect(await store.listSecrets()).toHaveLength(kept.length);
+  });
+
+  it('a placeholder in a later file does not replace the value from an earlier one', async () => {
+    fs.writeFileSync(path.join(projectDir, '.env'), 'GREETING=marmalade\n');
+    fs.writeFileSync(path.join(projectDir, '.env.local'), 'GREETING=changeme\n');
+
+    const lines = await detectOutput();
+    expect(await new SecretStore().getSecret('GREETING')).toBe('marmalade');
+    expect(lines).toContain('    GREETING: skipped as a placeholder');
+    expect(step(lines)).toEqual(['  Next step: .env still holds the imported values in plain text.']);
+  });
+
+  it('names a skipped placeholder of a file that then stops at an error', async () => {
+    fs.writeFileSync(path.join(projectDir, '.env'), `UNSET=changeme\nFAREWELL=${unstorable}\n`);
+
+    const lines = await detectOutput();
+    expect(lines).toContain('    UNSET: skipped as a placeholder');
+    expect(lines).toContain('  Total: 0 secret(s) imported.');
+  });
+
+  it('`import <file>` stores a placeholder as it is', async () => {
+    const file = path.join(projectDir, '.env');
+    fs.writeFileSync(file, 'UNSET=changeme\n');
+
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    expect(await runImport([file])).toBe(0);
+    expect(await new SecretStore().getSecret('UNSET')).toBe('changeme');
+  });
+
   it('prints no step for a file whose first entry is refused', async () => {
     fs.writeFileSync(path.join(projectDir, '.env'), `FAREWELL=${unstorable}\nGREETING=marmalade\n`);
 

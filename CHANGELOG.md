@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+**`import --detect` does not store an entry whose whole value is a
+placeholder.** It stored every entry, so a template line set to
+`PLACEHOLDER_KEY` became a stored secret, and one in a later file replaced a
+real value from an earlier one. An entry is now left out when its entire
+value, in upper or lower case, is `PLACEHOLDER_KEY`, `placeholder`,
+`changeme`, `change_me`, `replace_me`, `todo`, `your_..._here`, `<...>`, or
+three or more `x` and nothing else. The output gives the name of each with
+`skipped as a placeholder`, and never the value. A longer value that only
+contains one of these is stored as before. `import <file>` still stores every
+entry. In the library, `importEnvFiles` does this when `skipPlaceholders` is
+set, and each result lists the names in `placeholders`.
+`docs/use-cases/migrate-from-dotenv.md` says so, and `src/env-import.test.ts`
+covers it.
+
 **`import --detect` ends with a next step naming each `.env` file it imported
 from.** The command stores the entries and leaves the files as they were, and
 its output stopped at the total, so nothing said the values were still on disk

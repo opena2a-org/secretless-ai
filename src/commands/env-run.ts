@@ -144,7 +144,7 @@ export async function runImport(args: string[], deps?: BundleCommandDeps): Promi
       projectNamed = true;
       console.log(`  ${projectNote}\n`);
     };
-    const results = await importEnvFiles(files, { beforeWrite });
+    const results = await importEnvFiles(files, { beforeWrite, skipPlaceholders: true });
 
     let totalImported = 0;
     // The files an entry was imported from. `import` copies and does not edit
@@ -163,6 +163,9 @@ export async function runImport(args: string[], deps?: BundleCommandDeps): Promi
         console.error(`  Error importing ${result.file}: ${result.error}`);
         // Entries before the error are in the store, and are counted.
         if (result.imported > 0) console.log(`  ${base}: ${result.imported} imported before the error`);
+      }
+      for (const name of result.placeholders) {
+        console.log(`    ${name}: skipped as a placeholder`);
       }
       totalImported += result.imported;
       if (result.imported === 0) continue;
