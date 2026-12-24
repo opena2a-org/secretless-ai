@@ -67,7 +67,7 @@ Init and the guard hook:
 
 Scripts and documentation:
 
-- [scripts](scripts): the Markdown check, and the review of the packed package that a release runs, [release-artifact-review.mjs](scripts/release-artifact-review.mjs).
+- [scripts](scripts): the Markdown check, the review of the packed package that a release runs, [release-artifact-review.mjs](scripts/release-artifact-review.mjs), and the generator of the dependency list, [generate-sbom.mjs](scripts/generate-sbom.mjs).
 - [docs](docs): the user documentation; [docs/README.md](docs/README.md) says what question each page answers.
 - [docs/captures](docs/captures) and [docs/vhs](docs/vhs): recorded output and the recorded walkthrough that the pages show.
 
@@ -91,6 +91,7 @@ These tests hold the README and the docs to what the tool does, so a change to a
 - A test value that looks like a credential (a key, a token, a password, a connection string) is made at run time, for example by joining fragments, and never written as a literal. [src/source-literal-guard.test.ts](src/source-literal-guard.test.ts) checks this for the pattern tests.
 - A real credential of the machine is never printed, logged, committed or read to make a test pass.
 - A change to the guard hook records the hook's new bytes and updates the snapshot of its verdicts, with the two commands [CONTRIBUTING.md](CONTRIBUTING.md) gives. Read the diff of the four recorded files: it shows the change to the hook and every command it now refuses or allows. A change that only moves code leaves all four as they are.
+- A change to the version or to [package-lock.json](package-lock.json) is followed by `node scripts/generate-sbom.mjs`, which writes [src/sbom.cdx.json](src/sbom.cdx.json) again: the list of dependencies the archive ships as `dist/sbom.cdx.json`. [src/sbom-listed.test.ts](src/sbom-listed.test.ts) fails until it is.
 - Every commit of a contribution carries a `Signed-off-by` line, which `git commit -s` adds. It certifies the [Developer Certificate of Origin](CONTRIBUTING.md#sign-your-work), so the person contributing decides to sign, not the assistant.
 - Contributions are accepted under the Apache License 2.0, the repository's [LICENSE](LICENSE).
 - A security issue is reported privately, never in a public issue.
