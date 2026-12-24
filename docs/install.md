@@ -162,7 +162,7 @@ The line has one of three forms. Each was checked by writing the hook with the p
   npm_config_offline=true npx --yes secretless-ai@0.23.1 scan-staged
   ```
 
-  This line came from a copy of the build placed under a directory named `_npx`, the name `src/hook-prefix.ts` knows the cache by. `npx` itself was not run to write it.
+  This line came from a copy of the build placed under a directory named `_npx`, the name `src/hook-prefix.ts` knows the cache by. `npx` itself was not run to write it, and the `npx` form of the command below was not run for this page.
 - **No pin.** The published 0.22.1 wrote `npx secretless-ai scan-staged`, which names no copy and no version, so `npx` chooses one at each commit. In the project checked here it found none and printed `npm warn exec The following package was not found and will be installed: secretless-ai@0.23.0` before the scan ran.
 
 To move the hook to the version you now run, run `hook install` with that version in the project:
@@ -187,7 +187,7 @@ secretless-ai: pre-commit scanner not found at /private/tmp/secretless-hook-demo
   Fix:    npx secretless-ai hook install
 ```
 
-`hook install` from the 0.23.1 copy printed `Pre-commit hook updated.`, and the next commit passed. For a hook whose files are there, `hook status` prints `Pre-commit hook: installed` in all three forms and names no version, so read the line.
+`hook install` from the 0.23.1 copy printed `Pre-commit hook updated.`, and the next commit passed. In every other case here `hook status` printed `Pre-commit hook: installed`, for all three forms, and it names no version, so read the line.
 
 ### Stored secrets and settings outside projects
 
