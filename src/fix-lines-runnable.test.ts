@@ -45,6 +45,7 @@ import type { TtyInput } from './hidden-line';
 import { GcpPushTarget, VaultPushTarget } from './secret-push';
 import type { PushTarget, PushTargetType } from './secret-push';
 import { SecretStore } from './secret-store';
+import { shellWords } from './shell-words.test-support';
 
 // --- In-memory state ----------------------------------------------------------
 
@@ -249,59 +250,6 @@ function commandStart(line: string): number | undefined {
     if (at !== -1) return at + prefix.length + 1;
   }
   return undefined;
-}
-
-type Words = { words: string[] } | { refused: string };
-
-/**
- * The words a POSIX shell makes of `text`, read to its end or to two spaces.
- * No shell is started.
- */
-function shellWords(text: string): Words {
-  const words: string[] = [];
-  let word: string | undefined;
-  const add = (part: string): void => { word = (word ?? '') + part; };
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === ' ' || c === '\t') {
-      if (word !== undefined) words.push(word);
-      word = undefined;
-      if (text[i + 1] === ' ') break;
-      continue;
-    }
-    if (c === "'") {
-      const end = text.indexOf("'", i + 1);
-      if (end === -1) return { refused: 'a single quote is not closed' };
-      add(text.slice(i + 1, end));
-      i = end;
-      continue;
-    }
-    if (c === '"') {
-      let part = '';
-      let j = i + 1;
-      for (; j < text.length && text[j] !== '"'; j++) {
-        if (text[j] === '\\' && '$`"\\'.includes(text[j + 1] ?? '')) { part += text[++j]; continue; }
-        if (text[j] === '$' || text[j] === '`') return { refused: `a shell expands "${text[j]}" inside double quotes` };
-        part += text[j];
-      }
-      if (j >= text.length) return { refused: 'a double quote is not closed' };
-      add(part);
-      i = j;
-      continue;
-    }
-    if (c === '\\') {
-      if (i + 1 >= text.length) return { refused: 'the line ends in a backslash' };
-      add(text[++i]);
-      continue;
-    }
-    if ('|&;<>()'.includes(c)) return { refused: `a shell reads "${c}" as an operator` };
-    if ('$`'.includes(c)) return { refused: `a shell expands "${c}"` };
-    if ('*?[{}!'.includes(c)) return { refused: `a shell reads "${c}" as a pattern or a history reference` };
-    if ((c === '#' || c === '~') && word === undefined) return { refused: `a shell reads "${c}" at the start of a word` };
-    add(c);
-  }
-  if (word !== undefined) words.push(word);
-  return { words };
 }
 
 /** A name for each `<...>` placeholder: one no store, input or target holds. */
