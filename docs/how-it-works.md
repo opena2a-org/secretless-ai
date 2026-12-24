@@ -69,19 +69,76 @@ npx secretless-ai backend set 1password                  # switch backend
 npx secretless-ai migrate --from keychain --to 1password # migrate existing secrets
 ```
 
+Every command of this section was run with the built tool, in a temporary home with the OS keychain switched off: [the captured run](captures/storage-backends.txt) holds each command and what it printed. Not every line could be run to its end there; [what was run and what was not](#what-was-run-and-what-was-not) says which.
+
+`backend set` changes where secrets are read and written from then on, and copies nothing. A secret stored before the switch stays in the store it was in, and `secret list` shows only what the configured backend holds. `migrate` copies the stored secrets from `--from` to `--to`, leaves them in `--from` as they were, and sets `--to` as the configured backend itself (`Backend config updated to:`), so it needs no `backend set` before it.
+
+What `backend set` checks before it switches differs by backend, and a refusal exits 1. The configured backend was read after the `1password` refusal and was unchanged:
+
+| `backend set` | In the run |
+|---|---|
+| `1password` | Refused with no `op` program on `PATH`: `Cannot use 1Password backend: 1Password CLI (op) not found.` |
+| `keychain` | Refused under `SECRETLESS_OS_KEYCHAIN=off`, with that variable named in the message |
+| `gcp-sm` | Refused with no GCP credentials found: `Cannot use GCP Secret Manager backend:` and the two ways to supply them |
+| `vault` | Refused with `VAULT_ADDR` and `VAULT_TOKEN` unset: `Cannot use Vault backend: VAULT_ADDR and VAULT_TOKEN must be set.` With both set it was accepted, exit 0, although nothing was listening at the address, and the next `secret list` failed with `Error: fetch failed` |
+| `local` | Accepted |
+
+`migrate` to a backend whose program is missing copies nothing and leaves the configured backend unchanged: with no `op`, the example above printed `Destination backend "1password" is not reachable` and exited 1. A `migrate` whose writes fail is different, and still sets `--to` as the configured backend. With nothing listening at `VAULT_ADDR`, `migrate --from local --to vault` printed `Migrated: 0 secret(s)`, `Failed: 1 secret(s)` and `Backend config updated to: vault`, and exited 1. The secret was still in the encrypted file, and `backend set local` selected that file again.
+
 `--from` takes the store the secrets are in before the switch: the backend `npx secretless-ai backend` prints as `Current:`, with `keychain` for `keychain-macos` or `keychain-linux`. With no backend configured, secrets go to the OS keychain where one is available (macOS Keychain, or Linux Secret Service when `secret-tool` is installed), as in the example, and otherwise to the encrypted file (`--from local`). Once any backend is configured, `--from local` reads the encrypted file, not the keychain.
 
 Set `SECRETLESS_OS_KEYCHAIN=off` to refuse every call to the macOS Keychain and Linux Secret Service CLIs; reads and writes through those backends then fail with an error instead of prompting, and nothing is read from or written to another store. The value is exactly `off`, in lowercase: `OFF`, `0` or `false` leave the OS keychain reachable.
 
+The switch does not change which backend is the default. In the run, on macOS with no backend configured, `backend` still named `keychain-macos` on its `Current:` line, and `secret set` exited 1 with `/usr/bin/security was not started: SECRETLESS_OS_KEYCHAIN=off is set in this process.` and `Nothing was read from or written to any store.` To store secrets with the switch on, select another backend, such as `backend set local`. A command that has no call to make does not fail: the keychain backend lists names from an index file under `~/.secretless-ai`, so with nothing stored `secret list` printed `No secrets stored.` and exited 0.
+
 To seed a new machine from a team's shared backend, `secret sync` copies the names a project's `.secretless` manifest requires (or the names given with `--only K1,K2`) into this machine's store. It prints names only, and leaves a local value that differs as it is unless `--force` is given:
 
 ```bash
-npx secretless-ai secret sync --from 1password --dry-run  # created / updated / left alone, nothing written
+npx secretless-ai secret sync --from 1password --dry-run  # one row per name: what a run would do, nothing written
 npx secretless-ai secret sync --from 1password            # copy the required names of ./.secretless
 npx secretless-ai setup --check                           # confirm nothing required is missing
 ```
 
+`secret sync` prints one row for each name. These are the rows the run printed, with a stand-in for a shared `vault` backend as `--from`:
+
+| Row | On a dry run | The name is |
+|---|---|---|
+| `created` | `would create` | in the shared backend and not stored on this machine |
+| `updated` | `would update` | stored on this machine with a different value, and `--force` was given |
+| `unchanged` | `unchanged` | stored on this machine with the same value |
+| `conflict` | `conflict` | stored on this machine with a different value, which is left as is |
+| `kept` | `kept` | not in the shared backend, and stored on this machine |
+| `not found` | `not found` | not in the shared backend and not stored on this machine |
+
+The tool has one more row, `failed`, for a name it could not read or store. No run printed it.
+
+A sync with a `conflict` or a `not found` row exited 1, on a dry run as well, and printed a `Fix:` line for each: `secret sync --from vault --only NAME --force` for a conflict, `secret set NAME` for a name that was not found. A sync whose rows were all `unchanged` and `kept` exited 0 and ended with `Verify:  npx secretless-ai setup --check`. A `--from` that names this machine's own store is refused, exit 2.
+
+`setup --check` reads this machine's store and the environment. It printed `PASS: All required secrets are configured.` and exited 0 when each required name was stored, and also when the one name that was not stored was set in the environment, which it listed under `From environment (not stored):`. With a required name in neither place it listed the name under `Missing secrets:` and exited 1.
+
 To write a stored secret to Azure Key Vault, HashiCorp Vault or GCP Secret Manager for a deployment, see [Push secrets to a cloud secret store](managing-secrets.md#push-secrets-to-a-cloud-secret-store).
+
+### What was run and what was not
+
+The run used no account and no credential of any service, had no 1Password CLI, no `vault` program and no `gcloud` on its `PATH`, and made no call to the OS keychain. The `VAULT_TOKEN` it set was a value made at run time for the stand-in named below. The [capture](captures/storage-backends.txt) says how it was set up.
+
+| Line of this section | In the run |
+|---|---|
+| `npx secretless-ai backend set 1password` | Run as written, as far as the refusal: no `op` program |
+| `npx secretless-ai migrate --from keychain --to 1password` | Run as written, as far as the refusal: no `op` program. Nothing was read from the keychain |
+| `npx secretless-ai backend` | Run in full |
+| `npx secretless-ai secret sync --from 1password --dry-run` | Run as written, as far as the refusal: no `op` program |
+| `npx secretless-ai secret sync --from 1password` | Run as written, as far as the refusal: no `op` program |
+| `npx secretless-ai setup --check` | Run in full, failing and passing |
+| `backend set` with `local`, `keychain`, `vault` and `gcp-sm` | Run: `local` accepted, `vault` refused and then accepted, the other two refused |
+| `migrate --from local --to vault`, and `secret sync --from vault` with `--dry-run`, `--only` and `--force` | Run in full against a stand-in on `127.0.0.1` that answers the Vault KV v2 requests the tool sends. It is not HashiCorp Vault |
+
+Not run:
+
+- Anything with a 1Password, HashiCorp Vault or GCP account, so no line above with `1password` went past its refusal, and what the tool prints when `op` is installed and not signed in was not seen.
+- Anything that calls the OS keychain: storing or reading a secret in it, `migrate --from keychain` with secrets in it, and `SECRETLESS_OS_KEYCHAIN` set to `OFF`, `0` or `false`, which would have reached this machine's real keychain. With nothing in the keychain there was no stored value to read, so under `SECRETLESS_OS_KEYCHAIN=off` the run saw a write refused and saw no read refused.
+- Linux: the Secret Service backend, and the default backend with and without `secret-tool` installed. The run was on macOS, where the default was `keychain-macos`.
+- The Storage column of the table: the run did not inspect how a backend stores a value.
 
 ## NanoMind integration
 
