@@ -44,6 +44,16 @@ capture has changed since that render. Nothing compared the two, so the
 recording could show output `init` no longer prints. The committed sidecar was
 rendered before the field existed and is not held to it until the next render.
 
+**`clean` lists each transcript it could not read and exits 1.** A transcript
+file `clean` could not open was counted as read, a directory it could not list
+and a symbolic link it does not follow were passed over without a word, and
+`No credentials found. Transcripts are clean.` was printed at exit 0 over all
+three. `clean` now lists each one as `not read` or `not followed` with the
+reason and a `Verify:` command, counts only the files it read, does not call
+the transcripts clean and exits 1. Symbolic links are still not followed.
+With nothing unread the output and the exit code are as before.
+`src/transcript-not-read.test.ts` covers it.
+
 **`run --only` keeps the stored secrets it did not name out of the command's
 environment, also in a shell that already exports them.** `run` handed the
 command a copy of the calling environment with the named secrets added. In a

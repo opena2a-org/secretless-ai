@@ -20,7 +20,20 @@ export interface TranscriptFinding {
   preview: string;
 }
 
+/**
+ * A transcript file or directory that could not be read, or a symbolic link
+ * that is not followed. Nothing is known about what it holds. `reason` is the
+ * error code of the failed read, or `symbolic link`.
+ */
+export interface TranscriptNotRead {
+  path: string;
+  state: 'not read' | 'not followed';
+  reason: string;
+}
+
 export interface CleanResult {
+  /** Transcript files found. `filesScanned` counts those that were read. */
+  filesFound: number;
   filesScanned: number;
   filesWithSecrets: number;
   totalFindings: number;
@@ -33,6 +46,8 @@ export interface CleanResult {
    */
   linesNotRead: Array<{ file: string; path: string; lines: number[] }>;
   totalLinesNotRead: number;
+  /** Files and directories that were not read, and links not followed. */
+  notRead: TranscriptNotRead[];
   /**
    * Files with findings that changed between the read and the rewrite, such as
    * the transcript of a session that is still writing it. Each was left as it
@@ -180,21 +195,29 @@ export function transcriptTarget(targetPath: string): TranscriptTarget {
  * reported the transcripts there instead of the file given.
  */
 export function discoverTranscripts(targetPath?: string): string[] {
+  return findTranscripts(targetPath).files;
+}
+
+/**
+ * The files `discoverTranscripts` returns, with what the walk could not read
+ * or did not follow on the way. A file that is found and then cannot be opened
+ * is reported by `scanTranscriptFile`, as `notRead`.
+ */
+export function findTranscripts(targetPath?: string): { files: string[]; notRead: TranscriptNotRead[] } {
   const files: Array<{ path: string; mtime: number }> = [];
+  const notRead: TranscriptNotRead[] = [];
+  const root = targetPath || defaultTranscriptDir();
+  const target = transcriptTarget(root);
 
-  if (targetPath) {
-    const target = transcriptTarget(targetPath);
-    if (target.kind === 'file') return [targetPath];
-    if (target.kind !== 'directory') return [];
-    walkDir(targetPath, files);
-    return files.sort((a, b) => b.mtime - a.mtime).map(f => f.path);
-  }
+  if (target.kind === 'file') return { files: [root], notRead };
+  if (target.kind === 'unreadable') notRead.push({ path: root, state: 'not read', reason: target.code });
+  if (target.kind === 'directory') walkDir(root, files, notRead);
+  return { files: files.sort((a, b) => b.mtime - a.mtime).map(f => f.path), notRead };
+}
 
-  const transcriptDir = defaultTranscriptDir();
-  if (!fs.existsSync(transcriptDir)) return [];
-
-  walkDir(transcriptDir, files);
-  return files.sort((a, b) => b.mtime - a.mtime).map(f => f.path);
+/** `filePath` as not read, with the error code of the read that failed. */
+function unreadable(filePath: string, err: unknown): TranscriptNotRead {
+  return { path: filePath, state: 'not read', reason: (err as NodeJS.ErrnoException).code ?? 'unknown error' };
 }
 
 /**
@@ -209,32 +232,36 @@ export function defaultTranscriptDir(env: NodeJS.ProcessEnv = process.env): stri
   return path.join(configDir, 'projects');
 }
 
-function walkDir(dir: string, files: Array<{ path: string; mtime: number }>): void {
+function walkDir(dir: string, files: Array<{ path: string; mtime: number }>, notRead: TranscriptNotRead[]): void {
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
+  } catch (err) {
+    notRead.push(unreadable(dir, err));
     return;
   }
 
   for (const entry of entries) {
-    // Skip symlinks to prevent scanning/modifying files outside the target directory
-    if (entry.isSymbolicLink()) continue;
-
     const fullPath = path.join(dir, entry.name);
+
+    // Skip symlinks to prevent scanning/modifying files outside the target directory
+    if (entry.isSymbolicLink()) {
+      notRead.push({ path: fullPath, state: 'not followed', reason: 'symbolic link' });
+      continue;
+    }
 
     // Skip tool-results directories
     if (entry.isDirectory() && entry.name === 'tool-results') continue;
 
     if (entry.isDirectory()) {
-      walkDir(fullPath, files);
+      walkDir(fullPath, files, notRead);
     } else if (entry.isFile()) {
       if (entry.name.endsWith('.jsonl') || (entry.name === 'summary.md' && dir.endsWith('session-memory'))) {
         try {
           const stat = fs.statSync(fullPath);
           files.push({ path: fullPath, mtime: stat.mtimeMs });
-        } catch {
-          // Skip unreadable files
+        } catch (err) {
+          notRead.push(unreadable(fullPath, err));
         }
       }
     }
@@ -339,12 +366,19 @@ function scanString(
 /**
  * Scan a single transcript file. Returns findings and optionally redacted lines,
  * with the state the file was read in, which `atomicWrite` checks it against.
+ * `notRead` is set when the file could not be read, and null when it was.
  */
 export function scanTranscriptFile(
   filePath: string,
   dryRun: boolean,
   onRedacted?: OnRedacted,
-): { findings: TranscriptFinding[]; redactedLines: string[] | null; linesNotRead: number[]; readState: FileState | null } {
+): {
+  findings: TranscriptFinding[];
+  redactedLines: string[] | null;
+  linesNotRead: number[];
+  readState: FileState | null;
+  notRead: TranscriptNotRead | null;
+} {
   const findings: TranscriptFinding[] = [];
   let hasChanges = false;
   const redactedLines: string[] = [];
@@ -362,8 +396,8 @@ export function scanTranscriptFile(
     } finally {
       fs.closeSync(fd);
     }
-  } catch {
-    return { findings, redactedLines: null, linesNotRead, readState: null };
+  } catch (err) {
+    return { findings, redactedLines: null, linesNotRead, readState: null, notRead: unreadable(filePath, err) };
   }
 
   const lines = content.split('\n');
@@ -421,6 +455,7 @@ export function scanTranscriptFile(
     redactedLines: !dryRun && hasChanges ? redactedLines : null,
     linesNotRead,
     readState,
+    notRead: null,
   };
 }
 
@@ -480,7 +515,9 @@ export function atomicWrite(filePath: string, lines: string[], readState: FileSt
  */
 export function cleanTranscripts(options?: CleanOptions): CleanResult {
   const dryRun = options?.dryRun ?? false;
+  const found = findTranscripts(options?.targetPath);
   const result: CleanResult = {
+    filesFound: 0,
     filesScanned: 0,
     filesWithSecrets: 0,
     totalFindings: 0,
@@ -488,10 +525,11 @@ export function cleanTranscripts(options?: CleanOptions): CleanResult {
     findings: [],
     linesNotRead: [],
     totalLinesNotRead: 0,
+    notRead: found.notRead,
     aborted: [],
   };
 
-  let files = discoverTranscripts(options?.targetPath);
+  let files = found.files;
 
   if (options?.lastSession) {
     // Only process the newest .jsonl per project directory
@@ -505,6 +543,7 @@ export function cleanTranscripts(options?: CleanOptions): CleanResult {
     }
     files = [...newestPerProject.values()];
   }
+  result.filesFound = files.length;
 
   // Sizes are read only for a caller that shows progress.
   const onProgress = options?.onProgress;
@@ -518,8 +557,9 @@ export function cleanTranscripts(options?: CleanOptions): CleanResult {
   onProgress?.({ ...progress });
 
   for (const [index, file] of files.entries()) {
-    result.filesScanned++;
-    const { findings, redactedLines, linesNotRead, readState } = scanTranscriptFile(file, dryRun, options?.onRedacted);
+    const { findings, redactedLines, linesNotRead, readState, notRead } = scanTranscriptFile(file, dryRun, options?.onRedacted);
+    if (notRead) result.notRead.push(notRead);
+    else result.filesScanned++;
 
     if (linesNotRead.length > 0) {
       result.linesNotRead.push({ file: file.replace(os.homedir(), '~'), path: file, lines: linesNotRead });
