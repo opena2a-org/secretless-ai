@@ -30,6 +30,10 @@ const BROKER_CODES = [
   'rule-capability-no-identity',
   'rule-capability-missing',
   'rule-rate-limit-exceeded',
+  'rule-scope-lookup-failed',
+  'rule-scope-lookup-timed-out',
+  'rule-scope-no-baseline',
+  'rule-scope-expanded',
   'credential-not-found',
   'backend-error',
   'credential-requested',
@@ -43,11 +47,11 @@ const BROKER_CODES = [
 ];
 
 describe('AUDIT_REASONS', () => {
-  it('T1: is the 38 grant codes in their order, then the 32 broker codes', () => {
+  it('T1: is the 38 grant codes in their order, then the 36 broker codes', () => {
     expect(GRANT_AUDIT_REASONS).toHaveLength(38);
-    expect(BROKER_CODES).toHaveLength(32);
+    expect(BROKER_CODES).toHaveLength(36);
     expect(AUDIT_REASONS).toEqual([...GRANT_AUDIT_REASONS, ...BROKER_CODES]);
-    expect(AUDIT_REASONS).toHaveLength(70);
+    expect(AUDIT_REASONS).toHaveLength(74);
   });
 
   it('T1: every code is lowercase words joined by hyphens', () => {

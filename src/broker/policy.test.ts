@@ -603,6 +603,8 @@ describe('PolicyEngine — an unappliable constraint refuses the rule', () => {
     ['minTrustScore as a string', { minTrustScore: '80' }],
     ['requireCapability as a number', { requireCapability: 7 }],
     ['scopeCheck as a string', { scopeCheck: 'true' }],
+    ['scopeCheck false', { scopeCheck: false }],
+    ['scopeCheck null', { scopeCheck: null }],
     ['an unknown constraint key', { maxUses: 5 }],
     ['constraints as an array', ['timeWindow']],
   ];
@@ -799,7 +801,7 @@ describe('PolicyEngine — x- annotations on a rule', () => {
 
   // Every rule field and every constraint name, read from the sets the loader
   // uses, so a field added later is covered without editing this list.
-  const RESERVED = [...KNOWN_RULE_KEYS, ...KNOWN_CONSTRAINT_KEYS, 'scopeCheck'];
+  const RESERVED = [...KNOWN_RULE_KEYS, ...KNOWN_CONSTRAINT_KEYS];
 
   it.each(RESERVED)('refuses x-%s, which reads like the policy field it names', async (name) => {
     const message = await refusal({ rules: [{ ...BASE, [`x-${name}`]: 'note' }] });
@@ -879,62 +881,6 @@ describe('PolicyEngine — x- annotations on a rule', () => {
     const message = await refusal({ rules: [{ ...BASE, [key]: CLOSED_WINDOW }] });
     expect(message).toContain(`unknown field "${key}"`);
     expect(message).not.toContain(`"x-${key}"`);
-  });
-});
-
-/**
- * A constraint we parse but do not enforce is refused, not accepted.
- *
- * `scopeCheck` sat in the known-constraint set and was documented as "deny if
- * credential permissions expanded since last baseline". It could not deny:
- * `checkConstraints` called `compareToBaseline(credentialName, '', [])`, and
- * expansion is computed from that empty current-permission list, so it was
- * false for every baseline. Measured before removal — the same comparison
- * returns hasExpanded: true when handed real permissions, so the call site was
- * what disabled it, not the comparison.
- */
-describe('PolicyEngine — an unenforced constraint refuses the rule', () => {
-  const tmpDirs: string[] = [];
-
-  function engineFor(constraints: unknown): PolicyEngine {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'policy-unenforced-'));
-    tmpDirs.push(dir);
-    const file = path.join(dir, 'p.json');
-    fs.writeFileSync(file, JSON.stringify({
-      rules: [{ id: 'r1', agentSelector: '*', credentialSelector: '*', effect: 'allow', constraints }],
-    }));
-    return new PolicyEngine({ policyFile: file });
-  }
-
-  afterEach(() => {
-    for (const d of tmpDirs.splice(0)) {
-      try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ }
-    }
-  });
-
-  it.each([
-    ['true', true],
-    ['false', false],
-    ['a string', 'true'],
-  ])('refuses scopeCheck: %s rather than reporting a gate that is not there', async (_label, value) => {
-    const engine = engineFor({ scopeCheck: value });
-    await expect(engine.loadPolicies()).rejects.toThrow(/does not enforce scopeCheck/);
-  });
-
-  it('says it is unenforced, not that it is unknown', async () => {
-    // The distinction is the whole point: "unknown constraint" would tell an
-    // operator they typed it wrong. They did not — we removed it.
-    const engine = engineFor({ scopeCheck: true });
-    let message = '';
-    try { await engine.loadPolicies(); } catch (err) { message = (err as Error).message; }
-    expect(message).toContain('does not enforce');
-    expect(message).not.toContain('unknown constraint');
-  });
-
-  it('CONTROL: the constraints that ARE enforced still load', async () => {
-    const engine = engineFor({ timeWindow: { start: '00:00', end: '23:59' }, minTrustScore: 80 });
-    expect(await engine.loadPolicies()).toBe(1);
-    expect(engine.getRules()[0].constraints.minTrustScore).toBe(80);
   });
 });
 
@@ -1246,7 +1192,8 @@ describe('the exported key allowlists cannot widen what loads', () => {
     }, seen);
     expect(seen).toEqual([...KNOWN_RULE_KEYS]);
     expect(KNOWN_CONSTRAINT_KEYS.has('minTrustScore')).toBe(true);
-    expect(KNOWN_CONSTRAINT_KEYS.has('scopeCheck')).toBe(false);
+    expect(KNOWN_CONSTRAINT_KEYS.has('scopeCheck')).toBe(true);
+    expect(KNOWN_CONSTRAINT_KEYS.has('scopeCheckk')).toBe(false);
   });
 });
 
@@ -1331,15 +1278,6 @@ describe('loadRules validates what it loads', () => {
     const e = engineFor();
     expect(() => e.loadRules([{ ...BASE, constraints: { timeWindoww: CLOSED } } as never]))
       .toThrow(/unknown constraint "timeWindoww"/);
-    expect(e.getRules()).toEqual([]);
-  });
-
-  it('refuses scopeCheck — the exact key the published advisory says is refused at load', () => {
-    // The advisory sentence carries no qualifier naming the policy file, so it
-    // was false through this method until now.
-    const e = engineFor();
-    expect(() => e.loadRules([{ ...BASE, constraints: { scopeCheck: true } } as never]))
-      .toThrow(/does not enforce scopeCheck/);
     expect(e.getRules()).toEqual([]);
   });
 

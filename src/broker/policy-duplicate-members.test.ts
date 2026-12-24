@@ -134,7 +134,7 @@ describe('a duplicate cannot be used to smuggle a rule past a 0.22.1 refusal', (
       `{"rules":[{${RULE},"effect":"allow","constraints":{"maxPerHour":1},"constraints":{}}]}`,
     ],
     [
-      'the refused `scopeCheck` key, hidden behind a duplicated `constraints`',
+      'a `scopeCheck` constraint, dropped by a duplicated `constraints`',
       `{"rules":[{${RULE},"effect":"allow","constraints":{"scopeCheck":true},"constraints":{}}]}`,
     ],
     [

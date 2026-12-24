@@ -119,6 +119,7 @@ What the broker accepts, from `src/broker/policy.ts`:
 | Constraint | `timeWindow` | `{ "start": "HH:MM", "end": "HH:MM" }`, both required, 24-hour |
 | Constraint | `minTrustScore` | A number. Needs AIM |
 | Constraint | `requireCapability` | A string that is not empty. Needs AIM |
+| Constraint | `scopeCheck` | `true`. Needs a baseline from `scope discover` |
 
 A file that is only the list of rules, with no object around it, is accepted too. What each constraint does, and why an unknown key is refused rather than ignored, is in [Run the broker: Write a policy](run-broker.md#write-a-policy).
 

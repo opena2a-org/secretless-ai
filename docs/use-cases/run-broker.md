@@ -191,6 +191,7 @@ Supported constraints:
 - `rateLimit.maxPerMinute`: per agent + credential pair
 - `minTrustScore`: AIM-only, see below
 - `requireCapability`: AIM-only, see below
+- `scopeCheck`: `true` only. Denies when the credential gained a permission since its baseline, see [Deny a credential whose permissions grew](#deny-a-credential-whose-permissions-grew)
 
 A rule is refused if it names anything else, including a constraint this build
 cannot apply and a top-level field it does not read. The refusal names the key
@@ -219,14 +220,54 @@ resembles a policy field is refused (`x-constraints`, `x-effect`,
 applied while restricting nothing. Notes are dropped when the policy loads, so
 `broker status`, `/status` and the audit log never show them.
 
-`scopeCheck` was listed here until 0.22.1 and is no longer accepted. It never
-denied a request: the check compared an empty current-permission list against
-the baseline, so it could not observe an expansion. Enforcing it needs live
-permission discovery in the resolve path, which is tracked separately. A rule
-naming it is refused rather than silently ignored, so that a policy relying on
-it fails visibly instead of appearing enforced.
-
 Reload by restarting the daemon. Or pass `--policy-file <path>` on start to use a non-default location. A path named on the command line must exist.
+
+### Deny a credential whose permissions grew
+
+`"scopeCheck": true` allows a resolve only while the credential holds no permission that its stored baseline lacks. The broker asks the credential's provider what the credential can do now, compares the answer with the baseline, and sends the value only when nothing was added.
+
+Save the baseline first. This also accepts the current permissions as the new baseline after a change you meant:
+
+```bash
+npx secretless-ai scope discover GCP_DEPLOY_KEY
+```
+
+Then add the constraint to the rule:
+
+```json
+{
+  "id": "deploy-gcp",
+  "agentSelector": "deploy-*",
+  "credentialSelector": "GCP_DEPLOY_KEY",
+  "constraints": {
+    "rateLimit": { "maxPerMinute": 10 },
+    "scopeCheck": true
+  },
+  "effect": "allow"
+}
+```
+
+**A lookup that does not succeed denies.** The agent gets a 403, and no value, when:
+
+- the credential holds a permission the baseline lacks
+- the provider refuses the lookup, cannot be reached, or answers only in part
+- the provider has not answered within 5 seconds
+- no baseline is stored for the credential, or the stored one is of another provider
+- the value is not one of the three kinds the lookup knows, in the table below
+
+So while the provider is down, a rule with `scopeCheck` serves nothing. A credential that lost permissions is still served.
+
+| Credential | What the lookup needs where the broker runs |
+|------------|---------------------------------------------|
+| GCP service account key (JSON) | Nothing more |
+| HashiCorp Vault token (`hvs.` or `s.`) | `VAULT_ADDR` in the environment |
+| AWS access key ID of an IAM user | `AWS_SECRET_ACCESS_KEY` of that same key in the environment, and the user allowed `iam:ListAttachedUserPolicies`, `iam:GetPolicy` and `iam:GetPolicyVersion`. A key of a role is denied, because its policies cannot be listed this way |
+
+The lookup runs on every resolve and is not cached, so it adds the provider's response time to each one, and it authenticates to the provider with the credential. It runs after the rule's other constraints pass, and a resolve it denies counts toward `rateLimit`: set one to bound the calls an agent can cause.
+
+What the check does not see: it compares the permission names `scope discover` lists, which are a fixed set for each provider, and not every permission there is. For GCP they are the ones held on the key's own project. For AWS they come from the managed policies attached to the user, so a permission gained through an inline policy or a group, a wider `Resource`, or a removed `Condition` or `Deny` is not noticed.
+
+To see why a lookup fails, run `npx secretless-ai scope check <NAME>` with the broker's environment. It prints the provider's error, and what was added. For AWS it reports what it could read when a policy is refused, where the broker denies.
 
 ## Grants: run an operation without handing over the credential
 
@@ -522,6 +563,9 @@ A `resolve` record holds the `agentId` as sent only when it is at most 128 bytes
 | `rule-trust-score-below-minimum` | The agent's AIM trust score is below the rule's `minTrustScore` (`resolve`) | The agent's trust score in AIM |
 | `rule-capability-missing` | The agent's AIM capabilities lack the rule's `requireCapability` (`resolve`) | The agent's capabilities in AIM |
 | `rule-rate-limit-exceeded` | The agent read the name more times in a minute than the rule's `rateLimit` allows (`resolve`) | The rule's `rateLimit` |
+| `rule-scope-expanded` | The rule sets `scopeCheck`, and the credential holds a permission its baseline lacks (`resolve`) | `npx secretless-ai scope check <NAME>` lists what was added |
+| `rule-scope-no-baseline` | The rule sets `scopeCheck`, and no baseline of the credential's provider is stored (`resolve`) | `npx secretless-ai scope list` |
+| `rule-scope-lookup-failed`, `rule-scope-lookup-timed-out` | The rule sets `scopeCheck`, and the provider gave no complete answer, or none within 5 seconds (`resolve`) | [Deny a credential whose permissions grew](#deny-a-credential-whose-permissions-grew) |
 | `credential-not-found` | The policy allowed the request, and the store holds no value for the name; the agent got a 404 (`resolve`) | `npx secretless-ai secret list` lists the names the store holds |
 | `backend-error` | The store failed while reading the name; the agent got a 500 (`resolve`) | `npx secretless-ai secret show <NAME>` reads that name from the same store on your terminal and prints the store's error there. It never prints the value |
 | `credential-requested`, `credential-granted`, `credential-denied`, `credential-expired-after-use`, `credential-expired-unused`, `credential-revoked`, `credential-rotated`, `credential-leak-detected` | An application that embeds `CredentialEventEmitter` emitted the event of that type | That application |

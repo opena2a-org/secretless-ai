@@ -55,10 +55,11 @@ export { scanStagedFiles } from './scan-staged';
 
 // Scope discovery
 export {
-  discoverScope, detectProvider, createScopeProvider,
+  discoverScope, detectProvider, createScopeProvider, lookUpScope,
   GCPScopeProvider, AWSScopeProvider, VaultScopeProvider,
   saveBaseline, loadBaseline, listBaselines, compareToBaseline, resetBaseline,
   type ScopeBaseline, type ScopeCheckResult, type ScopeProvider,
+  type ScopeLookup, type DiscoverOptions,
 } from './scope';
 
 // Shell history scanning
