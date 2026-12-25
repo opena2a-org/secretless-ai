@@ -84,7 +84,7 @@ These tests hold the README and the docs to what the tool does, so a change to a
 - [src/readme-scan-claims.test.ts](src/readme-scan-claims.test.ts), [src/readme-tier-claims.test.ts](src/readme-tier-claims.test.ts) and [src/readme-value-claims.test.ts](src/readme-value-claims.test.ts): what the pages say about scan coverage, `vault exec` and the handling of values.
 - [src/docs-shared-backends.test.ts](src/docs-shared-backends.test.ts) and [src/docs-mcp-exposure.test.ts](src/docs-mcp-exposure.test.ts): what the guides say about shared backends and MCP configs.
 - [src/package-description.test.ts](src/package-description.test.ts): the description in [package.json](package.json) is the README's opening paragraph.
-- [src/recording-sidecar.test.ts](src/recording-sidecar.test.ts) and [src/tape-commands.test.ts](src/tape-commands.test.ts): the recorded walkthrough matches the package version and types commands the CLI runs.
+- [src/recording-sidecar.test.ts](src/recording-sidecar.test.ts) and [src/tape-commands.test.ts](src/tape-commands.test.ts): the recorded walkthrough shows a build no older than the last release and types commands the CLI runs.
 
 ## Rules a change keeps
 

@@ -2662,10 +2662,11 @@ no OS keychain, and writes `docs/vhs/init.json` beside it. That sidecar names
 the build shown (the published package by its integrity, or the commit the
 package was packed from), the fixture, the typed commands, the terminal size
 and the output files; `docs/vhs/init-capture.txt` is the same two commands as
-text. The test suite compares the sidecar with the tape, the fixture script
-and the version in `package.json`, and checks every command a tape types
-against the commands and flags the CLI registers, so a release or a tape edit
-that is not followed by a render fails a test. `docs/vhs/record-init.sh
+text. The test suite compares the sidecar with the tape and the fixture
+script, holds its version to the range from the last release up to
+`package.json`, and checks every command a tape types against the commands and
+flags the CLI registers, so a tape edit that is not followed by a render, or a
+second release without one, fails a test. `docs/vhs/record-init.sh
 --dry-run` prints the image, its base images, the build, the tape, the fixture
 and the files a render writes, and exits 0 without running docker, building or
 packing; with `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` set, the script exits 2
@@ -2673,7 +2674,7 @@ before it calls npm or docker. The script packs HEAD only when the registry
 answers E404 for the version; when `npm view` fails any other way, for example
 because the registry cannot be reached, the script and its dry run exit 1,
 name npm's error code and pack nothing. The release smoke test (section 10c of
-`docs/testing/release-smoke.md`) renders again after a version bump and
+`docs/testing/release-smoke.md`) renders again after a publish and
 records the sidecar's hash. `docs/demo.tape` is removed.
 No command, flag, output or exit code changed.
 
