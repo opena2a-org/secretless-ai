@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { runScan } from './commands/core';
 import { isConfigShaped } from './patterns';
+import { recordedOnlyAfter, sectionRecording } from './changelog-record.test-support';
 
 /**
  * #124 — a config-format file whose NAME is not on `CONFIG_FILES` was read by
@@ -141,16 +142,24 @@ describe('#124 config files off the built-in list', () => {
     }
   });
 
-  it('DOCS: the CHANGELOG [Unreleased] section records the new field, the flag and the changed count', () => {
-    // #241 — README documented `unscannedConfig` and `--include-config` while
-    // the CHANGELOG said nothing, so the release notes would have left out a
-    // new `--json` field, a new flag and a `skippedUnsupported` count that can
-    // drop for the same tree.
-    const changelog = fs.readFileSync(path.resolve(__dirname, '..', 'CHANGELOG.md'), 'utf-8');
-    const unreleased = changelog.split(/^## /m).find(s => s.startsWith('[Unreleased]')) ?? '';
-    expect(unreleased.length).toBeGreaterThan(0);
-    for (const term of ['--include-config', 'unscannedConfig', 'unscannedConfigFiles', 'skippedUnsupported', '(#190)']) {
-      expect(unreleased, term).toContain(term);
+  // #241 — README documented `unscannedConfig` and `--include-config` while
+  // the CHANGELOG said nothing, so the release notes would have left out a
+  // new `--json` field, a new flag and a `skippedUnsupported` count that can
+  // drop for the same tree.
+  //
+  // The record is found by its issue number together with its flag, in the
+  // newest section holding both: `## [Unreleased]` until a release moves the
+  // entries under its own heading, and that release's section from then on.
+  const CHANGELOG_RECORD = ['(#190)', '--include-config'];
+
+  it('DOCS: the CHANGELOG section naming the flag with its issue number records the new field and the changed count', () => {
+    const section = sectionRecording(CHANGELOG_RECORD);
+    for (const term of ['unscannedConfig', 'unscannedConfigFiles', 'skippedUnsupported']) {
+      expect(section.includes(term), `${section.split('\n')[0]} must name ${term}`).toBe(true);
     }
+  });
+
+  it('DOCS: the CHANGELOG records them in a section newer than 0.23.0, the last release without the change, and in none at or below it', () => {
+    expect(recordedOnlyAfter(CHANGELOG_RECORD, '0.23.0')).not.toHaveLength(0);
   });
 });
