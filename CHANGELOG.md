@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+**`scan-staged` no longer passes over staged content in silence.** A staged
+file git cannot print, a staged file over 5 MB and a line over 4096 characters
+were skipped without a word, so the pre-commit hook exited 0 on content it had
+not read. Each is now named and the command exits 1. `--allow-skipped` keeps
+the report and exits by the rest of the scan. A file whose name git prints in
+quotes, such as one with a non-ASCII character, was never read and now is. A
+staged submodule, which has no content, is not reported.
+
 **`scopeCheck` is a policy constraint again, and it denies.** A broker rule
 with `"scopeCheck": true` allows a resolve only while the credential holds no
 permission its stored baseline lacks. On each resolve the broker looks up the
