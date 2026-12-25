@@ -145,7 +145,7 @@ jobs:
 
       - name: Confirm the digest of the reviewed tarball before publishing
         env:
-          TARBALL: tarball/${{ needs.review.outputs.tarball-name }}
+          TARBALL: ./tarball/${{ needs.review.outputs.tarball-name }}
           EXPECTED_SHA256: ${{ needs.review.outputs.tarball-sha256 }}
         run: |
           actual="$(sha256sum "$TARBALL" | cut -d' ' -f1)"
@@ -156,12 +156,12 @@ jobs:
 
       - name: Publish the reviewed tarball to npm with provenance
         env:
-          TARBALL: tarball/${{ needs.review.outputs.tarball-name }}
+          TARBALL: ./tarball/${{ needs.review.outputs.tarball-name }}
         run: npm publish "$TARBALL" --provenance --access public
 
       - name: Verify provenance and integrity on npm
         env:
-          TARBALL: tarball/${{ needs.review.outputs.tarball-name }}
+          TARBALL: ./tarball/${{ needs.review.outputs.tarball-name }}
           EXPECTED_SHA256: ${{ needs.review.outputs.tarball-sha256 }}
         run: |
           version="$(tar -xzOf "$TARBALL" package/package.json | node -e 'let d="";process.stdin.on("data",(c)=>d+=c).on("end",()=>console.log(JSON.parse(d).version))')"
