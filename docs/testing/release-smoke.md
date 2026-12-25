@@ -477,18 +477,33 @@ The README shows `docs/vhs/init.gif`, rendered from `docs/vhs/init.tape`, in its
 Quick start, between `<!-- demo:init:start -->` and `<!-- demo:init:end -->`,
 with a caption the render writes from the sidecar beside the recording. The
 sidecar, `docs/vhs/init.json`, names the version the recording shows
-and, as `commit`, the commit HEAD named when the render started,
-and `src/recording-sidecar.test.ts` fails while that version differs from the one
-in `package.json`. A version bump is therefore followed by a render. Commit the
-bump first: while the version is not on npm, the render installs `npm pack` of
-the committed tree at HEAD, not the working tree. The script asks the registry
-with `npm view` and packs HEAD only when the answer is E404; any other failure,
-such as a registry npm cannot reach, stops the script and its dry run with exit
-1 and npm's error code.
+and, as `commit`, the commit HEAD named when the render started.
+
+`src/recording-sidecar.test.ts` admits a version from the last release up to the
+one in `package.json`, both included. The last release is the highest version
+below `package.json` with a dated heading in `CHANGELOG.md`. A release may be
+tagged with the recording it has while the sidecar's version is in that range,
+so the recording is at most one release behind.
+
+Render after the publish, from the published package, and commit the result as
+an ordinary change. Do it before `package.json` moves to the next version: the
+render shows the version `package.json` names. A sidecar that names the last
+release has to show the published package (`npmIntegrity` set, `prerelease`
+false), so a pack of a version, rendered before its publish, fails the test once
+`package.json` moves past that version.
+
+The script asks the registry with `npm view` and installs the published package
+when the version is on npm. When the answer is E404 it installs `npm pack` of
+the committed tree at HEAD, not the working tree; any other failure, such as a
+registry npm cannot reach, stops the script and its dry run with exit 1 and
+npm's error code.
 
 The render also records the sha256 of `docs/captures/quick-start.txt` as
 `quickStartCaptureSha256`. Once the sidecar carries that field, the test fails
 when the capture has changed since the render, and the fix is to render again.
+That includes the version in the capture's first line, which a release commit
+rewrites: with the field in the sidecar, that commit fails this test until a
+render, whatever the range above admits.
 
 The caption reads `Recorded with secretless-ai <version> on <date>`. A render
 of the published package, or of a pack of the commit the tag `v<version>`
@@ -522,7 +537,7 @@ the release record. Commit `docs/vhs/init.gif`, `docs/vhs/init-s1.png`,
 `README.md`. The MP4, remuxed so its index comes before its media, and the VP9
 WebM the render writes to `docs/vhs/out/` are for the website; they are ignored
 and never committed. Check that `meteredCostUsd` on that line is `0` and that
-`version` is the version you are tagging.
+`version` is the version you published.
 
 ---
 
