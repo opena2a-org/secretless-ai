@@ -2,20 +2,22 @@ import * as os from 'os';
 import * as path from 'path';
 import { init } from '../init';
 import { RULES_FILENAME } from '../custom-rules';
-import { scan, emptySkips, unreadReason, matchedValueOf, lineValuesOf, scoredPathOf, envFileOperand, SOURCE_SKIP_REASONS, UNREAD_REASONS, MAX_FILES_LIMIT, type ScanFinding } from '../scan';
+import { scan, emptySkips, unreadReason, matchedValueOf, lineValuesOf, scoredPathOf, envFileOperand, SOURCE_SKIP_REASONS, UNREAD_REASONS, MAX_FILES_LIMIT, WORKTREE_DIRS, type ScanFinding } from '../scan';
 import { IGNORE_FILENAME } from '../secretlessignore';
 import { startsWithIgnoreHeader } from './ignore';
 import { scanToSarif } from '../sarif';
 import { checkFindings, summarizeValidity, stateLabel, type ProbeDeps, type ValidityResult, type ValidityState } from '../validity';
 import { status, protection, USER_SETTINGS_PATH, type HookScript } from '../status';
 import { verify, type VerifyResult } from '../verify';
+import type { TranscriptNotRead } from '../transcript';
 import { toolDisplayName, toolEnforcement, AIDER_IGNORE_FILE, type AITool, type Enforcement } from '../detect';
 import { doctor, quickDiagnosis, fixProfiles, noKeysFinding, type StoreCount } from '../doctor';
 import { SecretStore } from '../secret-store';
-import { readBackendConfig, resolveBackendType } from '../backends/config';
+import { describeUnsupportedBackend, notReadLine, UnsupportedBackendError, readConfiguredBackend, resolveBackendType, unsupportedBackend, type SelectableBackendType, type UnsupportedBackend } from '../backends/config';
 import { effectiveBackendName } from '../backends/factory';
 import { GCP_PROJECT_KEY, resolveGcpProject } from '../backends/gcp-project';
 import type { GcpProjectResolution } from '../backends/gcp-project';
+import { resolveSettings, resolvedSettingsLines } from '../resolved-settings';
 import { readManifestDetailed } from '../manifest';
 import { getDaemonStatus } from '../broker/daemon';
 import { getSessionStatus } from '../session/session-state';
@@ -229,7 +231,8 @@ export function runInit(projectDir: string): number {
   }
 
   // Suggest warm for backends that trigger OS auth prompts.
-  const configuredBackend = readBackendConfig();
+  const configured = readConfiguredBackend();
+  const configuredBackend = configured.kind === 'supported' ? configured.type : undefined;
   if (configuredBackend === '1password' || configuredBackend === 'keychain') {
     const backendName = configuredBackend === '1password' ? '1Password' : 'keychain';
     console.log();
@@ -839,6 +842,71 @@ function offeredAsScanOneFile(filePath: string): boolean {
   return !SCAN_ONE_FILE_NAMES_NOT_OFFERED.has(name) && !IGNORE_FILE_NAME.test(name);
 }
 
+/**
+ * The main-tree path a path inside a worktree directory is a checkout of:
+ * the path with each `.worktrees/<name>` pair taken out, `/`-separated. Null
+ * for a path that is not inside one.
+ */
+function mainTreePathOf(file: string): string | null {
+  const parts = file.split(/[\\/]/);
+  const kept: string[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    // A worktree directory, the checkout's name, and a path inside it.
+    if (WORKTREE_DIRS.has(parts[i]) && i + 2 < parts.length) i += 1;
+    else kept.push(parts[i]);
+  }
+  return kept.length < parts.length ? kept.join('/') : null;
+}
+
+/** Whether two files under the scanned directory hold the same bytes. False when either cannot be read. */
+function sameBytes(projectDir: string, a: string, b: string): boolean {
+  const nodeFs = require('fs') as typeof import('fs');
+  try {
+    return nodeFs.readFileSync(path.resolve(projectDir, a)).equals(nodeFs.readFileSync(path.resolve(projectDir, b)));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The `--json` report with each worktree copy of a finding marked (#410). A
+ * tree holding linked git worktrees under `.worktrees/` reports a finding in a
+ * config or key file once in the main tree and once more in each checkout,
+ * and nothing said the later ones were the same file.
+ *
+ * A finding in `<dir>/.worktrees/<name>/<rest>` gets `duplicateOf`, the path
+ * of the main-tree finding, when `<dir>/<rest>` holds the same bytes and the
+ * report has a finding there with the same line, pattern and preview. Every
+ * finding stays in the report, in its place, and the counts and the exit code
+ * are computed without this: a marked finding is still a credential on disk.
+ * A finding only in a worktree, or in a file that differs from the main one,
+ * is not marked. `summary.distinct` is `total` less the marked ones.
+ */
+function withWorktreeCopiesMarked<F extends ScanFinding, R extends { findings: F[]; summary: { total: number } }>(
+  projectDir: string,
+  report: R,
+): R & { findings: Array<F & { duplicateOf?: string }>; summary: R['summary'] & { distinct: number } } {
+  const key = (file: string, f: ScanFinding) => JSON.stringify([withSlashSeparators(file), f.line, f.patternId, f.preview]);
+  const inMainTree = new Map<string, F>();
+  for (const f of report.findings) {
+    const k = key(f.file, f);
+    if (mainTreePathOf(f.file) === null && !inMainTree.has(k)) inMainTree.set(k, f);
+  }
+  const same = new Map<string, boolean>();
+  let copies = 0;
+  const findings = report.findings.map((f): F & { duplicateOf?: string } => {
+    const mainPath = mainTreePathOf(f.file);
+    const original = mainPath === null ? undefined : inMainTree.get(key(mainPath, f));
+    if (!original) return f;
+    const pair = JSON.stringify([f.file, original.file]);
+    if (!same.has(pair)) same.set(pair, sameBytes(projectDir, f.file, original.file));
+    if (!same.get(pair)) return f;
+    copies += 1;
+    return { ...f, duplicateOf: original.file };
+  });
+  return { ...report, findings, summary: { ...report.summary, distinct: report.summary.total - copies } };
+}
+
 export interface RunScanOptions {
   includeTests?: boolean;
   includeConfig?: boolean;
@@ -975,11 +1043,14 @@ export async function runScan(projectDir: string, options?: RunScanOptions): Pro
       notEnteredDirs: stats.skips.dirs,
       unscannedConfigFiles: stats.unscannedConfig.files,
     };
+    // Which findings are worktree copies of another, and how many are not.
+    const marked = withWorktreeCopiesMarked(projectDir, report);
     // SARIF is built from the same report, so the two formats cannot disagree
-    // about a finding, its validity answer included.
+    // about a finding, its validity answer included. Its results carry no
+    // `duplicateOf`; the summary on its run is the one `--json` prints.
     const document = options?.format === 'sarif'
-      ? scanToSarif({ version: report.version, projectDir, findings: report.findings, summary: report.summary })
-      : report;
+      ? scanToSarif({ version: marked.version, projectDir, findings: marked.findings, summary: marked.summary })
+      : marked;
     console.log(JSON.stringify(document, null, 2));
     // An incomplete scan is not a pass. `total: 0` with `truncated: true`, an
     // unreadable file, a file skipped for size, or a path the tree's own
@@ -1315,18 +1386,25 @@ export async function runScan(projectDir: string, options?: RunScanOptions): Pro
     }
     return operand([file]);
   };
+  // The path a finding is listed under, from the shell's cwd: the scan reports
+  // it from the scan root, so `scan test` listed `fixtures.ts:1` for a file at
+  // `test/fixtures.ts`. A file target's path is already from cwd, and a
+  // home-directory config file keeps its `~/` label.
+  const findingPath = (file: string): string => (
+    targetIsFile || file.startsWith('~/') ? file : withSlashSeparators(fromCwd(file))
+  );
 
   // --explain: the detailed per-finding view. Built from the scan alone, so it
   // does not depend on the NanoMind engine or its model.
   if (options?.explain) {
-    const code = await runScanWithExplanations(findings, verifyOperand, initNext, validity);
+    const code = await runScanWithExplanations(findings, verifyOperand, initNext, validity, findingPath);
     coverageWarnings();
     placeholderHint();
     confidenceHint();
     return code;
   }
 
-  printFindings(findings, initNext, verifyOperand, validity);
+  printFindings(findings, initNext, verifyOperand, validity, findingPath);
   coverageWarnings();
   placeholderHint();
   confidenceHint();
@@ -1367,20 +1445,31 @@ function verifyCommand(finding: ScanFinding, verifyOperand: (file: string) => st
     : `npx secretless-ai scan ${verifyOperand(scoredPathOf(finding) ?? finding.file)}`;
 }
 
+/**
+ * The line above the findings. It counts every finding, so it agrees with the
+ * total the findings list and summary give: with 3 critical of 7 it said
+ * `3 critical credentials exposed` over 7 findings (#410). When only some are
+ * critical, the critical count follows the total and is labelled as such.
+ */
+export function headlineText(total: number, critical: number): string {
+  const credentials = `credential${total === 1 ? '' : 's'}`;
+  if (critical > 0 && critical === total) return `${total} critical ${credentials} exposed`;
+  if (critical > 0) return `${total} ${credentials} found, ${critical} critical`;
+  return `${total} ${credentials} found`;
+}
+
 function printFindings(
   findings: ReturnType<typeof scan>,
   initNext: boolean,
   verifyOperand: (file: string) => string,
   validity: Map<ScanFinding, ValidityResult> | null = null,
+  findingPath: (file: string) => string = (file) => file,
 ): void {
   const critCount = findings.filter(f => f.severity === 'critical').length;
   const highCount = findings.length - critCount;
 
-  if (critCount > 0) {
-    console.log(`  ${c.boldRed(`${critCount} critical credential${critCount > 1 ? 's' : ''} exposed`)}`);
-  } else {
-    console.log(`  ${c.boldYellow(`${findings.length} credential${findings.length > 1 ? 's' : ''} found`)}`);
-  }
+  const headline = headlineText(findings.length, critCount);
+  console.log(`  ${critCount > 0 ? c.boldRed(headline) : c.boldYellow(headline)}`);
 
   console.log(divider('Findings'));
 
@@ -1410,7 +1499,7 @@ function printFindings(
     // The name and the excerpt come from the scanned repository. Escaped at
     // the print, after detection and redaction, so neither can split the line
     // or send the terminal a control sequence.
-    console.log(`  ${sevColor('\u2502')} ${c.dim(`${escapePathForDisplay(finding.file)}:${finding.line}`)}${fixtureSuffix}`);
+    console.log(`  ${sevColor('\u2502')} ${c.dim(`${escapePathForDisplay(findingPath(finding.file))}:${finding.line}`)}${fixtureSuffix}`);
     if (finding.aliases?.length) {
       console.log(`  ${sevColor('\u2502')} ${c.dim(`Also linked as: ${aliasesText(finding.aliases)}`)}`);
     }
@@ -1529,6 +1618,7 @@ async function runScanWithExplanations(
   verifyOperand: (file: string) => string,
   initNext: boolean,
   validity: Map<ScanFinding, ValidityResult> | null = null,
+  findingPath: (file: string) => string = (file) => file,
 ): Promise<number> {
   // Generated context is opt-in (see below), so the engine is consulted only
   // when it was asked for. Not finding it costs that note, never the view.
@@ -1550,7 +1640,7 @@ async function runScanWithExplanations(
     const severity = finding.severity === 'critical' ? 'CRIT' : 'HIGH';
     const fixtureSuffix = finding.looksLikeFixture ? ' (looks like a test fixture)' : '';
     console.log(`  [${severity}] ${finding.patternName}`);
-    console.log(`         ${escapePathForDisplay(finding.file)}:${finding.line}${fixtureSuffix}`);
+    console.log(`         ${escapePathForDisplay(findingPath(finding.file))}:${finding.line}${fixtureSuffix}`);
     if (finding.aliases?.length) console.log(`         Also linked as: ${aliasesText(finding.aliases)}`);
     if (finding.realPath) console.log(`         Links to: ${escapePathForDisplay(finding.realPath)} (outside the scan root)`);
     console.log(`         ${escapeForDisplay(finding.preview)}`);
@@ -1653,15 +1743,23 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
   const brokerInstalled = isDaemonInstalled();
   const tp = s.transcriptProtection;
   const user = s.userSettings;
-  const configuredBackend = readBackendConfig();
+  // The config can name a backend this version does not implement. It is
+  // shown as that, `backend: <name> (unsupported by <version>)`, and never as
+  // the default it is not (#182).
+  const unsupported = unsupportedBackend();
+  const configured = readConfiguredBackend();
+  const configuredBackend: SelectableBackendType | undefined = configured.kind === 'supported' ? configured.type : undefined;
   // Session warmth only matters for backends that trigger OS auth prompts, and
   // that is a property of the EFFECTIVE backend: `local` upgrades to the
   // platform keychain, which prompts.
-  const effectiveBackend = effectiveBackendName(resolveBackendType());
-  const sessionRelevant = effectiveBackend.startsWith('keychain') || effectiveBackend === '1password';
+  const effectiveBackend = unsupported ? describeUnsupportedBackend(unsupported) : effectiveBackendName(resolveBackendType());
+  const sessionRelevant = !unsupported && (effectiveBackend.startsWith('keychain') || effectiveBackend === '1password');
   // Which GCP project names resolve from in this directory, and why (#177).
   // File reads only: status makes no request to GCP.
   const gcpProject = effectiveBackend === 'gcp-sm' ? resolveGcpProject({ projectDir }) : undefined;
+  // The profile, backend, project and identity a command here uses, and the
+  // source of each (#181). Names only, never a value.
+  const resolved = resolveSettings(projectDir);
 
   // Build observation rows. Each row: glyph + label + optional → command.
   // Satisfied observations use ✓; needs-action use ⚠. Every ⚠ ends in a
@@ -1883,6 +1981,18 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
     addRow({ glyph: '✓', label: 'No credentials detected in scanned files' });
   }
 
+  // A backend this version does not implement. Nothing here needs the store,
+  // and the observations above and below are all still read; this row says
+  // what the store would have answered and could not.
+  if (unsupported) {
+    addRow({
+      glyph: '⚠',
+      label: `backend: ${effectiveBackend}`,
+      action: 'secretless-ai backend set local',
+      detail: `${notReadLine(unsupported, 'secret store not read')}; every secret command refuses it`,
+    });
+  }
+
   // GCP project (gcp-sm only). A repository's .secretless may name its own.
   if (gcpProject?.error) {
     addRow({ glyph: '⚠', label: gcpProject.error, action: 'fix that line, then re-run: secretless-ai status' });
@@ -1933,16 +2043,33 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
   // "Transcripts clean (8850 files scanned)" alongside `clean --dry-run` finding
   // 882 credentials in 168 of those files. Say what was read, and say what was
   // not, the same way the scan coverage warnings do.
+  //
+  // With a path not read, the files that were read are not "the most recent",
+  // and "Transcripts clean" would cover the one nobody opened.
+  const unreadTranscripts = tp.transcriptsNotRead?.length ?? 0;
+  const scannedPlural = tp.transcriptFilesScanned === 1 ? '' : 's';
+  const sample = unreadTranscripts > 0
+    ? `${tp.transcriptFilesScanned} recent transcript${scannedPlural} that ${tp.transcriptFilesScanned === 1 ? 'was' : 'were'} read`
+    : `${tp.transcriptFilesScanned} most recent transcript${scannedPlural}`;
   if (tp.transcriptSecretsFound > 0) {
-    addRow({ glyph: '⚠', label: `${tp.transcriptSecretsFound} credential${tp.transcriptSecretsFound === 1 ? '' : 's'} in the ${tp.transcriptFilesScanned} most recent transcript${tp.transcriptFilesScanned === 1 ? '' : 's'}`, action: 'secretless-ai clean' });
+    addRow({ glyph: '⚠', label: `${tp.transcriptSecretsFound} credential${tp.transcriptSecretsFound === 1 ? '' : 's'} in the ${sample}`, action: 'secretless-ai clean' });
   } else if (tp.transcriptFilesScanned > 0 && tp.transcriptFilesScanned < tp.transcriptFiles) {
     addRow({
       glyph: '✓',
-      label: `No credentials in the ${tp.transcriptFilesScanned} most recent transcripts (${tp.transcriptFiles} found; the rest were not read)`,
+      label: `No credentials in the ${sample} (${tp.transcriptFiles} found; the rest were not read)`,
       action: 'secretless-ai clean --dry-run',
     });
+  } else if (unreadTranscripts > 0 && tp.transcriptFilesScanned > 0) {
+    addRow({ glyph: '✓', label: `No credentials in the ${sample}` });
   } else if (tp.transcriptFilesScanned > 0) {
     addRow({ glyph: '✓', label: `Transcripts clean (${tp.transcriptFilesScanned} file${tp.transcriptFilesScanned === 1 ? '' : 's'} scanned)` });
+  }
+  if (unreadTranscripts > 0) {
+    addRow({
+      glyph: '⚠',
+      label: `${describeTranscriptsNotRead(unreadTranscripts)}, so not known to be clean`,
+      action: 'secretless-ai clean --dry-run',
+    });
   }
 
   // Exposed stored secrets not yet rotated (#236). A redacted transcript does
@@ -2026,7 +2153,8 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
       // `stopHookTargetMissing`: the node or CLI file the installed Stop hook
       // names and that is gone, so the hook cleans nothing; null otherwise.
       // `promptCheckTargetMissing`: the same for the prompt check, which then
-      // refuses nothing.
+      // refuses nothing. `transcriptsNotRead`: each transcript path that was
+      // not read, with the reason; absent when there is none.
       transcriptProtection: tp,
       // Null when the metadata file could not be read, never 0 (#236).
       exposuresOpen: s.exposuresOpen,
@@ -2035,11 +2163,18 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
       // the Verify and Fix lines `doctor` prints for each.
       gitCredentials: { ...gitCredentials, findings: gitCredentialFindings },
       backend: effectiveBackend,
-      configuredBackend: configuredBackend ?? null,
+      configuredBackend: unsupported ? unsupported.name : configuredBackend ?? null,
+      // Null unless the config names a backend this version does not
+      // implement: its name, this version and the first version that does.
+      unsupportedBackend: unsupported ? { name: unsupported.name, installed: unsupported.installed, firstSupportedIn: unsupported.firstSupportedIn ?? null } : null,
       // Null unless the backend is gcp-sm. `source` says which rule applied:
       // explicit, manifest, user-config, service-account-key,
       // adc-quota-project or none; `from` says where it was read.
       gcpProject: gcpProject ?? null,
+      // The profile, backend, project and identity a command here uses: each
+      // a `value`, a `source` (flag, env, manifest, user-config or default)
+      // and, where there is one, `from`. Names only, never a value.
+      resolved,
       session: { relevant: sessionRelevant, warm: session.warm },
       broker: {
         installed: brokerInstalled,
@@ -2049,7 +2184,9 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
       },
       summary: { warnings: warningCount, verdict },
     }, null, 2));
-    return 0;
+    // Everything above is still read and printed; a backend this version does
+    // not implement is not a pass (#182).
+    return unsupported ? 1 : 0;
   }
 
   console.log('\n  Secretless Status\n');
@@ -2061,6 +2198,9 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
   // target's path in a label padded every row to over 200 columns; the path
   // is now a `detail` line under its row.
   const headerLine = '──────────────────────────────────────────────────────────';
+  console.log(`  ── Resolved ${headerLine.slice(0, 48)}`);
+  for (const line of resolvedSettingsLines(resolved)) console.log(`  ${line}`);
+  console.log();
   console.log(`  ── Observations ${headerLine.slice(0, Math.max(0, 44))}`);
   let leftWidth = 0;
   for (const row of rows) {
@@ -2124,7 +2264,7 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
   }
 
   console.log();
-  return 0;
+  return unsupported ? 1 : 0;
 }
 
 export function runVerify(projectDir: string, showAll = false): number {
@@ -2134,10 +2274,20 @@ export function runVerify(projectDir: string, showAll = false): number {
   // Scope disclosure: verify spans more than the current project — it reads the
   // current shell's env vars (process-global) and your global AI config under
   // ~/.claude, not just files in this directory. State that so a green PASS is
-  // never mistaken for "this project only".
-  console.log(`  ${c.dim('Scope: this project + global AI config (~/.claude) + current-shell env vars')}\n`);
-
+  // never mistaken for "this project only". It reads a fixed list of files,
+  // not the project's source, so the files it read are named under it.
   const result = verify(projectDir);
+  // A backend this version does not implement: every finding below is still
+  // read and listed, the store part says it was not read, and the verdict is
+  // never PASS (#182).
+  const unsupported = unsupportedBackend();
+  console.log(`  ${c.dim('Scope: this project + global AI config (~/.claude) + current-shell env vars')}`);
+  console.log(`  ${c.dim(`       ${describeFilesRead(result)}`)}\n`);
+
+  // The profile, backend, project and identity a command here uses, and the
+  // source of each (#181). Names only, never a value.
+  for (const line of resolvedSettingsLines(resolveSettings(projectDir))) console.log(`  ${c.dim(line)}`);
+  console.log();
 
   // Show env var availability
   const setVars = Object.entries(result.envVars).filter(([, v]) => v);
@@ -2157,7 +2307,7 @@ export function runVerify(projectDir: string, showAll = false): number {
     console.log(`  ${c.dim(`  ${unsetVars.length} known env vars not set (use --all to list)`)}`);
   }
 
-  printGcpProjectPerName(projectDir);
+  printGcpProjectPerName(projectDir, unsupported);
 
   // Show context exposure
   if (result.exposedInContext.length > 0) {
@@ -2183,6 +2333,13 @@ export function runVerify(projectDir: string, showAll = false): number {
     }
   }
 
+  // List the transcripts that were not read, as `clean` lists them.
+  const notRead = result.transcriptsNotRead ?? [];
+  if (notRead.length > 0) {
+    console.log();
+    for (const line of transcriptsNotReadLines(notRead)) console.log(line);
+  }
+
   // Surface suppressed placeholders BEFORE the verdict, so a green pass is never silent
   // over a value verify chose to hide (a real key whose body contains a token like
   // `sample`/`xxx`, or a real key on a `# example` line, is suppressed by the shared
@@ -2196,8 +2353,30 @@ export function runVerify(projectDir: string, showAll = false): number {
 
   // Verdict
   console.log();
+  if (notRead.length > 0 && setVars.length > 0
+    && result.exposedInContext.length === 0 && result.exposedInTranscripts.length === 0) {
+    // Nothing was found, and a transcript was not read: neither PASS nor a
+    // finding. The backend that was not read is named here too (#182).
+    const backend = unsupported ? ` and backend ${describeUnsupportedBackend(unsupported)} was not read` : '';
+    console.log(`  ${c.boldYellow('NOT CHECKED')} ${c.yellow(`No credentials found in what was read, but ${describeTranscriptsNotRead(notRead.length)}${backend}, so this is not a pass.`)}`);
+    if (unsupported) {
+      console.log(divider('Next Steps'));
+      console.log(`  ${c.cyan('Fix:')} npx secretless-ai backend set local`);
+    }
+    console.log();
+    return 1;
+  }
+  if (result.passed && unsupported) {
+    console.log(`  ${c.boldYellow('NOT CHECKED')} ${c.yellow(`No credentials found in AI context or transcripts, but backend ${describeUnsupportedBackend(unsupported)} was not read, so this is not a pass.`)}`);
+    console.log(divider('Next Steps'));
+    console.log(`  ${c.cyan('Fix:')} npx secretless-ai backend set local`);
+    console.log();
+    return 1;
+  }
   if (result.passed) {
-    console.log(`  ${c.boldGreen('PASS')} ${c.green('Secrets accessible via env vars, hidden from AI context.')}`);
+    // PASS covers the files named under Scope: a key in source code is
+    // `scan`'s to find.
+    console.log(`  ${c.boldGreen('PASS')} ${c.green('Secrets accessible via env vars, hidden from AI context (source files: run secretless-ai scan).')}`);
   } else if (result.exposedInContext.length > 0 || result.exposedInTranscripts.length > 0) {
     console.log(`  ${c.boldRed('FAIL')} ${c.red('Credentials found in AI context or transcripts.')}`);
     console.log(divider('Next Steps'));
@@ -2256,6 +2435,49 @@ export function runVerify(projectDir: string, showAll = false): number {
 }
 
 /**
+ * The files `verify` read, for the line under its Scope: the AI-context files
+ * by the labels its findings carry, then the number of transcripts. A file it
+ * looks for that is not there is not named.
+ */
+function describeFilesRead(result: VerifyResult): string {
+  const read: string[] = [...result.filesRead];
+  const n = result.transcriptsRead;
+  if (n > 0) read.push(`${n} recent transcript${n === 1 ? '' : 's'}`);
+  if (read.length > 0) return `files read: ${read.join(', ')}`;
+  // A transcript that could not be read was found, so "none found" is untrue.
+  return result.transcriptsNotRead?.length ? 'files read: none' : 'files read: none (no AI context file or transcript found)';
+}
+
+/** `1 transcript path was not read`, for a `status` row and a `verify` verdict. */
+function describeTranscriptsNotRead(n: number): string {
+  return n === 1 ? '1 transcript path was not read' : `${n} transcript paths were not read`;
+}
+
+/**
+ * @internal The lines `clean` and `verify` print for each transcript file or
+ * directory that could not be read and each symbolic link that is not
+ * followed, with the reason and a command that shows it. A file that could not
+ * be opened was counted as read and the other two were passed over without a
+ * word, so a clean verdict covered all three.
+ */
+export function transcriptsNotReadLines(notRead: readonly TranscriptNotRead[]): string[] {
+  const n = notRead.length;
+  return [
+    `  Not read: ${n} path${n > 1 ? 's' : ''}, so not known to be clean:`,
+    ...notRead.flatMap((entry) => [
+      `    ${escapePathForDisplay(displayDir(entry.path))}  ${entry.state} (${entry.reason})`,
+      `      Verify: ls -ld ${pathOperand(entry.path)}`,
+    ]),
+  ];
+}
+
+/** @internal A directory as the user reads it: the home directory shown as `~`. */
+export function displayDir(dir: string): string {
+  const home = os.homedir();
+  return dir === home || dir.startsWith(home + path.sep) ? '~' + dir.slice(home.length) : dir;
+}
+
+/**
  * Where one credential type was found in transcripts. Each finding is one
  * value with its own file and line, so the number of findings is not a number
  * of files: two keys in one transcript printed `in 2 transcript files`, where
@@ -2282,8 +2504,16 @@ function describeGcpProjectSource(project: GcpProjectResolution): string {
  * where that was decided. File reads only: no request is made and no value is
  * read. Informational: it does not change the verdict.
  */
-function printGcpProjectPerName(projectDir: string): void {
+function printGcpProjectPerName(projectDir: string, unsupported?: UnsupportedBackend): void {
   const manifest = readManifestDetailed(projectDir);
+  if (unsupported) {
+    // The config names a backend this version does not implement, so which
+    // project each name resolves from, and from which store, is not read.
+    // Said once, with the number of names it skips (#182).
+    const entries = manifest && manifest.errors.length === 0 ? manifest.entries.length : undefined;
+    console.log(`\n  ${c.yellow('!')} ${notReadLine(unsupported, 'secret store not read', entries)}`);
+    return;
+  }
   if (effectiveBackendName(resolveBackendType()) !== 'gcp-sm') {
     if (manifest?.gcpProjectId) {
       console.log(`\n  ${c.dim(`.secretless names GCP project ${manifest.gcpProjectId}; it applies only to the gcp-sm backend, and this machine uses another.`)}`);
@@ -2339,12 +2569,17 @@ function printGitCredentials(): void {
   console.log();
 }
 
-/** The count `secret list` shows, or null when the store could not be read. */
+/**
+ * The count `secret list` shows, or null when the store could not be read. A
+ * config naming a backend this version does not implement is its own answer:
+ * the store was not asked, and the line says so (#182).
+ */
 async function countStoredSecrets(): Promise<StoreCount> {
   try {
     const store = new SecretStore();
     return { count: (await store.listSecrets()).length, backend: store.backendName };
-  } catch {
+  } catch (err) {
+    if (err instanceof UnsupportedBackendError) return { unsupported: err.info };
     return null;
   }
 }
@@ -2356,6 +2591,9 @@ async function countStoredSecrets(): Promise<StoreCount> {
  */
 function noKeysVerdict(store: StoreCount, unreadProfiles: boolean): string {
   const where = unreadProfiles ? 'the profiles that were read' : 'shell profiles';
+  if (store !== null && 'unsupported' in store) {
+    return `No API keys found in the environment or in ${where}. ${notReadLine(store.unsupported, 'Stored secrets not read')}. Fix: ${CLI} backend set local`;
+  }
   if (store === null) {
     return `No API keys found in the environment or in ${where}. The secret store could not be read, so what it holds was not checked. See why: ${CLI} secret list`;
   }
@@ -2478,6 +2716,10 @@ export async function runDoctor(autoFix: boolean): Promise<number> {
     console.log(`  Not checked: ${names}. Export lines in these files were not read.`);
     console.log('  Make the file(s) readable, then run `npx secretless-ai doctor` again.\n');
   }
+
+  // A store that was not read is not "no key yet": exit 1, never the pass of
+  // an empty machine (#182).
+  if (store !== undefined && store !== null && 'unsupported' in store) return 1;
 
   // No key yet is not a fault: nothing for --fix to move, and exit 0.
   if (result.health === 'degraded' || result.health === 'broken') {

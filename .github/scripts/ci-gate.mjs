@@ -40,7 +40,12 @@ import { pathToFileURL } from 'node:url';
  * Moving them is the whole point of the change: a required context that never
  * reports on a docs-only pull request wedges that pull request forever.
  *
- * The last two are new and are self-protection: a pull request that edits the
+ * The next three are the suite's own inputs: the test compiler settings, the
+ * vitest configuration and the lockfile `npm ci` installs from. A change to
+ * any of them changes what the suite builds, runs or installs, so it runs the
+ * suite.
+ *
+ * The two after them are self-protection: a pull request that edits the
  * workflow or this classifier is a change to the gate itself, and the gate must
  * not be able to wave through its own rewrite without running the suite.
  *
@@ -55,6 +60,9 @@ export const CODE_PATH_GLOBS = [
   'src/**',
   'package.json',
   'tsconfig.json',
+  'tsconfig.test.json',
+  'vitest.config.ts',
+  'package-lock.json',
   '.github/workflows/ci.yml',
   '.github/scripts/ci-gate.mjs',
   '**/*.md',

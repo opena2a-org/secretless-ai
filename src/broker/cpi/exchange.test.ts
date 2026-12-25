@@ -8,7 +8,7 @@ import {
   type TokenExchangeResponse,
   type TokenExchangeTransport,
 } from './exchange';
-import { createOktaExchangeProvider } from './okta-adapter';
+import { createOktaExchangeProvider } from './adapters/okta';
 import { generateBrokerSigningKey, mintBrokerAssertion, brokerPublicJwk } from './assertion';
 import type { ResolutionContext } from '@opena2a/atx-verify' with { 'resolution-mode': 'import' };
 import type { ResourceBinding } from './types';
@@ -202,5 +202,26 @@ describe('ExchangeProvider reports the CGT it minted', () => {
       reported.push(cred.cgtJti as string);
     }
     expect(reported[0] === reported[1]).toBe(false);
+  });
+});
+
+describe('ExchangeProvider client authentication', () => {
+  const ENDPOINT = 'https://idp.acme.example/token';
+
+  it('sends exactly the six members of the token exchange form when no clientId is configured', async () => {
+    const key = generateBrokerSigningKey('https://broker.acme.example', 'broker-key-1');
+    const transport = new FakeTransport();
+    const provider = new ExchangeProvider({ tokenEndpoint: ENDPOINT }, key, transport);
+
+    await provider.resolve(CTX, BINDING);
+
+    expect(Object.keys(transport.last?.params ?? {})).toEqual([
+      'grant_type',
+      'subject_token',
+      'subject_token_type',
+      'scope',
+      'audience',
+      'requested_token_type',
+    ]);
   });
 });

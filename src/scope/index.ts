@@ -5,7 +5,9 @@
  * provider-specific scope discovery, comparing results against stored baselines.
  */
 
-export type { ScopeBaseline, ScopeCheckResult, ScopeProvider } from './types';
+export type {
+  ScopeBaseline, ScopeCheckResult, ScopeProvider, ScopeLookup, DiscoverOptions,
+} from './types';
 export { GCPScopeProvider, parseServiceAccountKey, createSignedJwt } from './gcp';
 export { AWSScopeProvider } from './aws';
 export { VaultScopeProvider } from './vault';
@@ -14,7 +16,7 @@ export {
   compareToBaseline, resetBaseline,
 } from './baselines';
 
-import type { ScopeCheckResult, ScopeProvider } from './types';
+import type { ScopeCheckResult, ScopeLookup, ScopeProvider } from './types';
 import { GCPScopeProvider } from './gcp';
 import { AWSScopeProvider } from './aws';
 import { VaultScopeProvider } from './vault';
@@ -133,4 +135,54 @@ export async function discoverScope(
   }
 
   return result;
+}
+
+/** Longest a lookup made to decide access may take, in milliseconds. */
+export const SCOPE_LOOKUP_TIMEOUT_MS = 5_000;
+
+/**
+ * Look up what a credential can do now, for a caller that decides access on it.
+ *
+ * A LOOKUP THAT DOES NOT SUCCEED IS NEVER AN EMPTY LIST. An empty or short list
+ * compares as "nothing was added", so a check fed one would pass exactly when
+ * it could not see. A provider that is not detected, not configured, not
+ * reachable, refuses, or answers in part gives `{ ok: false }`, and so does one
+ * that has not answered within the time limit; the caller denies on it.
+ *
+ * Never rejects, saves no baseline, and carries no provider message: one may
+ * quote what it was sent. `scope check <name>` prints that message on the
+ * operator's own terminal.
+ */
+export async function lookUpScope(
+  credentialValue: string,
+  options?: { timeoutMs?: number },
+): Promise<ScopeLookup> {
+  const providerName = detectProvider(credentialValue);
+  if (!providerName) return { ok: false, cause: 'failed' };
+
+  const controller = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  // Raced as well as aborted: a request that ignores its signal must not hold
+  // the decision past the limit.
+  const limit = new Promise<ScopeLookup>((resolve) => {
+    timer = setTimeout(() => {
+      resolve({ ok: false, cause: 'timed-out' });
+      controller.abort();
+    }, options?.timeoutMs ?? SCOPE_LOOKUP_TIMEOUT_MS);
+  });
+  const lookup = async (): Promise<ScopeLookup> => {
+    try {
+      const permissions = await createScopeProvider(providerName, credentialValue)
+        .discover(credentialValue, { signal: controller.signal, requireComplete: true });
+      return { ok: true, provider: providerName, permissions };
+    } catch {
+      return { ok: false, cause: 'failed' };
+    }
+  };
+
+  try {
+    return await Promise.race([lookup(), limit]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

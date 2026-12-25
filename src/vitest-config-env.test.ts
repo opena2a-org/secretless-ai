@@ -135,6 +135,9 @@ describe('vitest.config.ts and SECRETLESS_CLI_PREFIX', () => {
 
     const HANG = 'setInterval(() => {}, 1000);';
 
+    // A node start on a loaded host can take several seconds.
+    const PRINTED_THEN_HUNG_LIMIT_MS = 10_000;
+
     it('is ended at the limit and started once more; two starts that print nothing are not measured', () => {
       const { entry, starts } = standIn(HANG);
       const began = Date.now();
@@ -160,7 +163,10 @@ describe('vitest.config.ts and SECRETLESS_CLI_PREFIX', () => {
     it('a start that printed before it hung is not started again, and is read as a failed run', () => {
       const { entry, starts } = standIn(`console.log('RUN'); ${HANG}`);
 
-      const run = firstStartThatPrinted(() => startFirstCase(entry, process.env, 1000));
+      // The stand-in must print before the limit ends it, so the limit leaves
+      // room for a slow node start on a loaded host; it still ends the hang,
+      // well inside the case's timeout.
+      const run = firstStartThatPrinted(() => startFirstCase(entry, process.env, PRINTED_THEN_HUNG_LIMIT_MS));
 
       expect(starts()).toBe(1);
       expect(run).toEqual({ status: null, output: 'RUN\n', timedOut: true });

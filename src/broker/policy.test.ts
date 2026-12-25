@@ -5,6 +5,28 @@ import * as path from 'path';
 import { PolicyEngine, matchGlob, isWithinTimeWindow, KNOWN_RULE_KEYS, KNOWN_CONSTRAINT_KEYS, KNOWN_ENVELOPE_KEYS } from './policy';
 import type { PolicyRule, AgentIdentity } from './types';
 
+/**
+ * A window that is closed at the hours the suite holds the clock at, and at the
+ * first minutes of the day too. The window 00:00 to 00:01 was "closed" only
+ * while the machine's clock was elsewhere: both ends count as inside, so it
+ * was open for the first two minutes of every day.
+ */
+const CLOSED_TIMES = { start: '12:00', end: '12:01' };
+
+/**
+ * A test that needs a window closed sets the time. Only Date is faked, so
+ * timers and file calls run as usual. The real clock returns after each test.
+ */
+function holdClockOutsideClosedWindow(): void {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 5, 1, 6, 0, 0));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+}
+
 describe('PolicyEngine', () => {
   let engine: PolicyEngine;
 
@@ -382,7 +404,7 @@ describe('PolicyEngine', () => {
       engine.loadRules([
         {
           id: 'r1', agentSelector: '*', credentialSelector: '*', effect: 'allow',
-          constraints: { timeWindow: { start: '00:00', end: '00:01' }, rateLimit: { maxPerMinute: 1 } },
+          constraints: { timeWindow: CLOSED_TIMES, rateLimit: { maxPerMinute: 1 } },
         },
       ]);
       const handed = engine.getRules();
@@ -390,7 +412,7 @@ describe('PolicyEngine', () => {
       handed[0].constraints.rateLimit!.maxPerMinute = 1000;
 
       expect(engine.getRules()[0].constraints).toEqual({
-        timeWindow: { start: '00:00', end: '00:01' },
+        timeWindow: CLOSED_TIMES,
         rateLimit: { maxPerMinute: 1 },
       });
     });
@@ -537,6 +559,7 @@ describe('isWithinTimeWindow', () => {
  * reporting 1 so every status surface showed the policy as loaded.
  */
 describe('PolicyEngine — an unappliable constraint refuses the rule', () => {
+  holdClockOutsideClosedWindow();
   const tmpFiles: string[] = [];
 
   function policyFile(constraints: unknown): string {
@@ -580,6 +603,8 @@ describe('PolicyEngine — an unappliable constraint refuses the rule', () => {
     ['minTrustScore as a string', { minTrustScore: '80' }],
     ['requireCapability as a number', { requireCapability: 7 }],
     ['scopeCheck as a string', { scopeCheck: 'true' }],
+    ['scopeCheck false', { scopeCheck: false }],
+    ['scopeCheck null', { scopeCheck: null }],
     ['an unknown constraint key', { maxUses: 5 }],
     ['constraints as an array', ['timeWindow']],
   ];
@@ -611,9 +636,9 @@ describe('PolicyEngine — an unappliable constraint refuses the rule', () => {
   it('still loads and still ENFORCES a well-formed constraint', async () => {
     // The negative direction: refusing malformed input must not have been
     // bought by refusing everything.
-    const e = new PolicyEngine({ policyFile: policyFile({ timeWindow: { start: '00:00', end: '00:01' } }) });
+    const e = new PolicyEngine({ policyFile: policyFile({ timeWindow: CLOSED_TIMES }) });
     expect(await e.loadPolicies()).toBe(1);
-    expect(e.getRules()[0].constraints).toEqual({ timeWindow: { start: '00:00', end: '00:01' } });
+    expect(e.getRules()[0].constraints).toEqual({ timeWindow: CLOSED_TIMES });
   });
 
   it('accepts a rule with no constraints at all', async () => {
@@ -634,6 +659,7 @@ describe('PolicyEngine — an unappliable constraint refuses the rule', () => {
  * reachable in the build that fixed it.
  */
 describe('PolicyEngine — a rule field we do not read refuses the rule', () => {
+  holdClockOutsideClosedWindow();
   const tmpDirs: string[] = [];
 
   function policyFileFor(rule: Record<string, unknown>): string {
@@ -649,7 +675,7 @@ describe('PolicyEngine — a rule field we do not read refuses the rule', () => 
   // Using a constraint that DENIES is what makes the controls discriminate:
   // a rule that loads with its constraints intact returns allowed=false, and a
   // rule that silently lost them returns allowed=true.
-  const CLOSED_WINDOW = { timeWindow: { start: '00:00', end: '00:01' } };
+  const CLOSED_WINDOW = { timeWindow: CLOSED_TIMES };
 
   afterEach(() => {
     for (const d of tmpDirs.splice(0)) {
@@ -720,6 +746,7 @@ describe('PolicyEngine — a rule field we do not read refuses the rule', () => 
  * the 0.22.1 fail-open again, behind a prefix.
  */
 describe('PolicyEngine — x- annotations on a rule', () => {
+  holdClockOutsideClosedWindow();
   const tmpDirs: string[] = [];
 
   function engineFor(policy: unknown): PolicyEngine {
@@ -738,7 +765,7 @@ describe('PolicyEngine — x- annotations on a rule', () => {
 
   const BASE = { id: 'r1', agentSelector: '*', credentialSelector: '*', effect: 'allow' };
   // Closed window: a rule that keeps its constraints denies, one that lost them allows.
-  const CLOSED_WINDOW = { timeWindow: { start: '00:00', end: '00:01' } };
+  const CLOSED_WINDOW = { timeWindow: CLOSED_TIMES };
 
   afterEach(() => {
     for (const d of tmpDirs.splice(0)) {
@@ -774,7 +801,7 @@ describe('PolicyEngine — x- annotations on a rule', () => {
 
   // Every rule field and every constraint name, read from the sets the loader
   // uses, so a field added later is covered without editing this list.
-  const RESERVED = [...KNOWN_RULE_KEYS, ...KNOWN_CONSTRAINT_KEYS, 'scopeCheck'];
+  const RESERVED = [...KNOWN_RULE_KEYS, ...KNOWN_CONSTRAINT_KEYS];
 
   it.each(RESERVED)('refuses x-%s, which reads like the policy field it names', async (name) => {
     const message = await refusal({ rules: [{ ...BASE, [`x-${name}`]: 'note' }] });
@@ -858,62 +885,6 @@ describe('PolicyEngine — x- annotations on a rule', () => {
 });
 
 /**
- * A constraint we parse but do not enforce is refused, not accepted.
- *
- * `scopeCheck` sat in the known-constraint set and was documented as "deny if
- * credential permissions expanded since last baseline". It could not deny:
- * `checkConstraints` called `compareToBaseline(credentialName, '', [])`, and
- * expansion is computed from that empty current-permission list, so it was
- * false for every baseline. Measured before removal — the same comparison
- * returns hasExpanded: true when handed real permissions, so the call site was
- * what disabled it, not the comparison.
- */
-describe('PolicyEngine — an unenforced constraint refuses the rule', () => {
-  const tmpDirs: string[] = [];
-
-  function engineFor(constraints: unknown): PolicyEngine {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'policy-unenforced-'));
-    tmpDirs.push(dir);
-    const file = path.join(dir, 'p.json');
-    fs.writeFileSync(file, JSON.stringify({
-      rules: [{ id: 'r1', agentSelector: '*', credentialSelector: '*', effect: 'allow', constraints }],
-    }));
-    return new PolicyEngine({ policyFile: file });
-  }
-
-  afterEach(() => {
-    for (const d of tmpDirs.splice(0)) {
-      try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ }
-    }
-  });
-
-  it.each([
-    ['true', true],
-    ['false', false],
-    ['a string', 'true'],
-  ])('refuses scopeCheck: %s rather than reporting a gate that is not there', async (_label, value) => {
-    const engine = engineFor({ scopeCheck: value });
-    await expect(engine.loadPolicies()).rejects.toThrow(/does not enforce scopeCheck/);
-  });
-
-  it('says it is unenforced, not that it is unknown', async () => {
-    // The distinction is the whole point: "unknown constraint" would tell an
-    // operator they typed it wrong. They did not — we removed it.
-    const engine = engineFor({ scopeCheck: true });
-    let message = '';
-    try { await engine.loadPolicies(); } catch (err) { message = (err as Error).message; }
-    expect(message).toContain('does not enforce');
-    expect(message).not.toContain('unknown constraint');
-  });
-
-  it('CONTROL: the constraints that ARE enforced still load', async () => {
-    const engine = engineFor({ timeWindow: { start: '00:00', end: '23:59' }, minTrustScore: 80 });
-    expect(await engine.loadPolicies()).toBe(1);
-    expect(engine.getRules()[0].constraints.minTrustScore).toBe(80);
-  });
-});
-
-/**
  * Gate integrity: no suite may read the developer's real policy file.
  *
  * `PolicyEngine` defaults to ~/.secretless-ai/broker-policies.json, so a
@@ -983,6 +954,7 @@ describe('no test constructs BrokerServer against the machine policy file', () =
  * operator wrote, while every surface reports it loaded?
  */
 describe('PolicyEngine — no level of policy input silently drops what it cannot read', () => {
+  holdClockOutsideClosedWindow();
   const tmpDirs: string[] = [];
 
   function engineFor(doc: unknown): PolicyEngine {
@@ -1026,7 +998,7 @@ describe('PolicyEngine — no level of policy input silently drops what it canno
     const base = { id: 'r1', agentSelector: '*', credentialSelector: '*', effect: 'allow' };
 
     it('CONTROL: the sub-keys we do read still load and still enforce', async () => {
-      const engine = engineFor({ rules: [{ ...base, constraints: { timeWindow: { start: '00:00', end: '00:01' } } }] });
+      const engine = engineFor({ rules: [{ ...base, constraints: { timeWindow: CLOSED_TIMES } }] });
       expect(await engine.loadPolicies()).toBe(1);
       expect(engine.evaluate('agent-1', 'AWS_KEY').allowed).toBe(false);
     });
@@ -1220,7 +1192,8 @@ describe('the exported key allowlists cannot widen what loads', () => {
     }, seen);
     expect(seen).toEqual([...KNOWN_RULE_KEYS]);
     expect(KNOWN_CONSTRAINT_KEYS.has('minTrustScore')).toBe(true);
-    expect(KNOWN_CONSTRAINT_KEYS.has('scopeCheck')).toBe(false);
+    expect(KNOWN_CONSTRAINT_KEYS.has('scopeCheck')).toBe(true);
+    expect(KNOWN_CONSTRAINT_KEYS.has('scopeCheckk')).toBe(false);
   });
 });
 
@@ -1285,8 +1258,9 @@ describe('matchGlob is not defeated by a line terminator', () => {
  * pre-fix commit, not merely green after it.
  */
 describe('loadRules validates what it loads', () => {
+  holdClockOutsideClosedWindow();
   const BASE = { id: 'r1', agentSelector: '*', credentialSelector: '*', effect: 'allow' as const };
-  const CLOSED = { start: '00:00', end: '00:01' };
+  const CLOSED = CLOSED_TIMES;
   // Never the default policy file: that is the developer's real one.
   const engineFor = () => new PolicyEngine({ policyFile: '/nonexistent-by-design' });
 
@@ -1304,15 +1278,6 @@ describe('loadRules validates what it loads', () => {
     const e = engineFor();
     expect(() => e.loadRules([{ ...BASE, constraints: { timeWindoww: CLOSED } } as never]))
       .toThrow(/unknown constraint "timeWindoww"/);
-    expect(e.getRules()).toEqual([]);
-  });
-
-  it('refuses scopeCheck — the exact key the published advisory says is refused at load', () => {
-    // The advisory sentence carries no qualifier naming the policy file, so it
-    // was false through this method until now.
-    const e = engineFor();
-    expect(() => e.loadRules([{ ...BASE, constraints: { scopeCheck: true } } as never]))
-      .toThrow(/does not enforce scopeCheck/);
     expect(e.getRules()).toEqual([]);
   });
 
@@ -1353,5 +1318,29 @@ describe('loadRules validates what it loads', () => {
       const e = engineFor();
       expect(() => e.loadRules([{ ...BASE, ...bad } as never]), JSON.stringify(bad)).toThrow();
     }
+  });
+});
+
+describe('a closed window stays closed at any hour the suite runs at', () => {
+  const BASE = { id: 'r1', agentSelector: '*', credentialSelector: '*', effect: 'allow' as const };
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ['00:00:30', new Date(2026, 5, 1, 0, 0, 30)],
+    ['00:01:30', new Date(2026, 5, 1, 0, 1, 30)],
+  ])('denies by a closed window and allows by an open one with the clock at %s', (_label, now) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
+    const closed = new PolicyEngine({ policyFile: '/nonexistent-by-design' });
+    closed.loadRules([{ ...BASE, constraints: { timeWindow: CLOSED_TIMES } }]);
+    expect(closed.evaluate('agent-1', 'ANY_CRED').allowed).toBe(false);
+
+    // A rule that lost its window allows, so the denial above is the window's.
+    const lost = new PolicyEngine({ policyFile: '/nonexistent-by-design' });
+    lost.loadRules([{ ...BASE, constraints: {} }]);
+    expect(lost.evaluate('agent-1', 'ANY_CRED').allowed).toBe(true);
   });
 });

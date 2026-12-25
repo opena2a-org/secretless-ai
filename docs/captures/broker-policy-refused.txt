@@ -1,0 +1,328 @@
+Secretless v0.23.1, built from this tree with npm run build; each `npx secretless-ai` below ran that build as `node dist/cli.js`. Run on 2026-12-24 (UTC) on macOS, in a new temporary folder with three new temporary HOMEs, OPENA2A_TELEMETRY=off and SECRETLESS_OS_KEYCHAIN=off, from an otherwise clean environment. No account and no real credential were used. Standard output and standard error are shown together, and the path of each temporary HOME is written /Users/you. Nothing else in the output was changed. A line that starts with # is a note, not output.
+
+# 1. A policy file with a comma after the last member of its rule, and no grant file
+
+$ cat ~/.secretless-ai/broker-policies.json
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "scanner-demo-readonly",
+      "agentSelector": "scan-*",
+      "credentialSelector": "DEMO_NAME",
+      "constraints": {
+        "rateLimit": { "maxPerMinute": 30 },
+        "timeWindow": { "start": "09:00", "end": "18:00" }
+      },
+      "effect": "allow",
+    }
+  ]
+}
+[exit 0]
+
+$ npx secretless-ai broker start
+
+  Secretless Broker
+
+  Starting credential broker daemon...
+
+  Error: Failed to load policies from /Users/you/.secretless-ai/broker-policies.json: Policy file is not a single well-formed JSON value that the duplicate-member scanner can vouch for, so it was not applied. Check the file for truncation, trailing content after the closing brace, or a malformed string escape.
+
+[exit 1]
+
+$ ls -A ~/.secretless-ai
+broker-policies.json
+[exit 0]
+
+# Where the JSON breaks, from Node itself
+
+$ node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' ~/.secretless-ai/broker-policies.json
+<anonymous_script>:13
+    }
+    ^
+
+SyntaxError: Expected double-quoted property name in JSON at position 313 (line 13 column 5)
+    at JSON.parse (<anonymous>)
+    at [eval]:1:6
+    at runScriptInThisContext (node:internal/vm:219:10)
+    at node:internal/process/execution:485:12
+    at [eval]-wrapper:6:24
+    at runScriptInContext (node:internal/process/execution:483:60)
+    at evalFunction (node:internal/process/execution:317:30)
+    at evalTypeScript (node:internal/process/execution:329:3)
+    at node:internal/main/eval_string:71:3
+
+Node.js v26.13.1
+[exit 1]
+
+# Which stream carries what: the same start, with standard output discarded
+
+$ npx secretless-ai broker start > /dev/null
+
+  Error: Failed to load policies from /Users/you/.secretless-ai/broker-policies.json: Policy file is not a single well-formed JSON value that the duplicate-member scanner can vouch for, so it was not applied. Check the file for truncation, trailing content after the closing brace, or a malformed string escape.
+
+[exit 1]
+
+# 2. The same file corrected: the comma removed
+
+$ cat ~/.secretless-ai/broker-policies.json
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "scanner-demo-readonly",
+      "agentSelector": "scan-*",
+      "credentialSelector": "DEMO_NAME",
+      "constraints": {
+        "rateLimit": { "maxPerMinute": 30 },
+        "timeWindow": { "start": "09:00", "end": "18:00" }
+      },
+      "effect": "allow"
+    }
+  ]
+}
+[exit 0]
+
+$ node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' ~/.secretless-ai/broker-policies.json
+[exit 0]
+
+$ npx secretless-ai broker start
+
+  Secretless Broker
+
+  Starting credential broker daemon...
+  Broker is running.
+
+  PID:          89514
+  HTTP port:    19421
+  Socket:       /Users/you/.secretless-ai/broker.sock
+  Token file:   /Users/you/.secretless-ai/broker.token
+  AIM:          not configured
+  Grants:       off, no grant file
+  Resolve:      on, policy file /Users/you/.secretless-ai/broker-policies.json (1 rule)
+
+  Press Ctrl+C to stop.
+
+[still running, in the foreground]
+
+$ npx secretless-ai broker status   (in a second terminal)
+
+  Secretless Broker Status
+
+  Status:       running
+  PID:          89514
+  Uptime:       0s
+  Started at:   2026-12-24T01:08:26.747Z
+  HTTP port:    19421
+  Socket:       /Users/you/.secretless-ai/broker.sock
+  AIM:          not configured
+  Grants:       off, no grant file
+  Resolve:      on, policy file /Users/you/.secretless-ai/broker-policies.json (1 rule)
+  Policies:     1
+  Requests:     1
+
+[exit 0]
+
+$ ls -A ~/.secretless-ai
+broker-audit.log
+broker-audit.log.key
+broker-audit.log.pub
+broker-policies.json
+broker.pid
+broker.sock
+broker.token
+cache
+store
+[exit 0]
+
+# The broker was then ended with kill and the process id it was started with (PID 89514). It exited 0.
+
+# 3. The same malformed policy file beside a grant file, in a second temporary HOME.
+#    A start that loads this grant file creates the broker's assertion key. The grant file is one a start accepts:
+#    its public key was made at run time, and it holds no provider and no binding.
+
+$ ls -A ~/.secretless-ai
+broker-grants.json
+broker-policies.json
+[exit 0]
+
+$ npx secretless-ai broker start
+
+  Secretless Broker
+
+  Starting credential broker daemon...
+
+  Error: Failed to load policies from /Users/you/.secretless-ai/broker-policies.json: Policy file is not a single well-formed JSON value that the duplicate-member scanner can vouch for, so it was not applied. Check the file for truncation, trailing content after the closing brace, or a malformed string escape.
+
+[exit 1]
+
+$ ls -A ~/.secretless-ai
+broker-grants.json
+broker-policies.json
+[exit 0]
+
+# 4. The policy file corrected, the grant file as it was
+
+$ npx secretless-ai broker start
+
+  Secretless Broker
+
+  Starting credential broker daemon...
+  Broker is running.
+
+  PID:          89859
+  HTTP port:    19421
+  Socket:       /Users/you/.secretless-ai/broker.sock
+  Token file:   /Users/you/.secretless-ai/broker.token
+  AIM:          not configured
+  Grants:       on, grant file /Users/you/.secretless-ai/broker-grants.json (0 bindings, 0 providers)
+  Public key:   /Users/you/.secretless-ai/broker-assertion.key.pub.json
+                Register this new key with each provider in the grant file.
+  Resolve:      on, policy file /Users/you/.secretless-ai/broker-policies.json (1 rule)
+                Pass --no-resolve to serve grants only.
+
+  Press Ctrl+C to stop.
+
+[still running, in the foreground]
+
+$ npx secretless-ai broker status   (in a second terminal)
+
+  Secretless Broker Status
+
+  Status:       running
+  PID:          89859
+  Uptime:       0s
+  Started at:   2026-12-24T01:08:27.474Z
+  HTTP port:    19421
+  Socket:       /Users/you/.secretless-ai/broker.sock
+  AIM:          not configured
+  Grants:       on, grant file /Users/you/.secretless-ai/broker-grants.json (0 bindings, 0 providers)
+  Resolve:      on, policy file /Users/you/.secretless-ai/broker-policies.json (1 rule)
+  Policies:     1
+  Requests:     1
+
+[exit 0]
+
+$ ls -A ~/.secretless-ai
+broker-assertion.key
+broker-assertion.key.pub.json
+broker-audit.log
+broker-audit.log.key
+broker-audit.log.pub
+broker-grants.json
+broker-policies.json
+broker.pid
+broker.sock
+broker.token
+cache
+store
+[exit 0]
+
+# The broker was then ended with kill and the process id it was started with (PID 89859). It exited 0.
+
+# 5. Other files the broker refuses, in a third temporary HOME. Each is the corrected file of part 2 with one change.
+
+# the last line, the closing }, deleted
+$ npx secretless-ai broker start
+
+  Secretless Broker
+
+  Starting credential broker daemon...
+
+  Error: Failed to load policies from /Users/you/.secretless-ai/broker-policies.json: Policy file is not a single well-formed JSON value that the duplicate-member scanner can vouch for, so it was not applied. Check the file for truncation, trailing content after the closing brace, or a malformed string escape.
+
+[exit 1]
+
+# "constraints" written "contraints"
+$ npx secretless-ai broker start
+
+  Secretless Broker
+
+  Starting credential broker daemon...
+
+  Error: Failed to load policies from /Users/you/.secretless-ai/broker-policies.json: Rule "scanner-demo-readonly": unknown field "contraints" (did you mean "constraints"?). A rule may carry: id, agentSelector, credentialSelector, constraints, effect. A field this build does not read is refused rather than ignored, because ignoring "contraints" would drop whatever it was meant to restrict and load the rule as written without it.
+
+[exit 1]
+
+# "timeWindow" written "timeWindoww"
+$ npx secretless-ai broker start
+
+  Secretless Broker
+
+  Starting credential broker daemon...
+
+  Error: Failed to load policies from /Users/you/.secretless-ai/broker-policies.json: Rule "scanner-demo-readonly": unknown constraint "timeWindoww". Known constraints: timeWindow, rateLimit, minTrustScore, requireCapability. A constraint this build cannot apply is refused rather than ignored, because ignoring it would widen the rule.
+
+[exit 1]
+
+# "maxPerMinute": 30 written "maxPerMinute": "30"
+$ npx secretless-ai broker start
+
+  Secretless Broker
+
+  Starting credential broker daemon...
+
+  Error: Failed to load policies from /Users/you/.secretless-ai/broker-policies.json: Rule "scanner-demo-readonly": rateLimit.maxPerMinute must be a positive number (got "30")
+
+[exit 1]
+
+# "start": "09:00" written "start": "9:00"
+$ npx secretless-ai broker start
+
+  Secretless Broker
+
+  Starting credential broker daemon...
+
+  Error: Failed to load policies from /Users/you/.secretless-ai/broker-policies.json: Rule "scanner-demo-readonly": timeWindow.start and timeWindow.end must be "HH:MM", 00:00-23:59
+
+[exit 1]
+
+# "effect": "allow" written "effect": "permit"
+$ npx secretless-ai broker start
+
+  Secretless Broker
+
+  Starting credential broker daemon...
+
+  Error: Failed to load policies from /Users/you/.secretless-ai/broker-policies.json: Rule "scanner-demo-readonly": effect must be "allow" or "deny"
+
+[exit 1]
+
+# "effect": "deny", added before "effect": "allow"
+$ npx secretless-ai broker start
+
+  Secretless Broker
+
+  Starting credential broker daemon...
+
+  Error: Failed to load policies from /Users/you/.secretless-ai/broker-policies.json: Policy file has a duplicate member "effect". A member name that collides with another member of the same object is refused rather than resolved. Where the collision is exact, JSON.parse keeps the last occurrence, so the restrictive half of the rule is the half that disappears, while the rule count, getRules() and /health all report it loaded. The colliding member may be spelled differently in the file than it reads here: names are compared after JSON escape decoding and case folding, so a case variant or an escaped spelling collides too. Remove the duplicate and keep the one you meant.
+
+[exit 1]
+
+# "rules" written "rule"
+$ npx secretless-ai broker start
+
+  Secretless Broker
+
+  Starting credential broker daemon...
+
+  Error: Failed to load policies from /Users/you/.secretless-ai/broker-policies.json: Policy file must contain a "rules" array or be a JSON array
+
+[exit 1]
+
+# "denyRules": [], added before "rules"
+$ npx secretless-ai broker start
+
+  Secretless Broker
+
+  Starting credential broker daemon...
+
+  Error: Failed to load policies from /Users/you/.secretless-ai/broker-policies.json: Policy file has an unknown top-level key "denyRules". A policy file may carry: version, rules. Rules under a key this build does not read would never be loaded, and nothing downstream could tell that from a file that declared no such rules.
+
+[exit 1]
+
+# The third HOME after these refusals
+
+$ ls -A ~/.secretless-ai
+broker-policies.json
+[exit 0]

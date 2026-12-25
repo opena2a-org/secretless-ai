@@ -1,0 +1,103 @@
+# Working on this repository with a coding assistant
+
+This page is for a coding assistant, or a person using one, that has opened a clone of this repository to change it. To use the installed tool in another project, read the [assistant guide](docs/llm-instructions.md) instead.
+
+## What this repository is
+
+Secretless stores API keys outside your project files and sets up Claude Code, Cursor, GitHub Copilot, Windsurf, Cline and Aider not to read credential files. In Claude Code a hook and deny rules enforce that. This repository holds the TypeScript source of the `secretless-ai` npm package, its tests and its documentation; the [README](README.md) says what the tool does for a user.
+
+## Set up, build and test
+
+Node.js 20.19.0 or later is required (`engines` in [package.json](package.json) says `>=20.19.0`). From the root of the clone:
+
+```bash
+npm ci           # install the versions package-lock.json pins
+npm run build    # compile src with tsc
+npm test         # build, check the Markdown, then run every test
+```
+
+To run one test file, build first, because many tests start the compiled CLI and `vitest` alone does not rebuild it:
+
+```bash
+npm run build
+npx vitest run src/scan.test.ts
+```
+
+Two parts of the full run can be run alone:
+
+- `npm run check:docs` runs [scripts/check-docs-prose.mjs](scripts/check-docs-prose.mjs), which refuses dashes used as punctuation in tracked Markdown files. `npm test` runs it before the tests.
+- `npm run typecheck` checks the types of the source and the test files with [tsconfig.test.json](tsconfig.test.json). The build leaves test files out; [src/test-typecheck.test.ts](src/test-typecheck.test.ts) makes a type error in one fail `npm test`.
+
+`SECRETLESS_OS_KEYCHAIN=off` keeps a run away from the OS keychain. With it set, the tool refuses to start the keychain programs (`/usr/bin/security` on macOS, `secret-tool` on Linux) so a read or write of the keychain fails with an error that names the variable, and the check for whether a keychain is available answers no. Only the exact value `off` counts. The switch is in [src/backends/bounded-child.ts](src/backends/bounded-child.ts).
+
+[vitest.config.ts](vitest.config.ts) sets it for every test, with `OPENA2A_TELEMETRY=off` so that no usage event is sent. A test that gives a child process an environment of its own passes both itself, as [src/mcp-status-project-configs.test.ts](src/mcp-status-project-configs.test.ts) does. Set both yourself when you run the compiled CLI by hand to try a change.
+
+## Where things are
+
+Commands and entry points:
+
+- [src/cli.ts](src/cli.ts): the entry point of `secretless-ai`; it dispatches each command.
+- [src/commands](src/commands): the command implementations, such as [core.ts](src/commands/core.ts) (`init`, `scan`, `status`, `verify`, `doctor`), [secrets.ts](src/commands/secrets.ts) (`secret`) and [env-run.ts](src/commands/env-run.ts) (`run`, `env`, `import`).
+- [src/argv.ts](src/argv.ts): the parsing of the command line, applied once at the entry point.
+- [src/command-help.ts](src/command-help.ts): the help of each command; [src/commands/help.ts](src/commands/help.ts) holds the top-level help.
+- [src/index.ts](src/index.ts): what the package exports as a library.
+
+Storing and using secrets:
+
+- [src/backends](src/backends): the storage backends (local encrypted file, macOS and Linux keychains, 1Password, HashiCorp Vault, GCP Secret Manager), with the interface in [types.ts](src/backends/types.ts) and the choice between them in [factory.ts](src/backends/factory.ts).
+- [src/secret-store.ts](src/secret-store.ts): create, read, list and delete for the secrets a user stores.
+- [src/run.ts](src/run.ts): runs a command with secrets in its environment.
+- [src/broker](src/broker): the local daemon that mediates credential access, its policy engine and its audit log; [src/broker/cpi](src/broker/cpi) holds the credential provider interface and the token exchange.
+- [src/mcp](src/mcp): finds MCP client configs, moves their plaintext secrets into a store and rewrites the config; [src/mcp-wrapper.ts](src/mcp-wrapper.ts) is the `secretless-mcp` program that then starts each server.
+
+Scanning and patterns:
+
+- [src/scan.ts](src/scan.ts): scans a project's files for hardcoded credentials.
+- [src/scan-staged.ts](src/scan-staged.ts): scans staged files for the pre-commit hook that [src/git-hook.ts](src/git-hook.ts) installs.
+- [src/history.ts](src/history.ts) and [src/transcript.ts](src/transcript.ts): scan and redact shell history and saved transcripts.
+- [src/patterns.ts](src/patterns.ts): the credential patterns, more specific prefixes first. [src/lockstep.test.ts](src/lockstep.test.ts) fails when they differ from the installed `@opena2a/credential-patterns` package.
+- [src/secretlessignore.ts](src/secretlessignore.ts): the paths a scan skips.
+
+Init and the guard hook:
+
+- [src/init.ts](src/init.ts): detects the AI tools in a project and writes their protections. The text of the guard hook is generated here, by `generateClaudeHookScript`.
+- [src/custom-rules.ts](src/custom-rules.ts): turns a project's `.secretless-rules.yaml` into deny rules and hook patterns.
+- [src/prompt-check.ts](src/prompt-check.ts): refuses a prompt that carries a credential or a stored secret's value.
+- [src/fixtures](src/fixtures): the recorded guard hook, the commands it is tried on and its verdict for each.
+
+Scripts and documentation:
+
+- [scripts](scripts): the Markdown check, the review of the packed package that a release runs, [release-artifact-review.mjs](scripts/release-artifact-review.mjs), and the generator of the dependency list, [generate-sbom.mjs](scripts/generate-sbom.mjs).
+- [docs](docs): the user documentation; [docs/README.md](docs/README.md) says what question each page answers.
+- [docs/captures](docs/captures) and [docs/vhs](docs/vhs): recorded output and the recorded walkthrough that the pages show.
+
+### Tests
+
+A test sits beside its source: `name.test.ts` beside `name.ts`. A test of behaviour that crosses files is named after the behaviour. Helpers that tests share end in `.test-support.ts`.
+
+These tests hold the README and the docs to what the tool does, so a change to a command, its output or a page can fail them:
+
+- [src/docs-commands.test.ts](src/docs-commands.test.ts): the commands the README and docs name are ones the CLI accepts.
+- [src/docs-sample-output.test.ts](src/docs-sample-output.test.ts): sample output in the README and guides is compared with what the command prints.
+- [src/first-run-checklist.test.ts](src/first-run-checklist.test.ts): each check of the [first-run checklist](docs/first-run-checklist.md) is run after `init` and prints the lines the page shows.
+- [src/readme-budget.test.ts](src/readme-budget.test.ts): the README stays within its length, and relative links and anchors in it and the docs resolve.
+- [src/readme-scan-claims.test.ts](src/readme-scan-claims.test.ts), [src/readme-tier-claims.test.ts](src/readme-tier-claims.test.ts) and [src/readme-value-claims.test.ts](src/readme-value-claims.test.ts): what the pages say about scan coverage, `vault exec` and the handling of values.
+- [src/docs-shared-backends.test.ts](src/docs-shared-backends.test.ts) and [src/docs-mcp-exposure.test.ts](src/docs-mcp-exposure.test.ts): what the guides say about shared backends and MCP configs.
+- [src/package-description.test.ts](src/package-description.test.ts): the description in [package.json](package.json) is the README's opening paragraph.
+- [src/recording-sidecar.test.ts](src/recording-sidecar.test.ts) and [src/tape-commands.test.ts](src/tape-commands.test.ts): the recorded walkthrough shows a build no older than the last release and types commands the CLI runs.
+
+## Rules a change keeps
+
+- A test value that looks like a credential (a key, a token, a password, a connection string) is made at run time, for example by joining fragments, and never written as a literal. [src/source-literal-guard.test.ts](src/source-literal-guard.test.ts) checks this for the pattern tests.
+- A real credential of the machine is never printed, logged, committed or read to make a test pass.
+- A change to the guard hook records the hook's new bytes and updates the snapshot of its verdicts, with the two commands [CONTRIBUTING.md](CONTRIBUTING.md) gives. Read the diff of the four recorded files: it shows the change to the hook and every command it now refuses or allows. A change that only moves code leaves all four as they are.
+- A change to the version or to [package-lock.json](package-lock.json) is followed by `node scripts/generate-sbom.mjs`, which writes [src/sbom.cdx.json](src/sbom.cdx.json) again: the list of dependencies the archive ships as `dist/sbom.cdx.json`. [src/sbom-listed.test.ts](src/sbom-listed.test.ts) fails until it is.
+- Every commit of a contribution carries a `Signed-off-by` line, which `git commit -s` adds. It certifies the [Developer Certificate of Origin](CONTRIBUTING.md#sign-your-work), so the person contributing decides to sign, not the assistant.
+- Contributions are accepted under the Apache License 2.0, the repository's [LICENSE](LICENSE).
+- A security issue is reported privately, never in a public issue.
+
+## Read next
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to contribute, with the full text of the sign-off.
+- [SECURITY.md](SECURITY.md): how to report a vulnerability.
+- [Instructions for coding assistants](docs/llm-instructions.md): how an assistant uses the installed tool and handles secrets.

@@ -1,0 +1,39 @@
+{
+  "about": "Documented examples of token exchange answers, written from the OAuth 2.0 Token Exchange standard (RFC 8693). They are not recordings from a live identity provider. Each answer has only the shape of a real one, with a placeholder where a token would be.",
+  "spec": [
+    {
+      "id": "RFC 8693",
+      "ref": "https://datatracker.ietf.org/doc/html/rfc8693",
+      "section": "§2.2.1 Successful Response"
+    },
+    {
+      "id": "RFC 8693",
+      "ref": "https://datatracker.ietf.org/doc/html/rfc8693",
+      "section": "§2.2.2 Error Response"
+    },
+    {
+      "id": "RFC 6749",
+      "ref": "https://datatracker.ietf.org/doc/html/rfc6749",
+      "section": "§5.2 Error Response"
+    }
+  ],
+  "answers": {
+    "success": {
+      "status": 200,
+      "body": {
+        "access_token": "{{issued:access_token}}",
+        "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
+        "token_type": "Bearer",
+        "expires_in": 300,
+        "scope": "orders.read"
+      }
+    },
+    "refusal": {
+      "status": 400,
+      "body": {
+        "error": "invalid_request",
+        "error_description": "The subject_token is not acceptable under this server's policy."
+      }
+    }
+  }
+}

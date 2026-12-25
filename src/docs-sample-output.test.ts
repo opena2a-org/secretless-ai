@@ -5,6 +5,7 @@ import * as fs from 'fs';
 import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
+import { fencedBlocks as fencedBlocksIn, normalize } from './docs-pages.test-support';
 import { sourceCommand } from './mcp/printed-command.test-support';
 
 /**
@@ -157,25 +158,8 @@ function brokerHome(): string {
 // Reading the docs
 // ---------------------------------------------------------------------------
 
-interface Block { start: number; body: string[] }
-
-function fencedBlocks(file: string): { lines: string[]; blocks: Block[] } {
-  const lines = fs.readFileSync(path.join(REPO_ROOT, file), 'utf-8').split('\n');
-  const blocks: Block[] = [];
-  let open: Block | null = null;
-  lines.forEach((line, i) => {
-    if (/^```/.test(line)) {
-      if (open) {
-        blocks.push(open);
-        open = null;
-      } else {
-        open = { start: i, body: [] };
-      }
-    } else if (open) {
-      (open as Block).body.push(line);
-    }
-  });
-  return { lines, blocks };
+function fencedBlocks(file: string): ReturnType<typeof fencedBlocksIn> {
+  return fencedBlocksIn(fs.readFileSync(path.join(REPO_ROOT, file), 'utf-8'));
 }
 
 /**
@@ -214,20 +198,6 @@ function blockAfterText(file: string, text: string): string {
  */
 function unversioned(output: string, verbs: string[]): string {
   return verbs.reduce((text, verb) => text.split(sourceCommand(verb)).join(`npx secretless-ai ${verb}`), output);
-}
-
-/** What a user sees: no colour, the temporary HOME shown as the doc's, no trailing blanks. */
-function normalize(output: string, home?: string): string {
-  let text = output.replace(/\x1b\[[0-9;]*m/g, '');
-  if (home) {
-    for (const form of new Set([fs.realpathSync(home), home])) text = text.split(form).join('/Users/you');
-  }
-  return text
-    .split('\n')
-    .map(line => line.replace(/\s+$/, ''))
-    .join('\n')
-    .replace(/^\n+/, '')
-    .replace(/\n+$/, '');
 }
 
 function envFor(home: string, extraPath?: string): NodeJS.ProcessEnv {
@@ -405,6 +375,12 @@ describe('protect-my-credentials.md', () => {
     for (const name of new Set(CREDENTIAL_PATTERNS.map(p => p.envPrefix))) delete env[name];
     env.ANTHROPIC_API_KEY = 'not-a-real-key';
     env.OPENAI_API_KEY = 'not-a-real-key';
+
+    // `verify` names the backend a command here uses (#181). Unset, that is
+    // the keychain on macOS and the local file on a Linux runner without
+    // secret-tool; naming the keychain in the config prints one line on both.
+    fs.mkdirSync(path.join(home, '.secretless-ai'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.secretless-ai', 'config.json'), JSON.stringify({ backend: 'keychain' }));
 
     const res = cli(['verify'], { home, cwd: project, env });
     expect(res.status).toBe(0);

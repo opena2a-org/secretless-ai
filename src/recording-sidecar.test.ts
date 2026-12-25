@@ -3,6 +3,7 @@ import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { admitsVersion, isUnpublishedPrevious, recordingRange } from './recording-version.test-support';
 import { defaultTranscriptDir } from './transcript';
 import {
   REPO_ROOT, typedCommands, tapeSteps, tapeSeconds, typingSpeedMs, DEMO_START, DEMO_END, demoCaption,
@@ -13,9 +14,11 @@ import {
  * the picture says which build drew it. The render script writes a sidecar
  * beside the recording that names the build, the fixture, the commands and the
  * files, and these tests hold that sidecar to the repository. An edit to the
- * tape, the fixture or the package version that is not followed by a render
- * fails here, which is what keeps the recording from showing a build that is
- * no longer the one a reader installs.
+ * tape or the fixture that is not followed by a render fails here. So does a
+ * change to the quick-start capture, once a render has recorded that file's
+ * hash. The version the sidecar names may be the one in package.json, the last
+ * release before it, or one between the two, so the recording is at most one
+ * release behind.
  *
  * The recording is also held to a pace a viewer can follow: typing they can
  * read, a pause before each command runs, each screen held for the time its
@@ -33,6 +36,9 @@ const NARRATION = 'docs/vhs/init.narration.json';
 const RECORDING = 'docs/vhs/init.gif';
 const FIXTURE_SCRIPT = 'docs/vhs/setup-fixture.sh';
 const VHS_PATCH = 'docs/vhs/docker/vhs-0.12.0-render-context.patch';
+const RENDER_SCRIPT = 'docs/vhs/record-init.sh';
+/** What `init` prints, in full: the README links it, and the recording shows the same command. */
+const QUICK_START_CAPTURE = 'docs/captures/quick-start.txt';
 const README = 'README.md';
 /** The image line of the README block; docs/vhs/record-init.sh writes the same line. */
 const IMAGE_LINE = `![secretless-ai init sets up a project, then verify checks it](${RECORDING})`;
@@ -134,13 +140,84 @@ function homeShorthandLines(): string[] {
   return [scope![1], `${watcher![1]}${transcripts}${watcher![2]}`];
 }
 
+/**
+ * What is wrong with the quick-start capture's hash in the sidecar under
+ * `root`, or null. The render records the hash of the capture it started
+ * beside, so a capture that changed since then means the recording can show
+ * output the tool no longer prints. A sidecar rendered before the script
+ * recorded the hash has no such field and is not held to it.
+ */
+function staleQuickStartCapture(root: string): string | null {
+  const recorded = JSON.parse(fs.readFileSync(path.join(root, SIDECAR), 'utf-8')).quickStartCaptureSha256;
+  if (recorded === undefined) return null;
+  const current = createHash('sha256').update(fs.readFileSync(path.join(root, QUICK_START_CAPTURE))).digest('hex');
+  return recorded === current ? null : `${QUICK_START_CAPTURE} changed after the render: run ${RENDER_SCRIPT}`;
+}
+
 describe('the recorded walkthrough and its sidecar', () => {
-  it('names the version in package.json', () => {
+  /** The versions the committed recording may show. */
+  const admitted = () => recordingRange(JSON.parse(read('package.json')).version, read('CHANGELOG.md'));
+
+  it('names a version no older than the last release and no newer than package.json', () => {
     // The sidecar's version is what the installed build reported inside the
-    // render container. A release that bumps package.json and does not render
-    // again would leave the README linking a recording of the previous build.
-    expect(sidecar().version, `${SIDECAR} was rendered from another version: run docs/vhs/record-init.sh`)
-      .toBe(JSON.parse(read('package.json')).version);
+    // render container. A release can raise package.json before a render, and
+    // a second release without one fails here.
+    const { version } = sidecar();
+    const range = admitted();
+    expect(
+      admitsVersion(range, version),
+      `${SIDECAR} names ${version}, outside ${range.previous} to ${range.current}: run ${RENDER_SCRIPT}`,
+    ).toBe(true);
+  });
+
+  it('shows the published package when it names the last release', () => {
+    const s = sidecar();
+    const range = admitted();
+    expect(
+      isUnpublishedPrevious(range, s),
+      `${SIDECAR} names ${s.version}, the last release before ${range.current}, and does not show the published package: run ${RENDER_SCRIPT}`,
+    ).toBe(false);
+  });
+
+  it('admits the versions from the last dated CHANGELOG heading below package.json up to package.json, in number order', () => {
+    const changelog = (...versions: string[]) =>
+      ['# Changelog', '## [Unreleased]', ...versions.map(version => `## [${version}] - 2026-01-02`)].join('\n\n');
+    const verdicts = (current: string, headings: string[], versions: string[]) => {
+      const range = recordingRange(current, changelog(...headings));
+      return versions.map(version => `${version} ${admitsVersion(range, version) ? 'admitted' : 'refused'}`);
+    };
+
+    // The release commit, with the recording of the build before it.
+    expect(verdicts('0.24.0', ['0.24.0', '0.23.0'], ['0.22.1', '0.23.0', '0.23.1', '0.24.0', '0.24.1']))
+      .toEqual(['0.22.1 refused', '0.23.0 admitted', '0.23.1 admitted', '0.24.0 admitted', '0.24.1 refused']);
+    // package.json raised, and no heading for it yet.
+    expect(verdicts('0.23.1', ['0.23.0', '0.22.1'], ['0.22.1', '0.23.0', '0.23.1']))
+      .toEqual(['0.22.1 refused', '0.23.0 admitted', '0.23.1 admitted']);
+    // A recording left two releases behind.
+    expect(verdicts('0.25.0', ['0.25.0', '0.24.0', '0.23.0'], ['0.23.1', '0.24.0']))
+      .toEqual(['0.23.1 refused', '0.24.0 admitted']);
+    // 10 is above 9, which it is not as text, in the bounds and among the headings.
+    expect(verdicts('0.10.0', ['0.9.0'], ['0.9.0', '0.10.0'])).toEqual(['0.9.0 admitted', '0.10.0 admitted']);
+    expect(recordingRange('0.11.0', changelog('0.9.0', '0.10.0')).previous).toBe('0.10.0');
+    // A text that is not a version is in no range.
+    expect(verdicts('0.24.0', ['0.23.0'], ['', 'unknown', '0.23'])).toEqual([' refused', 'unknown refused', '0.23 refused']);
+  });
+
+  it('has no range to admit without a dated CHANGELOG heading below package.json', () => {
+    expect(() => recordingRange('0.24.0', '## [Unreleased]\n\n## [0.24.0] - 2026-01-02\n')).toThrow('CHANGELOG.md');
+    expect(() => recordingRange('0.24.0', '## [0.23.0]\n\n## [0.22.0] - TBD\n'), 'headings without a date').toThrow('CHANGELOG.md');
+    expect(() => recordingRange('next', '## [0.23.0] - 2026-01-02\n')).toThrow('package.json');
+  });
+
+  it('can tell the published package of the last release from another build of it', () => {
+    const range = recordingRange('0.24.0', '## [0.24.0] - 2026-01-03\n\n## [0.23.0] - 2026-01-02\n');
+    const npmIntegrity = 'sha512-of-the-package';
+    expect(isUnpublishedPrevious(range, { version: '0.23.0', prerelease: false, npmIntegrity })).toBe(false);
+    expect(isUnpublishedPrevious(range, { version: '0.23.0', prerelease: true, npmIntegrity }), 'a pre-release').toBe(true);
+    expect(isUnpublishedPrevious(range, { version: '0.23.0', prerelease: false }), 'no integrity').toBe(true);
+    // A build after the last release may be a pack of a commit.
+    expect(isUnpublishedPrevious(range, { version: '0.23.1', prerelease: true })).toBe(false);
+    expect(isUnpublishedPrevious(range, { version: '0.24.0', prerelease: true })).toBe(false);
   });
 
   it('lists the commands the tape types on screen, in order', () => {
@@ -184,9 +261,9 @@ describe('the recorded walkthrough and its sidecar', () => {
 
   it('is shown in the Quick start of the README between the demo:init markers, captioned from its sidecar, with links to the text version and the sidecar', () => {
     // The caption names the build the recording shows and the day it was
-    // rendered. The render script writes it from the sidecar, and the sidecar
-    // is held to the version in package.json above, so the caption moves with
-    // each release and cannot be left behind by one.
+    // rendered. The render script writes it from the sidecar, whose version is
+    // held above to the range from the last release to package.json, so the
+    // caption is at most one release behind.
     const block = demoBlock();
     expect(block).toHaveLength(5);
     expect(block[1]).toBe(IMAGE_LINE);
@@ -243,6 +320,39 @@ describe('the recorded walkthrough and its sidecar', () => {
     // At most 1200 px wide, so a README column scales it down and never crops it.
     expect(s.outputs.gif.width).toBeLessThanOrEqual(1200);
     expect(s.outputs.capture).toBe(CAPTURE);
+  });
+
+  it('was rendered beside the quick-start capture the repository carries, when it records that hash', () => {
+    expect(staleQuickStartCapture(REPO_ROOT)).toBeNull();
+  });
+
+  it('can tell a quick-start capture that changed after the render from one that did not', () => {
+    // Pinned on copies in a temporary directory, so it holds whether or not
+    // the committed sidecar records the hash yet.
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'recording-sidecar-'));
+    try {
+      for (const file of [SIDECAR, QUICK_START_CAPTURE]) {
+        fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        fs.copyFileSync(path.join(REPO_ROOT, file), path.join(root, file));
+      }
+      const { quickStartCaptureSha256: _recorded, ...withoutHash } = sidecar();
+      const writeSidecar = (fields: object) => fs.writeFileSync(path.join(root, SIDECAR), JSON.stringify({ ...withoutHash, ...fields }));
+
+      writeSidecar({ quickStartCaptureSha256: sha256(QUICK_START_CAPTURE) });
+      expect(staleQuickStartCapture(root), 'the hash matches').toBeNull();
+
+      fs.appendFileSync(path.join(root, QUICK_START_CAPTURE), 'a line init prints now\n');
+      expect(staleQuickStartCapture(root), 'the capture changed after the render')
+        .toBe('docs/captures/quick-start.txt changed after the render: run docs/vhs/record-init.sh');
+
+      writeSidecar({ quickStartCaptureSha256: '' });
+      expect(staleQuickStartCapture(root), 'an empty hash is not a missing one').not.toBeNull();
+
+      writeSidecar({});
+      expect(staleQuickStartCapture(root), 'a sidecar from before the hash was recorded').toBeNull();
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('starts with the keys of the demo-sidecar/2 schema, in its order', () => {

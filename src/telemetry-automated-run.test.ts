@@ -42,7 +42,7 @@ function run(args: string[], extra: NodeJS.ProcessEnv = {}) {
     OPENA2A_TELEMETRY_DEBUG: 'print',
     OPENA2A_TELEMETRY_URL: 'http://127.0.0.1:9/',
   };
-  for (const name of ['OPENA2A_TELEMETRY', ...AUTOMATED_RUN_VARIABLES, 'XDG_CONFIG_HOME', 'NODE_USE_ENV_PROXY', 'HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']) {
+  for (const name of ['OPENA2A_TELEMETRY', 'DO_NOT_TRACK', ...AUTOMATED_RUN_VARIABLES, 'XDG_CONFIG_HOME', 'NODE_USE_ENV_PROXY', 'HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']) {
     delete env[name];
   }
   Object.assign(env, extra);

@@ -6,12 +6,13 @@ import { startWatch, stopWatch, isWatchRunning, watchStatus, installWatcher, uni
 import type { InstallWatcherResult, WatchStatus } from '../watch';
 import { askOnTerminal } from './secrets';
 import { scanHistory, cleanHistory, HISTORY_LINES_NOT_READ, MAX_LINES as HISTORY_MAX_LINES, type HistoryScanResult } from '../history';
-import { pathOperand, shellQuote } from './core';
+import { displayDir, pathOperand, shellQuote, transcriptsNotReadLines } from './core';
 import { CLI, CLI_BARE, VERSION } from './utils';
 import { escapeForDisplay, escapePathForDisplay } from '../display-safe';
 import { EXIT_USAGE } from '../argv';
 import { SecretStore, isSettableSecretName, notSettableReason } from '../secret-store';
-import { markRedactedSecretsExposed } from '../secret-exposure';
+import { markRedactedSecretsExposed, markRedactedSecretsExposedIn } from '../secret-exposure';
+import { detectionSources, type OpenDetectionStore } from '../detection-stores';
 import type { ExposureMarks, RedactedSpan } from '../secret-exposure';
 
 /**
@@ -33,15 +34,27 @@ function reportLinesNotRead(result: CleanResult): void {
   console.log(`  Verify:   awk 'length($0) > ${MAX_LINE_SIZE} { print FNR ": " length($0) }' ${shellQuote(result.linesNotRead[0].path)}\n`);
 }
 
+/** List what `clean` could not read or did not follow, if there is any. */
+function reportTranscriptsNotRead(result: CleanResult): void {
+  if (result.notRead.length === 0) return;
+  for (const line of transcriptsNotReadLines(result.notRead)) console.log(line);
+  console.log();
+}
+
 /**
  * Name the stored secrets whose values were among the redacted spans, and the
  * next step for each (#236). Redacting a transcript does not revoke a key.
  */
 function reportExposures(marks: ExposureMarks, dryRun: boolean): void {
-  if (marks.notChecked) {
+  if (marks.unread) {
+    // With profiles (#181): what the readable stores matched is listed below.
+    console.log('  Not checked: whether a redacted value is one of the secrets these stores hold.');
+    console.log(`  Reason:   ${marks.notChecked}`);
+    console.log(`  Verify:   ${CLI_BARE} secret list --profile NAME\n`);
+  } else if (marks.notChecked) {
     console.log('  Not checked: whether a redacted value is one of your stored secrets.');
     console.log(`  Reason:   ${marks.notChecked}`);
-    console.log(`  Verify:   ${CLI_BARE} secret list\n`);
+    console.log(`  ${marks.unsupported ? 'Fix:' : 'Verify:'}   ${marks.unsupported ? `${CLI_BARE} backend set local` : `${CLI_BARE} secret list`}\n`);
     return;
   }
   const total = marks.marked.length + marks.alreadyOpen.length + marks.failed.length;
@@ -102,6 +115,11 @@ function refuseCleanTarget(targetPath: string): boolean {
 export interface RunCleanOptions {
   /** Store factory, read only when something was redacted. For DI/testing. */
   createStore?: () => SecretStore;
+  /**
+   * Opens each store compared, when the user defines profiles (#181); the
+   * real stores unless given. For DI/testing.
+   */
+  openDetectionStore?: OpenDetectionStore;
   /** Where the progress line goes; stderr when unset. For DI/testing. */
   progressOut?: ProgressOut;
   /** The clock the run time is read from, in milliseconds. For DI/testing. */
@@ -196,10 +214,14 @@ export async function runClean(args: string[], options: RunCleanOptions = {}): P
   // The run time is printed with the file count, so a slow run says how slow.
   const took = formatRunTime(now() - startedAt);
 
-  // No file read is no verdict: an empty directory is not a clean transcript.
-  if (result.filesScanned === 0) {
+  // What was not read is listed below, and the run exits 1 for it.
+  const exitCode = result.notRead.length > 0 ? 1 : 0;
+
+  // No file found is no verdict: an empty directory is not a clean transcript.
+  if (result.filesFound === 0) {
     console.log('  Scanned: 0 files — nothing to report.\n');
-    return 0;
+    reportTranscriptsNotRead(result);
+    return exitCode;
   }
 
   if (result.totalFindings === 0) {
@@ -207,7 +229,15 @@ export async function runClean(args: string[], options: RunCleanOptions = {}): P
     if (result.totalLinesNotRead > 0) {
       console.log('  No credentials found in the lines that were read.\n');
       reportLinesNotRead(result);
-      return 0;
+      reportTranscriptsNotRead(result);
+      return exitCode;
+    }
+    if (result.notRead.length > 0) {
+      console.log(result.filesScanned === 0
+        ? '  No transcript was read.\n'
+        : '  No credentials found in the files that were read.\n');
+      reportTranscriptsNotRead(result);
+      return exitCode;
     }
     console.log('  No credentials found. Transcripts are clean.\n');
     return 0;
@@ -237,13 +267,27 @@ export async function runClean(args: string[], options: RunCleanOptions = {}): P
   } else {
     console.log(`  Redacted: ${result.totalRedacted}\n`);
   }
-  const marks = await markRedactedSecretsExposed(spans, options.createStore ?? (() => new SecretStore()), {
-    foundBy: 'clean',
-    dryRun,
-  });
+  // With profiles defined, every profile's store is compared, whatever is
+  // selected (#181); one that cannot be read makes the run exit 1.
+  const sources = options.createStore ? undefined : detectionSources(options.openDetectionStore);
+  const marks = sources
+    ? await markRedactedSecretsExposedIn(spans, sources, { foundBy: 'clean', dryRun })
+    : await markRedactedSecretsExposed(spans, options.createStore ?? (() => new SecretStore({ profile: false })), {
+      foundBy: 'clean',
+      dryRun,
+    });
   spans.length = 0;
   reportExposures(marks, dryRun);
   reportLinesNotRead(result);
+  reportTranscriptsNotRead(result);
+  // The redaction is done, and what it found is listed above. Whether a
+  // redacted value is one of the stored secrets was not read, so the run is
+  // not a clean exit: 1, as an aborted file is (#182).
+  if (marks.unsupported) return 1;
+  if (marks.unread) {
+    console.error(`  Not compared: ${marks.unread.join('; ')}. The run exits 1 until every profile's store can be read.`);
+    return 1;
+  }
   // A file that changed while it was read, such as a session's transcript
   // that is still being written, was left as it was, so the lines written
   // meanwhile are kept. The run exits 1, so a hook records the abort.
@@ -253,13 +297,7 @@ export async function runClean(args: string[], options: RunCleanOptions = {}): P
     }
     return 1;
   }
-  return 0;
-}
-
-/** A directory as the user reads it: the home directory shown as `~`. */
-function displayDir(dir: string): string {
-  const home = os.homedir();
-  return dir === home || dir.startsWith(home + path.sep) ? '~' + dir.slice(home.length) : dir;
+  return exitCode;
 }
 
 /** `(watching A, B)`, for a status line. */

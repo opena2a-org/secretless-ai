@@ -231,12 +231,12 @@ export const VERBS: Readonly<Record<string, VerbSpec>> = {
     unknownFlags: 'reject',
   },
   run: {
-    flags: { '--only': true, '--allow-argv': false },
+    flags: { '--only': true, '--allow-argv': false, '--profile': true },
     unknownFlags: 'reject',
     passthrough: true,
   },
   env: {
-    flags: { '--only': true },
+    flags: { '--only': true, '--profile': true },
     unknownFlags: 'reject',
   },
   // `--no-watch`: leave the transcript watcher as it is, and do not ask (#237).
@@ -263,6 +263,7 @@ export const VERBS: Readonly<Record<string, VerbSpec>> = {
       '--long': false,
       '--app': true,
       '--needs-rotation': false,
+      '--all-profiles': false,
       '--where': true,
       '--at': true,
       '--json': false,
@@ -273,11 +274,14 @@ export const VERBS: Readonly<Record<string, VerbSpec>> = {
       '--to': true,
       '--vault': true,
       '--as': true,
+      '--profile': true,
     },
     unknownFlags: 'reject',
     honorsJson: true,
     repeatable: ['--meta'],
   },
+  // Trust the repository's `.secretless`, so its `profile:` line is followed (#181).
+  trust: { flags: {}, unknownFlags: 'reject' },
   // `--dir` is read once per occurrence by `watch start` and `watch install`
   // (commands/transcript.ts), each adding a directory to watch (#237).
   watch: { flags: { '--dir': true }, unknownFlags: 'reject', repeatable: ['--dir'] },
@@ -309,8 +313,25 @@ export const VERBS: Readonly<Record<string, VerbSpec>> = {
       '--aim-token': true,
       '--port': true,
       '--grant-file': true,
+      '--agent-atx': true,
       '--policy-file': true,
       '--no-resolve': false,
+      '--replay-refusal': false,
+      // `broker check` (broker/check.ts).
+      '--grant': true,
+      '--path': true,
+      // `broker connect` (broker/connect.ts), which also takes `--grant` and `--grant-file`.
+      '--token-endpoint': true,
+      '--client-id': true,
+      '--trust-class': true,
+      '--min-trust-level': true,
+      '--oasb-level': true,
+      '--scope': true,
+      '--audience': true,
+      '--ttl': true,
+      // `broker issuer export` (commands/broker-issuer.ts).
+      '--out': true,
+      '--no-previous': false,
     },
     unknownFlags: 'reject',
   },

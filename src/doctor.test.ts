@@ -282,7 +282,8 @@ describe('doctor', () => {
     expect(result.health).toBe('broken');
     const errors = result.findings.filter((f) => f.severity === 'error');
     expect(errors.some((f) => f.message.includes('ANTHROPIC_API_KEY') && f.message.includes('session-only'))).toBe(true);
-    expect(errors[0].fix).toContain('setx');
+    expect(errors[0].fix).toContain("SetEnvironmentVariable('ANTHROPIC_API_KEY', $env:ANTHROPIC_API_KEY, 'User')");
+    expect(errors[0].fix).not.toContain('<value>');
   });
 
   it('reports healthy when Windows key is in system env', () => {

@@ -67,13 +67,12 @@ export interface PolicyConstraints {
   minTrustScore?: number;
   /** AIM capability the agent must possess. */
   requireCapability?: string;
-  // No `scopeCheck`. It was documented as "block if credential scope has
-  // expanded beyond baseline" and could not block: the enforcement path
-  // compared an empty current-permission list against the baseline, so
-  // expansion was false for every baseline. The key is refused at policy load
-  // rather than accepted and not applied — see UNENFORCED_CONSTRAINT_KEYS in
-  // ./policy. Reinstating it means implementing live permission discovery
-  // first, and the type should stay silent about it until then.
+  /**
+   * Allow only while the credential holds no permission its stored baseline
+   * lacks, by a live lookup at its provider on every resolve. A lookup that
+   * fails or times out denies, and so does a missing baseline.
+   */
+  scopeCheck?: true;
 }
 
 /**
@@ -94,6 +93,11 @@ export const GRANT_AUDIT_REASONS = [
   // The verifier threw.
   'atx-verifier-error',
   'aim-agent-unverified',
+  // AIM is configured and answered 404 for the agent.
+  'aim-agent-unknown',
+  // AIM is configured and gave no usable answer for the agent (no answer, a timeout, a 5xx, any
+  // other 4xx, a body that is too large, repeats a member or names no agent).
+  'aim-lookup-unavailable',
   'aim-lookup-error',
   'grant-reference-invalid',
   // The grant policy denied, by the predicate that decided.
@@ -112,6 +116,12 @@ export const GRANT_AUDIT_REASONS = [
   'provider-not-registered',
   'provider-mode-unsupported',
   'provider-error',
+  // The token endpoint refused the exchange, by the `error` code of its answer: invalid_client,
+  // invalid_grant, invalid_scope or invalid_target, and any other code or none.
+  'provider-refused-client',
+  'provider-refused-grant',
+  'provider-refused-scope',
+  'provider-refused',
   'provider-returned-no-credential',
   // The operation path would leave the binding's origin; nothing was forwarded.
   'operation-path-refused',
@@ -155,6 +165,8 @@ export const AUDIT_REASONS = [
   // The duplicate-member scanner did not load, by endpoint; the request was refused.
   'scanner-unavailable-resolve',
   'scanner-unavailable-grant',
+  // The proxy route could not read the agent credential file named at start; the call was refused.
+  'proxy-agent-credential-unreadable',
   // A /resolve policy evaluation, by the check that decided.
   'rule-allow',
   'rule-deny',
@@ -165,6 +177,12 @@ export const AUDIT_REASONS = [
   'rule-capability-no-identity',
   'rule-capability-missing',
   'rule-rate-limit-exceeded',
+  // The rule's scopeCheck: the lookup failed, or ran out of time; no baseline is stored for the
+  // credential; or the credential holds a permission its baseline lacks.
+  'rule-scope-lookup-failed',
+  'rule-scope-lookup-timed-out',
+  'rule-scope-no-baseline',
+  'rule-scope-expanded',
   // A /resolve request the policy allowed: the resolver held no value, or threw.
   'credential-not-found',
   'backend-error',

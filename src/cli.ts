@@ -32,11 +32,12 @@ import { runDiff } from './commands/diff';
 import { runGitCredential } from './commands/git-credential';
 import { GIT_PROTOCOL_ACTIONS } from './git-credential';
 import { printHelp, OWN_HELP } from './commands/help';
+import { setProfileFlag, trustRepository } from './backends/profiles';
 import { printCommandHelp } from './command-help';
 import { prepareArgv, supportedFlags, VERBS, EXIT_USAGE, type FormFlags, type PreparedArgv } from './argv';
 import { nearestMatch } from './near-miss';
 import {
-  automatedRunVariable, optedOutByVariable, OPT_OUT_VARIABLE, telemetrySettingFile, readTelemetrySetting, storeTelemetrySetting,
+  automatedRunVariable, optOutVariables, telemetrySettingFile, readTelemetrySetting, storeTelemetrySetting,
   dropStoredInstallId, telemetryToggleLine, withToggleLine, withVersionHint,
 } from './telemetry-gate';
 
@@ -130,7 +131,19 @@ async function main(): Promise<number> {
   // src/argv.ts for why this is not an `=` branch inside each parser.
   // Under `scan --history` a did-you-mean is chosen from the flags it takes (#468).
   const prepared = prepareArgv(command, rawArgs, (normalised) => formFlagsFor(command, normalised));
-  const args = prepared.args;
+  let args = prepared.args;
+
+  // `--profile NAME` selects the profile a command that uses secrets reads
+  // and writes (#181). Taken out here, before the command parses its own
+  // flags; for `run`, only before `--`, where the child's own tokens begin.
+  if (command === 'run' || command === 'env' || command === 'secret') {
+    const end = command === 'run' && args.includes('--') ? args.indexOf('--') : args.length;
+    const at = args.slice(0, end).indexOf('--profile');
+    if (at !== -1) {
+      setProfileFlag(args[at + 1]);
+      args = [...args.slice(0, at), ...args.slice(at + 2)];
+    }
+  }
 
   // Tier-1 anonymous usage telemetry — default ON; opt-out via OPENA2A_TELEMETRY=off
   // or `secretless-ai telemetry off`. See README §Telemetry. Disclosure surfaces:
@@ -141,12 +154,13 @@ async function main(): Promise<number> {
   // home and was counted as a new user. The status says so, rather than
   // reporting `on` for a run that sends nothing. See src/telemetry-gate.ts.
   const automated = automatedRunVariable(process.env);
-  const optedOut = optedOutByVariable(process.env);
+  const optedOutBy = optOutVariables(process.env);
+  const optedOut = optedOutBy.length > 0;
   // No install id is derived or written while telemetry is off (#422): the
   // SDK's init, status and setOptOut write one whatever the opt-out says.
   // init is called only on a run that starts with telemetry on. status and
   // setOptOut are called on such a run, and on one more: `telemetry on` with a
-  // stored `telemetry off` and none of OPENA2A_TELEMETRY=off, CI or a test
+  // stored `telemetry off` and none of OPENA2A_TELEMETRY=off, DO_NOT_TRACK, CI or a test
   // runner set, which turns telemetry on through setOptOut and so stores an
   // id (#428).
   const settingFile = telemetrySettingFile(process.env);
@@ -178,6 +192,7 @@ async function main(): Promise<number> {
     on: telemetryOn(),
     automated,
     optedOut,
+    optedOutBy,
     storedOn: readTelemetrySetting(settingFile)?.enabled ?? true,
   });
 
@@ -266,7 +281,7 @@ async function main(): Promise<number> {
     if (automated) {
       console.log(`\n  Off for this run: ${automated} is set, and no usage event is sent from CI or a test runner.`);
     } else if (optedOut) {
-      console.log(`\n  Off for this run: ${OPT_OUT_VARIABLE} is set to turn it off.`);
+      console.log(`\n  Off for this run: ${optedOutBy.join(' and ')} ${optedOutBy.length > 1 ? 'are' : 'is'} set to turn it off. Unset ${optedOutBy.join(' and ')} to turn it on.`);
     }
     return 0;
   }
@@ -741,6 +756,8 @@ async function dispatch(args: string[], command: string | undefined, prepared: P
       // runIgnore itself returns 1 for its usage.
       return ignoreGivenNoPattern(args.slice(1)) ? EXIT_USAGE : code;
     }
+    case 'trust':
+      return runTrust();
     case 'diff':
       // Positionals, not `args.slice(1)`: an unknown flag is warned about as
       // ignored, and it is still in `args`, where `diff` read it as the ref.
@@ -763,6 +780,22 @@ async function dispatch(args: string[], command: string | undefined, prepared: P
       console.error(`Run \`${CLI_BARE} --help\` for the list of commands.`);
       return EXIT_USAGE;
     }
+  }
+}
+
+/**
+ * `trust`: record the nearest `.secretless` and the sha256 of its bytes in the
+ * user's config, so its `profile:` line is followed (#181).
+ */
+function runTrust(): number {
+  try {
+    const trusted = trustRepository();
+    console.log(`\n  Trusted ${escapePathForDisplay(trusted.file)} (sha256 ${trusted.sha256.slice(0, 16)}...).`);
+    console.log('  Its profile: line is now followed. A change to the file untrusts it again.\n');
+    return 0;
+  } catch (err) {
+    console.error(`\n  ${escapeForDisplay(err instanceof Error ? err.message : String(err))}\n`);
+    return 1;
   }
 }
 

@@ -8,7 +8,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { CREDENTIAL_PATTERNS } from './patterns';
 import { findRealMatch } from './scan';
-import { discoverTranscripts, scanTranscriptFile } from './transcript';
+import { findTranscripts, scanTranscriptFile, type TranscriptNotRead } from './transcript';
 import { MCP_ENV_SECRET_NAME, envFindingsOnLine, homeMcpConfigPaths, isProjectMcpConfig, envFixOf, mcpEnvSecretsByLine, type LineSpan } from './mcp/env-secrets';
 
 export interface VerifyResult {
@@ -41,6 +41,23 @@ export interface VerifyResult {
    * like `sample`/`xxx`, or a real key on a `# example` line, would otherwise vanish.
    */
   placeholdersSuppressed: number;
+  /**
+   * The AI-context files read, by the label findings carry (project-relative,
+   * or under `~`), in the order they were read. A file that is not there, is
+   * not a regular file, is over the size limit or could not be read is left
+   * out: `verify` says nothing about it.
+   */
+  filesRead: string[];
+  /** How many transcript files were read (the most recent five at most). */
+  transcriptsRead: number;
+  /**
+   * Transcript files and directories that could not be read and symbolic links
+   * that are not followed, as `clean` reports them. Nothing is known about what
+   * they hold, so `passed` is false. A file is opened only when it is one of
+   * the most recent five, so an older one that cannot be opened is not here.
+   * Absent when there is none.
+   */
+  transcriptsNotRead?: TranscriptNotRead[];
   /** Overall pass/fail */
   passed: boolean;
 }
@@ -90,6 +107,9 @@ export function verify(projectDir: string): VerifyResult {
   const exposedInContext: VerifyResult['exposedInContext'] = [];
   const exposedInTranscripts: VerifyResult['exposedInTranscripts'] = [];
   let placeholdersSuppressed = 0;
+  const filesRead: string[] = [];
+  let transcriptsRead = 0;
+  const transcriptsNotRead: TranscriptNotRead[] = [];
 
   // Deduplicate env var names across patterns
   const uniqueEnvVars = [...new Set(CREDENTIAL_PATTERNS.map((p) => p.envPrefix))];
@@ -129,6 +149,7 @@ export function verify(projectDir: string): VerifyResult {
       if (!stat.isFile() || stat.size > 10 * 1024 * 1024) continue;
 
       const content = fs.readFileSync(absPath, 'utf-8');
+      filesRead.push(label);
       const lines = content.split('\n');
       const env = envRule ? mcpEnvSecretsByLine(content) : undefined;
       const fileExposed: VerifyResult['exposedInContext'] = [];
@@ -186,10 +207,16 @@ export function verify(projectDir: string): VerifyResult {
   // file-scan path above is deliberate: suppress-but-surface for current config files,
   // flag-everything for what already leaked.
   try {
-    const transcripts = discoverTranscripts();
-    const recentTranscripts = transcripts.filter(f => f.endsWith('.jsonl')).slice(0, 5);
+    const found = findTranscripts();
+    transcriptsNotRead.push(...found.notRead);
+    const recentTranscripts = found.files.filter(f => f.endsWith('.jsonl')).slice(0, 5);
     for (const file of recentTranscripts) {
-      const { findings } = scanTranscriptFile(file, true);
+      const { findings, notRead } = scanTranscriptFile(file, true);
+      if (notRead) {
+        transcriptsNotRead.push(notRead);
+        continue;
+      }
+      transcriptsRead += 1;
       for (const f of findings) {
         exposedInTranscripts.push({
           file: f.file,
@@ -203,9 +230,15 @@ export function verify(projectDir: string): VerifyResult {
     // Transcript scanning is best-effort
   }
 
-  // Pass = at least one env var is set AND zero credentials exposed
+  // Pass = at least one env var is set AND zero credentials exposed AND no
+  // transcript left unread: one nobody read is not known to hold none.
   const anyEnvSet = Object.values(envVars).some((v) => v);
-  const passed = anyEnvSet && exposedInContext.length === 0 && exposedInTranscripts.length === 0;
+  const passed = anyEnvSet && exposedInContext.length === 0 && exposedInTranscripts.length === 0
+    && transcriptsNotRead.length === 0;
 
-  return { envVars, exposedInContext, exposedInTranscripts, placeholdersSuppressed, passed };
+  return {
+    envVars, exposedInContext, exposedInTranscripts, placeholdersSuppressed, filesRead, transcriptsRead,
+    ...(transcriptsNotRead.length > 0 ? { transcriptsNotRead } : {}),
+    passed,
+  };
 }

@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { isKnownExample, findRealMatch, scan, fixFor, isEnvFile, countDirsEntered, type ScanStats } from './scan';
+import { isKnownExample, findRealMatch, scan, fixFor, isEnvFile, countDirsEntered, newScanStats, type ScanFinding, type ScanStats } from './scan';
 import { CREDENTIAL_PATTERNS } from './patterns';
 import { buildMatcher, loadSecretlessIgnore } from './secretlessignore';
 
@@ -23,11 +24,11 @@ describe('isKnownExample (issue #50 — comment-marker precedence)', () => {
     expect(isKnownExample(line, match)).toBe(false);
   });
 
-  it('DOES treat a line with "example //" as a known example', () => {
+  it('does NOT treat a line with "example //" as a known example: only the value decides', () => {
     const line = 'const key = "AKIASOMEOTHERKEY12345"; // example placeholder';
     const match = line.match(/AKIA[0-9A-Z]{16}/)!;
     expect(match).not.toBeNull();
-    expect(isKnownExample(line, match)).toBe(true);
+    expect(isKnownExample(line, match)).toBe(false);
   });
 
   it('treats the AKIAIOSFODNN7EXAMPLE public example as a known example', () => {
@@ -37,8 +38,10 @@ describe('isKnownExample (issue #50 — comment-marker precedence)', () => {
   });
 });
 
-describe('isKnownExample (#411: "example" counts only inside a comment)', () => {
+describe('isKnownExample: a comment that says "example" does not hide a value', () => {
   const PAT = ['gh', 'p_', 'R1T2Y3U4I5O6P7A8S9D0F1G2H3J4K5L6Z7X8'].join('');
+  // The same shape with a placeholder word in the value itself.
+  const PLACEHOLDER = ['gh', 'p_', 'EXAMPLE', 'R1T2Y3U4I5O6P7A8S9D0F1G2H3J4K'].join('');
   const gh = patternByName('GitHub Token');
   const hidden = (line: string) => {
     const m = findRealMatch(line, gh, { includeExamples: true });
@@ -55,7 +58,7 @@ describe('isKnownExample (#411: "example" counts only inside a comment)', () => 
     ['a # fragment after the word example', `fetch("https://example.com/#top", { auth: "${PAT}" });`],
     ['a closed HTML comment followed by text that says example', `<!-- rotate --> example ${PAT}`],
     ['a closed docstring followed by code that says example', `"""rotate""" example = "${PAT}"`],
-  ])('reports the value when "example" is only in code: %s', (_label, line) => {
+  ])('reports the value when "example" is in code: %s', (_label, line) => {
     expect(hidden(line)).toBe(false);
   });
 
@@ -71,11 +74,13 @@ describe('isKnownExample (#411: "example" counts only inside a comment)', () => 
     ["a ''' docstring", `'''example ${PAT}'''`],
     ['the closing line of a docstring', `example: ${PAT} """`],
     ['a JSDoc continuation line', ` * example: ${PAT}`],
-  ])('still hides the value when a comment says example: %s', (_label, line) => {
-    expect(hidden(line)).toBe(true);
+  ])('reports a real-format value when a comment says example: %s', (_label, line) => {
+    expect(hidden(line)).toBe(false);
+    // A placeholder value on the same line is still hidden, by its value.
+    expect(hidden(line.split(PAT).join(PLACEHOLDER))).toBe(true);
   });
 
-  it('counts each value hidden by a comment and reports the rest (13 lines differing only after the value)', () => {
+  it('reports every value whatever its line says after it (13 lines differing only after the value)', () => {
     const trailers = [
       '// https://example.com',
       '// Example',
@@ -101,8 +106,69 @@ describe('isKnownExample (#411: "example" counts only inside a comment)', () => 
 
       const stats: ScanStats = { placeholdersSuppressed: 0, truncated: false };
       const reported = scan(dir, { scanGlobal: false }, stats);
-      expect(reported.map(f => path.basename(f.file)).sort()).toEqual(['t08.ts', 't09.ts', 't10.ts', 't11.ts', 't12.ts', 't13.ts']);
-      expect(stats.placeholdersSuppressed).toBe(7);
+      expect(reported.length).toBe(13);
+      expect(stats.placeholdersSuppressed).toBe(0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('scan hides a placeholder value beside an example comment and reports a real-format one', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-example-comment-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'real.ts'), `const token = "${PAT}"; // example\n`);
+      fs.writeFileSync(path.join(dir, 'fake.ts'), `const token = "${PLACEHOLDER}"; // example\n`);
+      const stats: ScanStats = { placeholdersSuppressed: 0, truncated: false };
+      const reported = scan(dir, { scanGlobal: false }, stats);
+      expect(reported.map(f => path.basename(f.file))).toEqual(['real.ts']);
+      expect(stats.placeholdersSuppressed).toBe(1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('isKnownExample (#444: a comment that describes a credential)', () => {
+  // Built from parts so this file holds no credential-shaped literal.
+  const PAT = ['gh', 'p_', 'R1T2Y3U4I5O6P7A8S9D0F1G2H3J4K5L6Z7X8'].join('');
+  const AWS = ['AK', 'IA', 'R7QW2KD9LMXP4TZB'].join('');
+  const uri = (scheme: string, host: string) => [scheme, '://', 'app', ':', 'Wq7vR2pLm9Xc4Tz8', '@', host, '/app'].join('');
+  // The ids of the patterns with a match on `line`, every match or real ones only.
+  const found = (line: string, includeExamples = false) =>
+    CREDENTIAL_PATTERNS.filter(p => findRealMatch(line, p, { includeExamples })).map(p => p.id);
+
+  it.each([
+    ['a # comment with a URI to the bare host "host"', `# DATABASE_URL=${uri('postgres', 'host:5432')}`],
+    ['a JSDoc line with a URI to the bare host "<hostname>"', ` * Connects with ${uri('mongodb+srv', '<hostname>')}`],
+    ['a // comment naming a token format', `// Token format: ${PAT}`],
+    ['a block comment naming a key prefix', `/* AWS keys start with the prefix AKIA, such as ${AWS} */`],
+  ])('hides the value: %s', (_label, line) => {
+    expect(found(line, true).length).toBe(1);
+    expect(found(line)).toEqual([]);
+  });
+
+  it.each([
+    ['a comment with a URI to a dotted host', `// ${uri('postgres', 'db.internal.corp:5432')}`],
+    ['a comment with a URI to localhost', `# ${uri('postgres', 'localhost:5432')}`],
+    ['a URI to a bare host in code', `const url = "${uri('postgres', 'db:5432')}"; // primary`],
+    ['a value in code beside a comment that says format', `const token = "${PAT}"; // format checked in CI`],
+    ['a comment with neither', `// rotate ${PAT} next sprint`],
+  ])('still reports the value: %s', (_label, line) => {
+    expect(found(line)).toEqual(found(line, true));
+    expect(found(line).length).toBe(1);
+  });
+
+  it('scan hides the four comment values and counts them as placeholders', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-444-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'a.py'), `# DATABASE_URL=${uri('postgres', 'host:5432')}\n`);
+      fs.writeFileSync(path.join(dir, 'b.ts'), `/**\n * Connects with ${uri('mongodb+srv', '<hostname>')}\n */\n`);
+      fs.writeFileSync(path.join(dir, 'c.ts'), `// Token format: ${PAT}\n`);
+      fs.writeFileSync(path.join(dir, 'd.ts'), `/* AWS keys start with the prefix AKIA, such as ${AWS} */\n`);
+      const stats: ScanStats = { placeholdersSuppressed: 0, truncated: false };
+      expect(scan(dir, { scanGlobal: false }, stats)).toEqual([]);
+      expect(stats.placeholdersSuppressed).toBe(4);
+      expect(scan(dir, { scanGlobal: false, showPlaceholders: true }).length).toBe(4);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -708,6 +774,17 @@ describe('scan() — an explicitly named FILE is scanned (release-test P1)', () 
   it('a file with no credential is still clean', () => {
     const dir = tmpProjectWith({ 'clean.js': 'const x = 1;\n' });
     expect(scan(path.join(dir, 'clean.js'), { scanGlobal: false })).toEqual([]);
+  });
+
+  it('a directory scan reads README.md, as naming the file does (#410)', () => {
+    // `scan README.md` found the key; a scan of its directory skipped the file
+    // as an unsupported file type and reported the tree clean.
+    const dir = tmpProjectWith({ 'README.md': `Set OPENAI_API_KEY=${KEY}\n`, 'docs/README.md': `key: ${KEY}\n` });
+    expect(scan(path.join(dir, 'README.md'), { scanGlobal: false }).length).toBe(1);
+    const stats = newScanStats();
+    const findings = scan(dir, { scanGlobal: false }, stats);
+    expect(findings.map((f) => f.file).sort()).toEqual(['README.md', path.join('docs', 'README.md')]);
+    expect(stats.skips?.files.map((f) => f.path) ?? []).not.toContain('README.md');
   });
 });
 
@@ -1633,5 +1710,128 @@ describe('scan() — a truncated walk counts the files a cap would need (#127)',
 
     expect(stats.truncated).toBe(true);
     expect(stats.walkBudgetExceeded).toBe(true);
+  });
+});
+
+describe('scan: each credential on a line is its own finding (#471)', () => {
+  const NPM = 'npm_' + 'q7Wm2Xk9Lp4Zr8Tn3Vb6Hc1Jd5Fg0Ys7Ue2A';
+  const GOOGLE = 'AIza' + 'SyQ8w3Kz7Lm2Xv9Bn4Rt6Yp1Hj5Gd0Fc3Ns7';
+  const project = (name: string, content: string): string => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-per-line-'));
+    fs.writeFileSync(path.join(dir, name), content);
+    return dir;
+  };
+
+  it('a line with an npm token and a Google key yields two findings', () => {
+    const dir = project('app.js', `const keys = { npm: "${NPM}", google: "${GOOGLE}" };\n`);
+
+    const findings = scan(dir, { scanGlobal: false });
+
+    expect(findings.map(f => [f.line, f.patternId]).sort()).toEqual([[1, 'google'], [1, 'npm']]);
+    for (const f of findings) {
+      expect(f.preview).not.toContain(NPM);
+      expect(f.preview).not.toContain(GOOGLE);
+    }
+  });
+
+  it('a config file and a file named on the command line report both too', () => {
+    const dir = project('.env', `NPM_TOKEN=${NPM} GOOGLE_API_KEY=${GOOGLE}\n`);
+
+    const walked = scan(dir, { scanGlobal: false });
+    const named = scan(path.join(dir, '.env'));
+
+    expect(walked.map(f => f.patternId).sort()).toEqual(['google', 'npm']);
+    expect(named.map(f => f.patternId).sort()).toEqual(['google', 'npm']);
+  });
+
+  it('two credentials of one pattern on a line are two findings', () => {
+    const other = 'npm_' + 'Zx4Cv8Bn2Mq6Wr0Ty5Ui9Op3As7Df1Gh6Jk2L';
+    const dir = project('app.js', `const a = "${NPM}", b = "${other}";\n`);
+
+    const findings = scan(dir, { scanGlobal: false, retainValues: true });
+
+    expect(findings.map(f => f.patternId)).toEqual(['npm', 'npm']);
+  });
+
+  it('a known example beside a real credential is counted as hidden, not reported', () => {
+    const dir = project('app.js', `const ids = ["AKIAIOSFODNN7EXAMPLE", "${NPM}"];\n`);
+    const stats = newScanStats();
+
+    const findings = scan(dir, { scanGlobal: false }, stats);
+
+    expect(findings.map(f => f.patternId)).toEqual(['npm']);
+    expect(stats.placeholdersSuppressed).toBe(1);
+  });
+});
+
+// #410: the flag was set only under `--no-ignore`, and only for a path on the
+// default-ignore list, which `test-fixtures/` is not on.
+describe('scan --json: looksLikeFixture under a test-fixtures folder (#410)', () => {
+  const CLI = path.join(__dirname, '..', 'dist', 'cli.js');
+  const KEY = ['sk-proj-', 'M4N5B6V7C8X9Z1L2K3J4H5G6F7D8S9A1P2O3I4U5Y6T7'].join('');
+  const NPM = ['npm_', 'Qm7Rz2Lw9Xc4Vb6Nk1Ty8Hj3Gf5Ds0PaEuWi'].join('');
+  const LINE = `const k = "${KEY}";\n`;
+
+  /** A project and an empty home directory, so no file of this machine's home is read. */
+  function tree(files: Record<string, string>, homeFiles: Record<string, string> = {}): { dir: string; home: string } {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scan-fixture-')));
+    const dir = path.join(root, 'project');
+    const home = path.join(root, 'home');
+    for (const [base, set] of [[dir, files], [home, homeFiles]] as const) {
+      fs.mkdirSync(base);
+      for (const [rel, content] of Object.entries(set)) {
+        fs.mkdirSync(path.dirname(path.join(base, rel)), { recursive: true });
+        fs.writeFileSync(path.join(base, rel), content);
+      }
+    }
+    return { dir, home };
+  }
+
+  function scanJson({ dir, home }: { dir: string; home: string }, ...args: string[]) {
+    const run = spawnSync(process.execPath, [CLI, 'scan', ...args, '--json'], {
+      cwd: dir,
+      encoding: 'utf-8',
+      env: { ...process.env, HOME: home, USERPROFILE: home },
+    });
+    const doc = JSON.parse(run.stdout) as { findings: ScanFinding[]; summary: Record<string, unknown> };
+    return { status: run.status, doc, flags: Object.fromEntries(doc.findings.map(f => [f.file, f.looksLikeFixture])) };
+  }
+
+  it('is true for the finding under test-fixtures and false for the one outside it, and both are reported', () => {
+    const { status, doc, flags } = scanJson(tree({ 'test-fixtures/keys.ts': LINE, 'src/keys.ts': LINE }));
+
+    expect(flags).toEqual({ 'test-fixtures/keys.ts': true, 'src/keys.ts': false });
+    expect(status).toBe(1);
+    expect(doc.summary).toMatchObject({ total: 2, critical: 0, high: 2 });
+    // Only the flag tells the two apart: same fields, severity and confidence.
+    const [a, b] = doc.findings.map(f => ({ ...f, file: '', looksLikeFixture: null }));
+    expect(a).toEqual(b);
+  });
+
+  it('is true for every kind of finding, at any depth, and only for a folder of that exact name', () => {
+    const { flags } = scanJson(tree({
+      'packages/a/test-fixtures/deep/config.json': `{"key": "${KEY}"}\n`,
+      'test-fixtures/.mcp.json': JSON.stringify({ mcpServers: { s: { command: 'x', env: { NPM_TOKEN: NPM } } } }, null, 2),
+      'test-fixtures/store.p12': 'binary',
+      'test-fixtures/out.secretless-bundle': 'binary',
+      'my-test-fixtures/keys.ts': LINE,
+      'src/test-fixtures.ts': LINE,
+    }));
+
+    expect(flags).toEqual({
+      'packages/a/test-fixtures/deep/config.json': true,
+      'test-fixtures/.mcp.json': true,
+      'test-fixtures/store.p12': true,
+      'test-fixtures/out.secretless-bundle': true,
+      'my-test-fixtures/keys.ts': false,
+      'src/test-fixtures.ts': false,
+    });
+  });
+
+  it('is true when the folder, or a file in it, is the scan target, and stays false for a home-directory file', () => {
+    const made = tree({ 'test-fixtures/keys.ts': LINE }, { '.claude/CLAUDE.md': `key ${KEY}\n` });
+
+    expect(scanJson(made, 'test-fixtures').flags).toEqual({ 'keys.ts': true, '~/.claude/CLAUDE.md': false });
+    expect(scanJson(made, 'test-fixtures/keys.ts').flags).toEqual({ 'test-fixtures/keys.ts': true });
   });
 });

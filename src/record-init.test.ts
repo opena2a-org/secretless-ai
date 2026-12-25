@@ -24,6 +24,7 @@ import { REPO_ROOT } from './tape.test-support';
 
 const SCRIPT = 'docs/vhs/record-init.sh';
 const FIXTURE_SCRIPT = 'docs/vhs/setup-fixture.sh';
+const QUICK_START_CAPTURE = 'docs/captures/quick-start.txt';
 const CONTEXT_HOST = 'unix:///tmp/stand-in-docker.sock';
 const SIDECAR_WRITTEN = {
   tool: 'secretless-ai',
@@ -164,6 +165,7 @@ beforeEach(() => {
 
   write(path.join(repo, SCRIPT), read(SCRIPT), 0o755);
   write(path.join(repo, FIXTURE_SCRIPT), read(FIXTURE_SCRIPT), 0o755);
+  write(path.join(repo, QUICK_START_CAPTURE), 'what init prints\n');
   write(path.join(repo, 'package.json'), '{ "version": "0.0.0" }\n');
   write(path.join(repo, 'README.md'), README_BEFORE);
   write(path.join(repo, 'docs/vhs/docker/Dockerfile'), 'placeholder\n');
@@ -188,6 +190,15 @@ describe('docs/vhs/record-init.sh on the host', () => {
       `FIXTURE_SHA=${fixtureSha}`,
       'FIXTURE_UNCOMMITTED_CHANGES=0',
     ]));
+  });
+
+  it('passes the container the hash of the quick-start capture, a file the container does not mount', () => {
+    const result = record();
+    expect(result.status, result.stderr).toBe(0);
+    const run = dockerCalls().find(call => call[0] === 'run');
+    expect(run, 'docker run was called').toBeDefined();
+    const captureSha = createHash('sha256').update(fs.readFileSync(path.join(repo, QUICK_START_CAPTURE))).digest('hex');
+    expect(passedVariables(run!)).toContain(`QUICK_START_CAPTURE_SHA256=${captureSha}`);
   });
 
   it('passes the container the commit HEAD names when the build shown is the published one', () => {
@@ -396,6 +407,14 @@ describe('docs/vhs/record-init.sh inside the recording image (read from the scri
     const script = read(SCRIPT);
     expect(script).toContain('prerelease: env.PRERELEASE === "true",');
     expect(script).toContain('if [ "${PRERELEASE:-}" != "true" ] && [ "${PRERELEASE:-}" != "false" ]; then');
+  });
+
+  it('writes quickStartCaptureSha256 from the hash the host passed, and records no render without one', () => {
+    // src/recording-sidecar.test.ts reads the field by this name and passes a
+    // sidecar without it, so a renamed field would go unseen there.
+    const script = read(SCRIPT);
+    expect(script).toContain('quickStartCaptureSha256: env.QUICK_START_CAPTURE_SHA256,');
+    expect(script).toContain('if ! [[ "${QUICK_START_CAPTURE_SHA256:-}" =~ ^[0-9a-f]{64}$ ]]; then');
   });
 
   it('hashes the tape once, and writes that digest as scriptSha256 and tapeSha256, the two fields that name the tape', () => {

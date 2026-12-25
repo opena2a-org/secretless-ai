@@ -12,11 +12,13 @@ import * as path from 'path';
 import * as os from 'os';
 import type { BrokerConfig, BrokerStatus, BrokerRoutes, PidFileBrokerStatus, ResolveOffReason } from './types';
 import { BrokerServer, TOKEN_FILE, createAimClient } from './server';
+import { PolicyEngine } from './policy';
 import { parseJsonRefusingDuplicates } from './strict-json';
 import { AuditLogger } from './audit';
 import { GrantResolver } from './grant-resolver';
 import { EphemeralWorker, HttpsDownstreamCaller } from './worker';
 import { loadGrantConfig, type GrantConfig } from './grant-config';
+import { assertAgentCredentialFile } from './proxy';
 
 const SECRETLESS_DIR = path.join(os.homedir(), '.secretless-ai');
 const DEFAULT_PID_FILE = path.join(SECRETLESS_DIR, 'broker.pid');
@@ -134,6 +136,13 @@ export interface DaemonOptions {
    * `/grant` answers 404 when it does not.
    */
   grantFile?: string;
+  /**
+   * The file holding one agent's credential. With it, and a grant file, the broker serves the
+   * proxy route: `/g/<grant>/<path>` runs the request as an operation under that grant, for
+   * this agent. The file must exist at start and must not be readable by other users. It is
+   * read again on each proxied call. Left unset, `/g/` answers 404.
+   */
+  agentAtxFile?: string;
   /** Audit log path. */
   auditLog?: string;
   /** PID file path. */
@@ -161,6 +170,10 @@ export async function startDaemon(options?: DaemonOptions): Promise<BrokerServer
     );
   }
 
+  // Checked before the config directory, a PID file, a key or a token exists: a refused agent
+  // credential file leaves nothing behind.
+  if (options?.agentAtxFile !== undefined) assertAgentCredentialFile(options.agentAtxFile);
+
   fs.mkdirSync(SECRETLESS_DIR, { recursive: true, mode: 0o700 });
 
   // Check for existing daemon
@@ -173,8 +186,8 @@ export async function startDaemon(options?: DaemonOptions): Promise<BrokerServer
     fs.unlinkSync(pidFile);
   }
 
-  // Decided before the grant file loads, which can create the assertion key: a refused policy
-  // file leaves no key behind either.
+  // Decided before the grant file loads, which can create the assertion key: a named policy
+  // file that does not exist leaves no key behind.
   const resolve = resolveRoute(options);
 
   const config: BrokerConfig = {
@@ -187,13 +200,21 @@ export async function startDaemon(options?: DaemonOptions): Promise<BrokerServer
     tokenFile: options?.tokenFile ?? TOKEN_FILE,
   };
 
+  // The policy file is loaded and validated here, before the grant file: loadGrants() creates
+  // the broker assertion key and its .pub.json on first use, and a start refused for a policy
+  // file that cannot be applied must leave neither behind. A key left by a refused start would
+  // also be an existing key to the next one, which then prints no note to register it. The
+  // server loads the file again into its own engine when it starts (see BrokerServer.start).
+  if ('policyFile' in resolve) await new PolicyEngine({ policyFile: resolve.policyFile }).loadPolicies();
+
   // Loaded here, before the PID file is written and before a socket or token exists: a grant
   // file this build cannot apply stops the start with nothing left behind, for the reason a
-  // refused policy file does (see BrokerServer.start).
+  // refused policy file does.
   const grants = await loadGrants(options?.grantFile);
   const server = new BrokerServer(config, {
     ...(grants ? grantDependencies(config, grants) : {}),
     ...('off' in resolve ? { resolver: null, resolveOff: resolve.off } : {}),
+    ...(options?.agentAtxFile !== undefined ? { agentAtxFile: options.agentAtxFile } : {}),
   });
 
   // Write PID file before starting (TOCTOU protection via O_EXCL)
@@ -284,8 +305,14 @@ async function loadGrants(grantFile: string | undefined): Promise<GrantConfig | 
  * The audit logger and the AIM client are built here and handed to both the grant resolver
  * and the server, so a grant decision lands in the same log as every other broker event and
  * is checked against the same AIM the `/resolve` path asks.
+ *
+ * Exported for `broker try` (src/broker/try.ts), which builds its broker from the same
+ * dependencies on paths and a port of its own, without the PID file and signal handlers of
+ * `startDaemon`. Not part of the package's exports.
+ *
+ * @internal
  */
-function grantDependencies(
+export function grantDependencies(
   config: BrokerConfig,
   grants: GrantConfig,
 ): NonNullable<ConstructorParameters<typeof BrokerServer>[1]> {

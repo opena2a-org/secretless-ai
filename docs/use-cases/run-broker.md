@@ -5,6 +5,68 @@
 
 The broker is a local daemon that mediates credential access for one or more agents. Policy rules gate every resolve: agent ID, credential name, time window, rate limit, optional AIM trust score and capabilities.
 
+Each word the broker pages use is defined once in [Broker terms](broker-terms.md).
+
+## See one grant work first
+
+One command shows a grant work end to end on this machine. It needs only Node:
+
+```bash
+npx secretless-ai broker try
+```
+
+It makes a temporary folder with a test issuer key, a signed agent credential and a grant file. It starts the broker, a stand-in token endpoint and a stand-in API on loopback, each on a free port. Then it runs one grant through the broker's own grant path, prints what happened, stops everything and removes the folder. It does not use the broker's usual port or socket, and it does not read or write `~/.secretless-ai`, so a broker that is already running is left alone.
+
+This is the output of a real run:
+
+```
+  Secretless Broker: try
+
+  The stand-in answers are documented examples of the token exchange standard (RFC 8693), not recordings from a live identity provider.
+
+  Started on loopback, each on a free port:
+    broker                   127.0.0.1:56639
+    stand-in token endpoint  127.0.0.1:56637
+    stand-in API             127.0.0.1:56638
+
+  The agent asked for:
+    grant       grant://orders-db
+    operation   GET /orders?customer=c-123
+    agent       did:opena2a:agent:example/orders-reader
+    credential  signed by did:opena2a:authority:stand-in-issuer, trust level 4, capabilities orders:read
+
+  The broker signed an assertion and sent it to the stand-in token endpoint. Its claims:
+    iss           https://broker.example
+    sub           did:opena2a:agent:example/orders-reader
+    aud           http://127.0.0.1:56638
+    scope         orders.read
+    trust_class   orders:read
+    issuer_chain  did:opena2a:authority:stand-in-issuer
+    trust_level   4
+    iat           1796358887 (2026-12-04T04:34:47Z)
+    exp           1796359187 (2026-12-04T04:39:47Z)
+    jti           e35c79890bcbc53367db74fac11b91cb
+
+  The stand-in API answered (status 200):
+    {"orders":[{"id":1,"customer":"c-123","total":42}]}
+
+  The agent's side received the API's answer and nothing else. It did not receive the token.
+```
+
+In order, you see what the agent asked for, the claims of the assertion the broker signed and sent to the token endpoint, the API's answer, and what the agent's side received. The broker traded the agent's signed credential for a short-lived token and called the API with it. The token stayed with the broker: it is not printed, and the agent never held it.
+
+The saved output of another run is in [docs/captures/broker-try.txt](../captures/broker-try.txt). That run used the built CLI in a new temporary HOME, with no account and no real credential. Its output differs from the sample above only in the ports, the times and the jti, and the saved file shows the jti as a placeholder.
+
+To see a grant refused, run `npx secretless-ai broker try --replay-refusal`. The stand-in token endpoint gives its refusal, the command prints the refusal's words and the reason in the broker's audit log, the agent gets `403 {"error":"denied"}`, and the command exits 1.
+
+What this does not prove: no live identity provider is contacted. The stand-in answers from documented examples of the token exchange standard (RFC 8693). They are not recordings from a live provider, and the command was not checked against one. To use a real provider, write a grant file as [Grants](#grants-run-an-operation-without-handing-over-the-credential) shows.
+
+To run the broker for real, go on to [Start the broker](#start-the-broker) below, then [Grants](#grants-run-an-operation-without-handing-over-the-credential) and [Check a provider against the real system](#check-a-provider-against-the-real-system).
+
+To connect a real provider, [Add a provider and its binding to the grant file](broker-connect.md) adds one exchange provider and one binding to your grant file with `broker connect`, and leaves the file as it was when the result would not load.
+
+Next step for a real provider: [Check an exchange provider before you rely on it](broker-check.md) tests your own token endpoint and API with `broker check`.
+
 ## When do I need the broker?
 
 For most workflows you don't: `vault exec` (Tier 2) is enough. Reach for the broker when:
@@ -95,6 +157,7 @@ HTTP routes:
 | `GET` | `/status` | Uptime, request count, policy count, AIM state |
 | `POST` | `/resolve` | `{agentId, credentialName}` -> `{value}` or 403. Answers 404 until a policy file is loaded ([Write a policy](#write-a-policy)), and under `--no-resolve` |
 | `POST` | `/grant` | `{agentId, atx, grant, operation}` -> `{result}` or 403. Answers 404 until a grant file is loaded ([Grants](#grants-run-an-operation-without-handing-over-the-credential)) |
+| `GET`, `POST`, `PUT`, `PATCH`, `DELETE` | `/g/<grant>/<path>` | The request itself, run under the grant -> the API's status and body, or 403. Answers 404 unless a grant file is loaded and the broker was started with `--agent-atx` ([Point an agent's API base URL at the broker](#point-an-agents-api-base-url-at-the-broker)) |
 
 Both the HTTP port and a Unix socket at `~/.secretless-ai/broker.sock` accept the same routes. The socket is `0600`, same user only.
 
@@ -128,6 +191,7 @@ Supported constraints:
 - `rateLimit.maxPerMinute`: per agent + credential pair
 - `minTrustScore`: AIM-only, see below
 - `requireCapability`: AIM-only, see below
+- `scopeCheck`: `true` only. Denies when the credential gained a permission since its baseline, see [Deny a credential whose permissions grew](#deny-a-credential-whose-permissions-grew)
 
 A rule is refused if it names anything else, including a constraint this build
 cannot apply and a top-level field it does not read. The refusal names the key
@@ -156,14 +220,54 @@ resembles a policy field is refused (`x-constraints`, `x-effect`,
 applied while restricting nothing. Notes are dropped when the policy loads, so
 `broker status`, `/status` and the audit log never show them.
 
-`scopeCheck` was listed here until 0.22.1 and is no longer accepted. It never
-denied a request: the check compared an empty current-permission list against
-the baseline, so it could not observe an expansion. Enforcing it needs live
-permission discovery in the resolve path, which is tracked separately. A rule
-naming it is refused rather than silently ignored, so that a policy relying on
-it fails visibly instead of appearing enforced.
-
 Reload by restarting the daemon. Or pass `--policy-file <path>` on start to use a non-default location. A path named on the command line must exist.
+
+### Deny a credential whose permissions grew
+
+`"scopeCheck": true` allows a resolve only while the credential holds no permission that its stored baseline lacks. The broker asks the credential's provider what the credential can do now, compares the answer with the baseline, and sends the value only when nothing was added.
+
+Save the baseline first. This also accepts the current permissions as the new baseline after a change you meant:
+
+```bash
+npx secretless-ai scope discover GCP_DEPLOY_KEY
+```
+
+Then add the constraint to the rule:
+
+```json
+{
+  "id": "deploy-gcp",
+  "agentSelector": "deploy-*",
+  "credentialSelector": "GCP_DEPLOY_KEY",
+  "constraints": {
+    "rateLimit": { "maxPerMinute": 10 },
+    "scopeCheck": true
+  },
+  "effect": "allow"
+}
+```
+
+**A lookup that does not succeed denies.** The agent gets a 403, and no value, when:
+
+- the credential holds a permission the baseline lacks
+- the provider refuses the lookup, cannot be reached, or answers only in part
+- the provider has not answered within 5 seconds
+- no baseline is stored for the credential, or the stored one is of another provider
+- the value is not one of the three kinds the lookup knows, in the table below
+
+So while the provider is down, a rule with `scopeCheck` serves nothing. A credential that lost permissions is still served.
+
+| Credential | What the lookup needs where the broker runs |
+|------------|---------------------------------------------|
+| GCP service account key (JSON) | Nothing more |
+| HashiCorp Vault token (`hvs.` or `s.`) | `VAULT_ADDR` in the environment |
+| AWS access key ID of an IAM user | `AWS_SECRET_ACCESS_KEY` of that same key in the environment, and the user allowed `iam:ListAttachedUserPolicies`, `iam:GetPolicy` and `iam:GetPolicyVersion`. A key of a role is denied, because its policies cannot be listed this way |
+
+The lookup runs on every resolve and is not cached, so it adds the provider's response time to each one, and it authenticates to the provider with the credential. It runs after the rule's other constraints pass, and a resolve it denies counts toward `rateLimit`: set one to bound the calls an agent can cause.
+
+What the check does not see: it compares the permission names `scope discover` lists, which are a fixed set for each provider, and not every permission there is. For GCP they are the ones held on the key's own project. For AWS they come from the managed policies attached to the user, so a permission gained through an inline policy or a group, a wider `Resource`, or a removed `Condition` or `Deny` is not noticed.
+
+To see why a lookup fails, run `npx secretless-ai scope check <NAME>` with the broker's environment. It prints the provider's error, and what was added. For AWS it reports what it could read when a policy is refused, where the broker denies.
 
 ## Grants: run an operation without handing over the credential
 
@@ -210,6 +314,33 @@ Reload by restarting the daemon. Or pass `--policy-file <path>` on start to use 
 | `assertion` | The identity the broker signs under. `issuer` is the `iss` claim and `keyId` the `kid` of every assertion it sends to an identity provider. Optional `keyFile` moves the signing key; a relative path is resolved against the grant file's directory. |
 | `providers` | Identity providers by id. Each is an OAuth token endpoint that accepts an RFC 8693 token exchange with the broker's assertion as the subject token. `exchange` is the only mode with a provider in this version, and the endpoint must be `https` (`http` is accepted for a loopback address). |
 | `bindings` | One entry per grant. `match` is what the agent's verified credential must carry; `resolve` names the provider, the scope and lifetime of the token, and the `audience` the operation is sent to. A grant with no binding is denied. |
+
+A provider under `providers` names its token endpoint in one of two ways, and can authenticate the broker as a client:
+
+| Provider field | What it holds |
+|----------------|---------------|
+| `tokenEndpoint` | The URL of the token endpoint, as written. |
+| `adapter`, `adapterOptions` | In place of `tokenEndpoint`: the name of an adapter, and the options it builds the token endpoint URL from. A provider takes `tokenEndpoint` or `adapter`, not both. The URL the adapter builds takes the same checks as one written: `https`, or `http` to a loopback address. An adapter name or an option this version does not have stops the start. |
+| `clientId` | Optional. The client id the identity provider registered for the broker. With it, each exchange also carries `client_id` and a client assertion (RFC 7523): a JWT signed with the broker's assertion key, whose `iss` and `sub` are the client id, whose `aud` is the token endpoint URL, and which lives 60 seconds. Register the broker's public key for that client. Without `clientId`, the exchange carries no client authentication. The grant file holds no client secret. |
+
+The adapters in this version:
+
+| `adapter` | `adapterOptions` | Token endpoint it builds |
+|-----------|------------------|--------------------------|
+| `okta` | `orgUrl` (required), `authorizationServerId` (optional) | `<orgUrl>/oauth2/v1/token`, or `<orgUrl>/oauth2/<authorizationServerId>/v1/token` |
+
+```json
+{
+  "orders-idp": {
+    "mode": "exchange",
+    "adapter": "okta",
+    "adapterOptions": { "orgUrl": "https://example.okta.com" },
+    "clientId": "<the client id registered for the broker>"
+  }
+}
+```
+
+Step by step, with what the broker sends, how it authenticates as a client, and the output of a real exchange and of a refusal: [Connect the broker to your identity provider: the token exchange](broker-exchange.md).
 
 Start the broker. The `Grants:` and `Public key:` rows report what was loaded:
 
@@ -262,7 +393,7 @@ The response carries the downstream status and body, and nothing about where it 
 Before the call is made, the broker checks, in order:
 
 1. The credential's signature, expiry, issuer and revocation against `trust`.
-2. With `--aim-url`, that AIM does not report the agent as unverified.
+2. With `--aim-url`, that AIM answers for the agent and reports it as verified. An agent AIM answers 404 for is denied, and so is every request AIM gives no usable answer for.
 3. The binding's `match` predicates against the verified credential. A version 1.0 credential is denied here: its signature does not cover the capabilities and OASB level that bindings match on.
 
 Every denial is the same `403 {"error":"denied"}`, so an agent learns nothing about the policy from it. The reason is in the audit log, in the request's `grant` event. The `grant` event holds the reason as a code that names the check that decided, such as `atx-revoked` or `policy-trust-class-missing` (`GRANT_AUDIT_REASONS` in `src/broker/types.ts` lists every code). The `grant` event names the agent by its verified DID once the credential verifies; before that, the `grant` event holds the agent id only when it is a DID. The `grant` event holds the grant only when the grant file names it, and holds `unparsed:<length>` in place of any other agent id or grant. A request the broker cannot parse gets a 400 that says what is missing.
@@ -272,24 +403,105 @@ Things to know:
 - The grant file is read at start. Restart the broker after any edit, including adding an agent to `crl.entries`.
 - A file the broker cannot apply as written stops the start with the reason: a key it does not read, a repeated key, a misspelled predicate, an OASB floor it cannot rank. It does not start without the part it could not read.
 - A binding whose `providerId` is not under `providers` loads, and every request for that grant is denied. The audit log records `provider-not-registered`.
+- A token endpoint that refuses the exchange is recorded by the `error` code of its answer. The agent gets the same `403 {"error":"denied"}`, and the answer's description and error page are not recorded or shown anywhere:
+  - `provider-refused-client`: `invalid_client`. The endpoint did not accept the broker as a client. Check `clientId`, and that the broker's public key is registered for that client.
+  - `provider-refused-grant`: `invalid_grant`. The endpoint did not accept the broker assertion. Check that it trusts the broker's public key and `assertion.issuer`.
+  - `provider-refused-scope`: `invalid_scope` or `invalid_target`. The endpoint does not grant the binding's `scope` or `audience` to this client.
+  - `provider-refused`: any other code, or none.
+  A token endpoint that cannot be reached, or that answers with no token, is recorded as `provider-error`.
 - `broker status` does not report grants. The two start lines above are where the loaded counts appear.
+
+## Check a provider against the real system
+
+`broker check` tells you whether a provider in the grant file works, from the answers of the provider and the API themselves. It takes the provider's binding from the grant file, exchanges a broker assertion at the provider's token endpoint as a grant would, and makes one `GET` on the binding's `audience` with the token it got:
+
+```bash
+npx secretless-ai broker check orders-idp --path /orders
+```
+
+```
+  ok: orders-idp exchanged the broker assertion for a token (expires in 300 s), and https://api.orders.example.com answered 200. The provider's log shows this check as did:opena2a:agent:example/broker-check.
+```
+
+| Option | What it does |
+|--------|--------------|
+| `<id>` | The provider to check, by its id under `providers`. |
+| `--grant <grant://name>` | The binding to check. Needed when several bindings name the provider; the refusal without it lists their grants. |
+| `--path <path>` | The path of the `audience` the `GET` is made on, starting with one `/`. Default `/`. A path that would leave the audience's origin, such as `//other.example/x`, is refused before any request. |
+| `--grant-file <path>` | The grant file. Default `~/.secretless-ai/broker-grants.json`. |
+
+The check needs no running broker and changes nothing. Its one API call is a `GET`. It writes no file: it refuses a grant file whose assertion key does not exist yet rather than create one. It writes nothing to the broker's audit log. The provider's own log is where a check shows: every check's assertion has the `sub` `did:opena2a:agent:example/broker-check`, the binding's `match.trustClass` as `trust_class`, the binding's `match.minTrustLevel` (or 0) as `trust_level`, and an empty `issuer_chain`. That is what the least trusted agent the binding admits would send.
+
+`ok:` is printed only when both answers were good: the provider gave a token, and the API answered 2xx. The command exits 0 then, 1 on a `failed:` line, and 2 on an argument it cannot act on, before any request. No token, assertion or API response body is printed; of the API's answer you see only its status.
+
+| Line | What to look at next |
+|------|----------------------|
+| `failed: <id> could not be reached at <tokenEndpoint> (connection refused)`, or `(timeout)` | The provider's `tokenEndpoint` (or `adapterOptions`) in the grant file, and that this machine can reach it. |
+| `failed: <id> refused the client (invalid_client).` | The provider's `clientId`, and that the broker's public key is registered with the provider for that client. |
+| `failed: <id> refused the broker assertion (invalid_grant).` | That the provider trusts `assertion.issuer` and the broker's public key, that it accepts the binding's `audience`, and that this machine's clock is right. |
+| `failed: <id> refused the scope (invalid_scope).` | The binding's `scope`: the provider must grant it to this client. |
+| `failed: <id> refused the exchange (status <status>).` | Any other refusal, by its status and `error` code if it has one. Find the request in the provider's log by its `sub`. |
+| `failed: <audience> answered <status> to the issued token.` | The binding's `audience` and `scope`: the token was issued, and the API did not accept it for that path. A 404 can mean only that `--path` names nothing; give a path the API serves. |
+
+## Publish the broker's keys at its issuer URL
+
+Registering the public key by hand works for an identity provider that stores a key. One that trusts the broker by its issuer URL reads two files from that URL instead: a discovery document that says where the keys are, and the key set. `broker issuer export` writes both from the grant file and the signing key:
+
+```bash
+npx secretless-ai broker issuer export --out ./issuer-site
+```
+
+```
+
+  Secretless Broker: issuer export
+
+  Grant file:    /Users/you/.secretless-ai/broker-grants.json
+  Issuer:        https://broker.example.com
+  Current key:   broker-key-1
+  Previous key:  none on record
+
+  Publish each file at its URL, unchanged:
+
+    /Users/you/issuer-site/.well-known/openid-configuration
+      https://broker.example.com/.well-known/openid-configuration
+    /Users/you/issuer-site/.well-known/jwks.json
+      https://broker.example.com/.well-known/jwks.json
+
+```
+
+Step by step, with the files it writes, a key change and its refusals: [Publish the broker's discovery document and key set](broker-issuer-export.md).
+
+The command loads the grant file as `broker start` does (`--grant-file <path>` names another than the default), writes the two files, and serves nothing. Publish `issuer-site/.well-known/` on the host of `assertion.issuer`, so that each file answers at the URL printed under it. The files hold public keys only.
+
+The export is refused, and writes nothing, when `assertion.issuer` is not an `https` URL, or carries a user name, a password, a query, a fragment or a trailing slash. A verifier compares the `iss` of an assertion with the issuer character for character. The broker itself still starts with such an issuer.
+
+### Change the signing key
+
+1. Put the new key in the key file, or delete the key file to have the broker create one, and give the new key a new `assertion.keyId` in the grant file.
+2. Restart the broker. It finds the new key and keeps the old public key beside the key file, in `broker-assertion.key.previous.pub.json`, with the time.
+3. Run `broker issuer export` again.
+4. Publish both files.
+
+For 24 hours from the restart the key set holds both keys, so an assertion the old key signed verifies until it expires. An export made after that holds the current key alone, so export and publish once more to take the old key down. The export is refused when the key changed and `assertion.keyId` did not: a verifier finds a key by its id, and one that holds the old key under that id refuses the new key's assertions.
+
+If the old key may have been exposed, do not publish it. Whoever holds it could sign as the broker for as long as it is in the key set:
+
+```bash
+npx secretless-ai broker issuer export --out ./issuer-site --no-previous
+```
+
+The key set then holds the current key alone, and an assertion the old key signed stops verifying once the files are published. The output says that the previous key was left out. Its file is kept.
 
 ## AIM-connected mode
 
 If you run an AIM server and want trust-score / capability policy constraints to work:
 
 ```bash
-export SECRETLESS_AIM_TOKEN=<bearer-token>
-npx secretless-ai broker start --aim-url https://aim.oa2a.org
+npx secretless-ai secret set SECRETLESS_AIM_TOKEN
+npx secretless-ai run --only SECRETLESS_AIM_TOKEN -- npx secretless-ai broker start --aim-url https://aim.oa2a.org
 ```
 
-Or on the flag:
-
-```bash
-npx secretless-ai broker start --aim-url https://aim.oa2a.org --aim-token <bearer-token>
-```
-
-Prefer the env var: CLI tokens are visible in `ps aux`.
+`secret set` asks for the token with input hidden (or reads it from a pipe), and `run --only` gives it to the broker in its environment. `--aim-token` also takes the token, but a value on the command line shows in `ps aux` and stays in shell history.
 
 Check AIM wiring:
 
@@ -307,9 +519,13 @@ Three possible AIM states:
 |--------|---------|
 | `not configured` | `--aim-url` was not passed |
 | `configured (reachable)` | AIM responded to `/health` at startup |
-| `configured (unreachable)` | `--aim-url` set but AIM did not respond. Trust-score / capability constraints will never be satisfied until AIM comes back |
+| `configured (unreachable)` | `--aim-url` set but AIM did not respond. Trust-score / capability constraints will never be satisfied, and every grant is denied, until AIM comes back |
+
+With `--aim-url` set, every grant is denied while AIM cannot answer for the agent: when it does not answer, times out, answers 5xx or a 4xx other than 404, or sends a body the broker cannot read as the agent's identity. `broker start` prints `Grants are denied until AIM answers.` under the `AIM:` row when AIM did not answer at start. `/resolve` is not changed: it decides as with no identity.
 
 If AIM returns 4xx on agent identity lookups (typically 401 from a missing or bad token), an `aim_auth_error` event lands in `~/.secretless-ai/broker-audit.log` with the status and URL. Check the audit log if your trust-score rules appear to never match.
+
+Every grant refused while AIM is down or does not know the agent, how to recognise each case and the step that fixes it: [Grants checked against AIM](broker-aim-grants.md).
 
 ## Audit log
 
@@ -336,6 +552,9 @@ A `resolve` record holds the `agentId` as sent only when it is at most 128 bytes
 | `aim-unauthorized`, `aim-forbidden` | AIM answered 401 or 403 to the broker (`aim_auth_error`) | The `--aim-token` value |
 | `aim-not-found` | AIM answered 404: it holds no agent by the id the broker looked up (`aim_auth_error`) | The agent's registration in AIM, and the `agentId` the agent sends |
 | `aim-rate-limited`, `aim-client-error` | AIM answered 429, or another 4xx (`aim_auth_error`) | AIM's own log for the request |
+| `aim-agent-unknown` | AIM answered 404 for the agent, and the grant was denied (`grant`) | The agent's registration in AIM |
+| `aim-lookup-unavailable` | AIM gave no usable answer for the agent, and the grant was denied (`grant`) | The `aim_auth_error` or `aim_unreachable` records beside it, and `npx secretless-ai broker status` |
+| `proxy-agent-credential-unreadable` | A call to `/g/<grant>/...` came, and the broker could not read the agent's credential from the `--agent-atx` file; the call was refused with a 503 (`proxy`) | `ls -l <the --agent-atx path>`: the file must exist, hold the credential as one JSON object, and be readable by you only ([Point an agent's API base URL at the broker](#point-an-agents-api-base-url-at-the-broker)) |
 | `scanner-unavailable-resolve`, `scanner-unavailable-grant` | The duplicate-member scanner (`@opena2a/atx-verify`) did not load, and the request was refused with a 503 (`error`) | Run `node -e "import('@opena2a/atx-verify').then(() => console.log('ok'))"` where the broker runs: it prints the loader's message |
 | `rule-allow`, `rule-deny` | The rule named in `policyId` allowed or denied (`resolve`) | That rule in your policy file |
 | `rule-default-deny` | No allow rule matched (`resolve`) | [Write a policy](#write-a-policy) |
@@ -344,6 +563,9 @@ A `resolve` record holds the `agentId` as sent only when it is at most 128 bytes
 | `rule-trust-score-below-minimum` | The agent's AIM trust score is below the rule's `minTrustScore` (`resolve`) | The agent's trust score in AIM |
 | `rule-capability-missing` | The agent's AIM capabilities lack the rule's `requireCapability` (`resolve`) | The agent's capabilities in AIM |
 | `rule-rate-limit-exceeded` | The agent read the name more times in a minute than the rule's `rateLimit` allows (`resolve`) | The rule's `rateLimit` |
+| `rule-scope-expanded` | The rule sets `scopeCheck`, and the credential holds a permission its baseline lacks (`resolve`) | `npx secretless-ai scope check <NAME>` lists what was added |
+| `rule-scope-no-baseline` | The rule sets `scopeCheck`, and no baseline of the credential's provider is stored (`resolve`) | `npx secretless-ai scope list` |
+| `rule-scope-lookup-failed`, `rule-scope-lookup-timed-out` | The rule sets `scopeCheck`, and the provider gave no complete answer, or none within 5 seconds (`resolve`) | [Deny a credential whose permissions grew](#deny-a-credential-whose-permissions-grew) |
 | `credential-not-found` | The policy allowed the request, and the store holds no value for the name; the agent got a 404 (`resolve`) | `npx secretless-ai secret list` lists the names the store holds |
 | `backend-error` | The store failed while reading the name; the agent got a 500 (`resolve`) | `npx secretless-ai secret show <NAME>` reads that name from the same store on your terminal and prints the store's error there. It never prints the value |
 | `credential-requested`, `credential-granted`, `credential-denied`, `credential-expired-after-use`, `credential-expired-unused`, `credential-revoked`, `credential-rotated`, `credential-leak-detected` | An application that embeds `CredentialEventEmitter` emitted the event of that type | That application |
@@ -383,6 +605,62 @@ Denied requests return HTTP 403 with a reason:
 ```json
 {"error":"Access denied","reason":"No matching allow rule (default deny)"}
 ```
+
+## Point an agent's API base URL at the broker
+
+`/grant` asks the agent to build a request its API client never sends. The proxy route takes that step away: the agent keeps calling its API the way it always has, and only the base URL changes. A call to `/g/<grant>/<path>` runs as an operation under `grant://<grant>`, with the checks, the audit record and the denial of `/grant`. The broker is the one place that holds the credential and adds it.
+
+Put the agent's signed ATX credential in a file that only you can read, and name it at start, beside a grant file ([Grants](#grants-run-an-operation-without-handing-over-the-credential)):
+
+```bash
+chmod 600 ~/.secretless-ai/agent.atx.json
+npx secretless-ai broker start --agent-atx ~/.secretless-ai/agent.atx.json
+```
+
+The start screen prints one more row when the route is on:
+
+```
+  Proxy:        on, http://127.0.0.1:19421/g/<grant>/
+```
+
+The agent's API base URL is then `http://127.0.0.1:19421/g/<grant>`, and the bearer token it sends is the broker token:
+
+```bash
+TOK=$(cat ~/.secretless-ai/broker.token)
+curl -s -H "Authorization: Bearer $TOK" \
+  "http://127.0.0.1:19421/g/orders-db/orders?customer=c-123"
+```
+
+```json
+{"rows":[{"id":1,"customer":"c-123","total":42}]}
+```
+
+With the grant file above, the API at `https://api.orders.example.com` received `GET /orders?customer=c-123` with the scoped token, and the agent received the API's status and body. For an agent that reads its settings from the environment, set the variable its client reads the base URL from to `http://127.0.0.1:19421/g/orders-db`, and the one it reads its API key or bearer token from to the content of `~/.secretless-ai/broker.token`. Each start of the broker writes a new token.
+
+How a request becomes an operation:
+
+| Part of the request | What the broker does with it |
+|---------------------|------------------------------|
+| `Authorization: Bearer <broker token>` | Checked as on every route. Without it the answer is 401. It is never sent to the API |
+| `<grant>`, the first segment after `/g/` | The grant `grant://<grant>`, as written. A grant the grant file does not name is denied |
+| Method | `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. Any other answers 405 |
+| The path after the grant | The operation's path, `/` when there is none. A path that would leave the binding's `audience` is denied and nothing is sent |
+| Query | The operation's query. A parameter that appears twice answers 400 |
+| Body | Sent on as JSON. The request must carry `Content-Type: application/json`, or the answer is 415. A body that repeats a member, or is not JSON, answers 400. The limit is 64 KB |
+
+What is not forwarded:
+
+- **Request headers.** No header the agent sends reaches the API, `Authorization`, `Cookie` and `X-Api-Key` included. The broker builds the request's headers itself: `Authorization` with the scoped token, `Accept: application/json`, and `Content-Type: application/json` when there is a body.
+- **Bodies that are not JSON.** A form, a file upload or plain text is refused with a 415 and not sent.
+- **Response headers.** The answer carries the API's status and body and none of its headers. A body the broker could read as JSON comes back as `application/json`, and any other as `text/plain`. Streamed and binary responses are not supported.
+
+Things to know:
+
+- One broker serves one agent through this route: the agent whose credential is in the `--agent-atx` file. Other agents keep using `/grant`.
+- The file must exist at start and must not be readable or writable by other users, or the broker does not start. It is read again on each call, so a renewed credential written to the same path is used without a restart. When a call finds the file missing, open to other users, or not a credential, the answer is a 503 and the audit log records `proxy-agent-credential-unreadable`.
+- A denial is `403 {"error":"denied"}`, as on `/grant`, with the reason in the audit log's `grant` event. A 403 that the API itself answers comes back with the API's body.
+- Without `--agent-atx`, or without a grant file, `/g/` answers 404. With `--agent-atx` and no grant file, the start screen prints `Proxy: off, no grant file`.
+- `broker status` does not report the route. The `Proxy:` row of the start screen is where it appears.
 
 ## Stop
 

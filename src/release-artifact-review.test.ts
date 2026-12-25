@@ -8,17 +8,16 @@ import {
   POISONED_DIST_FILE,
   REPO_ROOT,
   SCRIPT,
-  advisoryReadOf,
   buildTarball,
   buildUstarTgz,
   expectDeprecatedDependencyCaught,
   expectSingleFailure,
   fixturePackageJson,
   healthyFiles,
-  notMeasuredReason,
   preconditionsOf,
   relocatedScript,
   runReview,
+  stubbedAdvisoryRead,
   tmpRoot,
   type Run,
 } from "./release-artifact-review.test-support";
@@ -43,18 +42,14 @@ import {
  * Deliberately absent here: any read of `CI` or `GITHUB_ACTIONS`. The tag
  * push that publishes is made on a machine where those variables are unset,
  * so a tolerance conditioned on them would exempt the publish path itself. A
- * precondition on the own-tarball run is a test failure in every environment,
- * with one exception conditioned on GH_TOKEN instead: on a run with no token,
- * advisoryReadOf holds consumer-closure's advisories read on this machine, so
- * it spends none of the per-address rate limit unauthenticated reads share,
- * and the read that failed to fetch is reported as not measured. Where the
- * read can be neither sent with a token nor held, the cases that reach it are
- * skipped with a note that says why: no case sends the read without a token,
- * so a refusal (HTTP 403 or 429) fails the case like any other precondition.
- * That exempts no release: the script's verdict is unchanged, and the release
- * `review` job runs it with GH_TOKEN set. The deprecated-dependency case takes
- * no exception: the script keeps the deprecation it found when the advisories
- * read after it fails.
+ * precondition on the own-tarball run is a test failure in every environment.
+ *
+ * The two cases that reach consumer-closure's GitHub advisories read (the
+ * deprecated dependency and the delivered tree) have it answered by
+ * stubbedAdvisoryRead, so they need neither GH_TOKEN nor api.github.com, and
+ * an unauthenticated read refused with HTTP 403 or 429 cannot fail them. Each
+ * asserts the stub was read, so a review that stopped reaching it fails. The
+ * real read is the release `review` job's, which runs with GH_TOKEN set.
  */
 
 /** The checks whose verdict needs no network reading. */
@@ -76,8 +71,7 @@ const PRECONDITION_REMEDY: Record<string, string> = {
   "global-install-smoke":
     "registry access (there is no command; restore network to the npm registry)",
   "credential-scan": "npm ci --ignore-scripts",
-  "consumer-closure":
-    "registry and GitHub API access (set GH_TOKEN for authenticated advisory reads)",
+  "consumer-closure": "registry access (the GitHub advisories read is stubbed)",
 };
 
 const BROKEN_CLI = [
@@ -407,10 +401,9 @@ describe("each blocking class is caught by name, and the delivered tree passes",
   it(
     "a dependency on a deprecated hackmyagent version is caught by consumer-closure",
     { timeout: 600_000 },
-    async (ctx) => {
+    () => {
       // The review reaches the advisories read after the deprecation probes.
-      const read = await advisoryReadOf();
-      if (read.mode === "skip") return ctx.skip(read.note);
+      const advisories = stubbedAdvisoryRead();
 
       // Named at test time from the registry's own answer: the version the script
       // probes (KNOWN_DEPRECATED, read from its source so the two cannot drift) must
@@ -444,12 +437,14 @@ describe("each blocking class is caught by name, and the delivered tree passes",
       };
       const run = reviewOf("poison-deprecated", () =>
         runReview(["--tarball", buildTarball("poison-deprecated.tgz", files)], {
-          env: read.env,
+          nodeArgs: advisories.nodeArgs,
         }),
       );
-      // The deprecation is found before the advisories read, so a read that
-      // was held or refused leaves the check failed, not a precondition.
       expectDeprecatedDependencyCaught(run, `hackmyagent@${version}`);
+      expect(
+        advisories.urlsRead().join("\n"),
+        "the advisories read reached the stub",
+      ).toMatch(/\/repos\/[^/]+\/hackmyagent\/security-advisories\?/);
     },
   );
 
@@ -490,13 +485,12 @@ describe("each blocking class is caught by name, and the delivered tree passes",
   );
 
   it(
-    "the tarball packed from the delivered tree passes every no-network check, with no precondition but consumer-closure's advisories read held on a run with no GH_TOKEN",
+    "the tarball packed from the delivered tree passes every no-network check, with no precondition, its advisories read answered by a stub",
     { timeout: 600_000 },
-    async (ctx) => {
+    () => {
       // The delivered tree's closure holds own copies, so the review reaches
       // the advisories read.
-      const read = await advisoryReadOf();
-      if (read.mode === "skip") return ctx.skip(read.note);
+      const advisories = stubbedAdvisoryRead();
 
       const packDir = fs.mkdtempSync(path.join(tmpRoot, "pack-"));
       const pack = spawnSync(
@@ -514,24 +508,13 @@ describe("each blocking class is caught by name, and the delivered tree passes",
         pack.stdout.trim().split("\n").pop()!,
       );
 
-      const run = runReview(["--tarball", tarball], { env: read.env });
+      const run = runReview(["--tarball", tarball], {
+        nodeArgs: advisories.nodeArgs,
+      });
 
       // A check that could not run here is a test failure: the publish path
       // itself runs outside CI, so an unrunnable check must surface loudly.
-      // The one exception is an advisories read held with no GH_TOKEN,
-      // reported as not measured (see notMeasuredReason).
-      let closureNotMeasured = false;
       for (const { check, detail } of preconditionsOf(run)) {
-        const reason = notMeasuredReason(
-          { check, detail },
-          process.env,
-          read.mode === "held",
-        );
-        if (reason !== null) {
-          console.log(`check ${check}: not measured: ${reason}`);
-          closureNotMeasured = true;
-          continue;
-        }
         expect.fail(
           `check ${check} hit a precondition on the delivered tarball: ${detail}. ` +
             `Satisfy it with: ${PRECONDITION_REMEDY[check] ?? "see the check output above"}`,
@@ -544,15 +527,18 @@ describe("each blocking class is caught by name, and the delivered tree passes",
         );
       }
 
+      expect(
+        advisories.urlsRead().length,
+        "advisories reads that reached the stub",
+      ).toBeGreaterThan(0);
+
       // consumer-closure may pass or fail — a fail names a nested own copy that
       // blocks the release job until it is replaced; it is not a defect of this
       // script.
-      if (!closureNotMeasured) {
-        expect(
-          ["pass", "fail"],
-          `consumer-closure is ${run.census["consumer-closure"]}`,
-        ).toContain(run.census["consumer-closure"]);
-      }
+      expect(
+        ["pass", "fail"],
+        `consumer-closure is ${run.census["consumer-closure"]}`,
+      ).toContain(run.census["consumer-closure"]);
       expect(
         ["pass", "fail"],
         `npm-audit is ${run.census["npm-audit"]}`,

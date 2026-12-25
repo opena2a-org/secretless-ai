@@ -1,7 +1,7 @@
 import * as path from 'path';
 import { isKeychainAvailable, isKeychainLikely, isOnePasswordAvailable, isOnePasswordLikely, createBackend, effectiveBackendName } from '../backends/factory';
 import { isGCPAvailable } from '../backends/gcp-sm';
-import { readBackendConfig, writeBackendConfig, resolveBackendType, readCacheTtl, writeCacheTtl, parseDuration, formatTtl } from '../backends/config';
+import { readConfiguredBackend, writeBackendConfig, resolveBackendType, readCacheTtl, writeCacheTtl, parseDuration, formatTtl, unsupportedBackend, describeUnsupportedBackend, notReadLine, UnsupportedBackendError } from '../backends/config';
 import { clearCacheFile } from '../backends/cache';
 import { migrateSecrets } from '../backends/migrate';
 import type { MigrateResult } from '../backends/migrate';
@@ -9,7 +9,7 @@ import type { SelectableBackendType } from '../backends/config';
 import { nearestMatch } from '../near-miss';
 import { escapeForDisplay } from '../display-safe';
 import { EXIT_USAGE } from '../argv';
-import { CLI_BARE } from './utils';
+import { CLI_BARE, formatCommandError } from './utils';
 
 /**
  * The subcommands each dispatcher answers to, named once so the refusal below
@@ -223,8 +223,16 @@ export async function runBackend(args: string[]): Promise<number> {
     // The store secrets were kept in until now, as `migrate --from` names it:
     // the configured backend or, with none configured, the platform keychain
     // the default upgrades to (#34) or the local file. Read before the write.
-    const configured = readBackendConfig();
-    const previous: SelectableBackendType = configured ?? (effectiveBackendName('local') === 'local' ? 'local' : 'keychain');
+    //
+    // `backend set` is the way out of a config naming a backend this version
+    // does not implement, so it does not refuse it: it replaces it. That store
+    // is not one `migrate` can name, so no migrate line is offered, and the
+    // line says what is left behind.
+    const configured = readConfiguredBackend();
+    const left = unsupportedBackend();
+    const previous: SelectableBackendType | undefined = configured.kind === 'supported'
+      ? configured.type
+      : left ? undefined : (effectiveBackendName('local') === 'local' ? 'local' : 'keychain');
     writeBackendConfig(type);
     // The value cache is one file keyed by entry name alone, holding what was
     // read from the backend configured until now. Left in place, a read
@@ -236,7 +244,9 @@ export async function runBackend(args: string[]): Promise<number> {
     console.log('  Run `npx secretless-ai protect-mcp` to re-protect MCP servers with the new backend.');
     // Both names given: bare `migrate` prints only its usage line. Not offered
     // when the store is the one used until now, which `migrate` refuses.
-    if (previous !== type) {
+    if (left) {
+      console.log(`  The config named ${describeUnsupportedBackend(left)}: its secrets were not read and are not migrated.\n`);
+    } else if (previous !== type) {
       console.log(`  Or use \`npx secretless-ai migrate --from ${previous} --to ${type}\` to migrate existing secrets.\n`);
     } else {
       console.log();
@@ -253,8 +263,14 @@ export async function runBackend(args: string[]): Promise<number> {
   // never triggers Touch ID or a "1Password Access Requested" dialog. Run
   // `npx secretless-ai backend set <type>` to invoke the active probe when
   // the user actually wants to switch.
-  const current = resolveBackendType();
-  const configFile = readBackendConfig();
+  //
+  // A config naming a backend this version does not implement is shown as
+  // that, with every other line still read; the exit code is 1, as no
+  // current backend could be named (#182).
+  const unsupported = unsupportedBackend();
+  const current = unsupported ? undefined : resolveBackendType();
+  const configured = readConfiguredBackend();
+  const configFile = configured.kind === 'supported' ? configured.type : undefined;
   const kc = isKeychainLikely();
   const op = isOnePasswordLikely();
 
@@ -265,15 +281,18 @@ export async function runBackend(args: string[]): Promise<number> {
   // authorization, the local encrypted file does neither (#111). Only the
   // unconfigured default is upgraded; `backend set local` is honoured (#327),
   // so this line names the command that selects the file.
-  const effective = effectiveBackendName(current);
+  const effective = current === undefined ? undefined : effectiveBackendName(current);
 
   console.log('\n  Secretless Backend\n');
-  if (effective !== current) {
+  if (unsupported) {
+    console.log(`  Current:      ${describeUnsupportedBackend(unsupported)}`);
+  } else if (effective !== current) {
     console.log(`  Current:      ${effective}  (default, because a platform keychain is available; \`${CLI_BARE} backend set local\` selects the encrypted file)`);
   } else {
     console.log(`  Current:      ${effective}${configFile ? '' : ' (default)'}`);
   }
-  console.log(`  Config file:  ${configFile ?? '(not set)'}`);
+  console.log(`  Config file:  ${unsupported ? unsupported.name === '' ? '(empty)' : escapeForDisplay(unsupported.name) : configFile ?? '(not set)'}`);
+  if (unsupported) console.log(`  Not read:     ${notReadLine(unsupported, 'secret store not read')}; every secret command refuses it`);
   console.log(`  Keychain:     ${kc.available ? 'likely available' : 'unavailable'} (${kc.message})`);
   console.log(`  1Password:    ${op.available ? 'likely available' : 'unavailable'} (${op.message})`);
   const vaultAddr = process.env.VAULT_ADDR;
@@ -292,7 +311,7 @@ export async function runBackend(args: string[]): Promise<number> {
   console.log('    npx secretless-ai backend list             List all stored entries');
   console.log('    npx secretless-ai backend purge            Delete all entries (--yes to confirm)');
   console.log();
-  return 0;
+  return unsupported ? 1 : 0;
 }
 
 /**
@@ -350,6 +369,17 @@ export async function runMigrate(args: string[]): Promise<number> {
   if (fromType === toType) {
     console.error(`\n  Source and destination backends are the same: ${fromType}\n`);
     return EXIT_USAGE;
+  }
+
+  // `migrate` copies secrets and then rewrites the configured backend. With a
+  // config naming a backend this version does not implement, the store the
+  // user chose is not one it can read from or name as `--from`, and the
+  // rewrite would replace that choice with `--to` without a word: refused,
+  // nothing copied, nothing written (#182).
+  const unsupported = unsupportedBackend();
+  if (unsupported) {
+    console.error(formatCommandError(new UnsupportedBackendError(unsupported)));
+    return 1;
   }
 
   // Validate vault env vars before attempting migration
@@ -506,6 +536,20 @@ export function runCache(args: string[]): number {
   // platform keychain, which DOES prompt. Keying this off the configured value
   // printed "Not needed (local backend has no auth prompts)" on a machine whose
   // secrets were going to the keychain — advice that was exactly backwards.
+  const unsupported = unsupportedBackend();
+  if (unsupported) {
+    // The TTL is read from the config file and is shown; whether the cache
+    // applies depends on the backend, which is not read. Exit 1: not a pass.
+    console.log('\n  Secret Cache\n');
+    console.log(`  Backend:  ${describeUnsupportedBackend(unsupported)}`);
+    console.log(`  TTL:      ${formatTtl(ttl)}${ttl <= 0 ? ' (disabled)' : ''}`);
+    console.log(`  Status:   ${notReadLine(unsupported, 'not known, whether the cache applies was not read')}`);
+    console.log('\n  Commands:');
+    console.log('    secretless-ai cache ttl <duration>  Set cache TTL (5m, 1h, 1d, off)');
+    console.log('    secretless-ai cache clear           Clear cached secrets');
+    console.log();
+    return 1;
+  }
   const backendType = effectiveBackendName(resolveBackendType());
   const needsCache = backendType.startsWith('keychain') || backendType === '1password';
 

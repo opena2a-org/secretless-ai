@@ -10,7 +10,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as os from 'os';
 import { CREDENTIAL_PATTERNS, type CredentialPattern } from './patterns';
-import { maskCredentials } from './line-mask';
+import { maskCredentials, credentialUnderMarker } from './line-mask';
 
 export interface HistoryFinding {
   /** Display path with ~ for home directory */
@@ -203,15 +203,20 @@ function withoutRedactedMarkers(line: string): string {
 
 /**
  * Check a single line against all patterns, a value already redacted aside.
- * Returns the first matching pattern or null.
+ * Returns the first matching pattern or null. When the preview's marker over
+ * that pattern's match names another credential pattern, as one PyPI marker
+ * covers a PyPI token whose body holds a Hugging Face token shape, the line is
+ * named for the marker's pattern, as `scan` names it (#459).
  */
 function matchLine(rawLine: string): { id: string; name: string; regex: RegExp } | null {
   const line = withoutRedactedMarkers(rawLine);
 
   // Check credential patterns first
   for (const pattern of CREDENTIAL_PATTERNS) {
-    if (pattern.regex.test(line)) {
-      return { id: pattern.id, name: pattern.name, regex: pattern.regex };
+    const match = line.match(new RegExp(pattern.regex.source, pattern.regex.flags.replace('g', '')));
+    if (match) {
+      const named = credentialUnderMarker(line, pattern, match, () => true)?.pattern ?? pattern;
+      return { id: named.id, name: named.name, regex: named.regex };
     }
   }
 

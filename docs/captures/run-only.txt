@@ -1,0 +1,125 @@
+Secretless v0.23.1, built from this tree with npm run build. Run in a new project folder, /tmp/run-only/work, with a temporary HOME, /tmp/run-only/home, OPENA2A_TELEMETRY=off and SECRETLESS_OS_KEYCHAIN=off, from an otherwise clean environment and with no terminal on standard input or output. Each `npx secretless-ai` below ran the build as `node dist/cli.js`; CLI holds the path of that file. All commands ran in one bash, the calling shell, in this order, with standard error shown along with standard output. The values were made at run time and none is printed. A line that starts with # is a note, not output.
+
+# made is a shell function that prints a new random value on each call. The child command, which prints names only; an empty variable counts as not set
+
+$ cat check.sh
+for name in DEMO_FIRST_TOKEN DEMO_SECOND_TOKEN DEMO_THIRD_TOKEN DEMO_SHELL_TOKEN; do
+  if [ -n "$(printenv "$name")" ]; then echo "$name: set"; else echo "$name: not set"; fi
+done
+[exit 0]
+
+# Store three secrets in the local encrypted store of the temporary home
+
+$ npx secretless-ai backend set local
+
+  Backend set to: local
+
+  Run `npx secretless-ai protect-mcp` to re-protect MCP servers with the new backend.
+  Or use `npx secretless-ai migrate --from keychain --to local` to migrate existing secrets.
+
+[exit 0]
+
+$ made | npx secretless-ai secret set DEMO_FIRST_TOKEN --no-shell-hook
+  Stored: DEMO_FIRST_TOKEN (21 chars, printable ASCII)
+  Shell profile not changed (--no-shell-hook).
+  To give one command this secret:  secretless-ai run --only DEMO_FIRST_TOKEN -- <command>
+[exit 0]
+
+$ made | npx secretless-ai secret set DEMO_SECOND_TOKEN --no-shell-hook
+  Stored: DEMO_SECOND_TOKEN (21 chars, printable ASCII)
+  Shell profile not changed (--no-shell-hook).
+  To give one command this secret:  secretless-ai run --only DEMO_SECOND_TOKEN -- <command>
+[exit 0]
+
+$ made | npx secretless-ai secret set DEMO_THIRD_TOKEN --no-shell-hook
+  Stored: DEMO_THIRD_TOKEN (21 chars, printable ASCII)
+  Shell profile not changed (--no-shell-hook).
+  To give one command this secret:  secretless-ai run --only DEMO_THIRD_TOKEN -- <command>
+[exit 0]
+
+$ npx secretless-ai secret list
+
+  3 secret(s):
+
+    DEMO_FIRST_TOKEN
+    DEMO_SECOND_TOKEN
+    DEMO_THIRD_TOKEN
+
+  Scope: global (local backend) — shared across all projects on this machine
+
+[exit 0]
+
+# 1. The calling shell exports none of the four names
+
+$ sh check.sh
+DEMO_FIRST_TOKEN: not set
+DEMO_SECOND_TOKEN: not set
+DEMO_THIRD_TOKEN: not set
+DEMO_SHELL_TOKEN: not set
+[exit 0]
+
+$ npx secretless-ai run --only DEMO_FIRST_TOKEN -- sh check.sh
+DEMO_FIRST_TOKEN: set
+DEMO_SECOND_TOKEN: not set
+DEMO_THIRD_TOKEN: not set
+DEMO_SHELL_TOKEN: not set
+[exit 0]
+
+# 2. The calling shell exports one stored name (DEMO_SECOND_TOKEN) and one name that is not in the store (DEMO_SHELL_TOKEN)
+
+$ export DEMO_SECOND_TOKEN="$(made)" DEMO_SHELL_TOKEN="$(made)"
+[exit 0]
+
+$ sh check.sh
+DEMO_FIRST_TOKEN: not set
+DEMO_SECOND_TOKEN: set
+DEMO_THIRD_TOKEN: not set
+DEMO_SHELL_TOKEN: set
+[exit 0]
+
+$ npx secretless-ai run --only DEMO_FIRST_TOKEN -- sh check.sh
+secretless: --only left DEMO_SECOND_TOKEN out of the command's environment: it is a stored secret this shell exports, and --only did not name it.
+DEMO_FIRST_TOKEN: set
+DEMO_SECOND_TOKEN: not set
+DEMO_THIRD_TOKEN: not set
+DEMO_SHELL_TOKEN: set
+[exit 0]
+
+# 3. The same, with the not-stored variable removed by env -u for this one command
+
+$ env -u DEMO_SHELL_TOKEN node "$CLI" run --only DEMO_FIRST_TOKEN -- sh check.sh
+secretless: --only left DEMO_SECOND_TOKEN out of the command's environment: it is a stored secret this shell exports, and --only did not name it.
+DEMO_FIRST_TOKEN: set
+DEMO_SECOND_TOKEN: not set
+DEMO_THIRD_TOKEN: not set
+DEMO_SHELL_TOKEN: not set
+[exit 0]
+
+# 4. The calling shell also exports the named secret, as an empty variable
+
+$ export DEMO_FIRST_TOKEN=
+[exit 0]
+
+$ sh check.sh
+DEMO_FIRST_TOKEN: not set
+DEMO_SECOND_TOKEN: set
+DEMO_THIRD_TOKEN: not set
+DEMO_SHELL_TOKEN: set
+[exit 0]
+
+$ npx secretless-ai run --only DEMO_FIRST_TOKEN -- sh check.sh
+secretless: --only left DEMO_SECOND_TOKEN out of the command's environment: it is a stored secret this shell exports, and --only did not name it.
+DEMO_FIRST_TOKEN: set
+DEMO_SECOND_TOKEN: not set
+DEMO_THIRD_TOKEN: not set
+DEMO_SHELL_TOKEN: set
+[exit 0]
+
+# The calling shell afterwards keeps its own variables
+
+$ sh check.sh
+DEMO_FIRST_TOKEN: not set
+DEMO_SECOND_TOKEN: set
+DEMO_THIRD_TOKEN: not set
+DEMO_SHELL_TOKEN: set
+[exit 0]
