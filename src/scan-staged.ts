@@ -23,6 +23,25 @@ export interface ScanStagedOptions {
   ignore?: IgnoreMatcher;
 }
 
+/** Longest staged file `scan-staged` reads, in bytes. */
+export const MAX_STAGED_FILE_BYTES = 5 * 1024 * 1024;
+/** Longest line the credential patterns are run on, in characters. */
+export const MAX_STAGED_LINE_LENGTH = 4096;
+
+/**
+ * Staged content the scan did not read, so nothing is known about it:
+ * - `unreadable`: git could not print the staged file;
+ * - `too-large`: the staged file is over MAX_STAGED_FILE_BYTES;
+ * - `long-lines`: `lines` lines of the file, the first at `line`, are over
+ *   MAX_STAGED_LINE_LENGTH characters. The file's other lines were scanned.
+ */
+export interface StagedSkip {
+  file: string;
+  reason: 'unreadable' | 'too-large' | 'long-lines';
+  line?: number;
+  lines?: number;
+}
+
 interface StagedFinding {
   file: string;
   line: number;
@@ -53,6 +72,59 @@ export interface ScanStagedResult {
    * (`*`, `**`) and was set aside, so only the default-ignore list applied.
    */
   ignoreFileSetAside?: boolean;
+  /**
+   * Staged content that was not scanned. Present only when there is some:
+   * `scan-staged` reports each and exits non-zero unless `--allow-skipped`
+   * is given (#191).
+   */
+  skipped?: StagedSkip[];
+}
+
+/**
+ * The path git printed, as git takes it back. `git diff --name-only` prints a
+ * name holding a byte outside printable ASCII in double quotes with C
+ * escapes (`"caf\303\251.txt"`), and `git show :<that>` names no file, so
+ * such a file was never read. Any other name is returned as it is.
+ */
+function unquoteGitPath(name: string): string {
+  if (name.length < 2 || !name.startsWith('"') || !name.endsWith('"')) return name;
+  const simple: Record<string, number> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, '\\': 92 };
+  const bytes: number[] = [];
+  const body = name.slice(1, -1);
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (ch !== '\\') {
+      bytes.push(...Buffer.from(ch, 'utf-8'));
+      continue;
+    }
+    const octal = /^[0-3][0-7]{2}/.exec(body.slice(i + 1, i + 4));
+    if (octal) {
+      bytes.push(parseInt(octal[0], 8));
+      i += 3;
+    } else if (body[i + 1] in simple) {
+      bytes.push(simple[body[i + 1]]);
+      i += 1;
+    } else {
+      return name;
+    }
+  }
+  return Buffer.from(bytes).toString('utf-8');
+}
+
+/**
+ * Whether the staged entry is a submodule: the index holds a commit id for
+ * it and no content, so there is nothing to read.
+ */
+function stagedSubmodule(gitPath: string): boolean {
+  try {
+    const entry = execFileSync('git', ['ls-files', '--stage', '--', `:(top,literal)${gitPath}`], {
+      encoding: 'utf-8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    return typeof entry === 'string' && entry.startsWith('160000 ');
+  } catch {
+    return false;
+  }
 }
 
 /** A name no rule meant for particular paths excludes. */
@@ -71,6 +143,7 @@ export function scanStagedFiles(options?: ScanStagedOptions): ScanStagedResult {
   const blockedFiles: string[] = [];
   let placeholdersSuppressed = 0;
   let ignoreFileSetAside = false;
+  const skipped: StagedSkip[] = [];
   const matchOpts = { onSuppressed: () => { placeholdersSuppressed += 1; } };
 
   // Get list of staged files
@@ -171,16 +244,21 @@ export function scanStagedFiles(options?: ScanStagedOptions): ScanStagedResult {
       continue;
     }
 
-    // Skip binary files and very large files
+    // A file git cannot print, or one over the size limit, is not scanned.
+    // It is recorded, so the caller can say so and refuse the commit.
+    const gitPath = unquoteGitPath(file);
     let content: string;
     try {
-      content = execFileSync('git', ['show', `:${file}`], {
+      content = execFileSync('git', ['show', `:${gitPath}`], {
         encoding: 'utf-8',
         stdio: ['pipe', 'pipe', 'pipe'],
-        maxBuffer: 5 * 1024 * 1024,
+        maxBuffer: MAX_STAGED_FILE_BYTES,
       });
-    } catch {
-      continue; // Skip files that can't be read (binary, deleted, etc.)
+    } catch (err) {
+      const tooLarge = (err as NodeJS.ErrnoException | null)?.code === 'ENOBUFS';
+      if (tooLarge) skipped.push({ file, reason: 'too-large' });
+      else if (!stagedSubmodule(gitPath)) skipped.push({ file, reason: 'unreadable' });
+      continue;
     }
 
     const lines = content.split('\n');
@@ -190,9 +268,16 @@ export function scanStagedFiles(options?: ScanStagedOptions): ScanStagedResult {
     const fileFindings: StagedFinding[] = [];
     // The span of the match each line's pattern finding was made for.
     const reported = new Map<number, LineSpan>();
+    let longLines = 0;
+    let firstLongLine = 0;
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      if (line.length > 4096) continue; // ReDoS protection
+      if (line.length > MAX_STAGED_LINE_LENGTH) {
+        // ReDoS protection: the patterns are not run on it, and it is recorded.
+        longLines += 1;
+        if (firstLongLine === 0) firstLongLine = i + 1;
+        continue;
+      }
 
       // Skip env var references
       if (/\$\{[A-Z_]+\}/.test(line) && !CREDENTIAL_PREFIX_QUICK_CHECK.test(line)) {
@@ -226,11 +311,14 @@ export function scanStagedFiles(options?: ScanStagedOptions): ScanStagedResult {
     }
     if (env !== undefined) fileFindings.sort((a, b) => a.line - b.line);
     findings.push(...fileFindings);
+    if (longLines > 0) skipped.push({ file, reason: 'long-lines', line: firstLongLine, lines: longLines });
   }
 
-  return ignoreFileSetAside
+  const result: ScanStagedResult = ignoreFileSetAside
     ? { findings, blockedFiles, placeholdersSuppressed, ignoreFileSetAside }
     : { findings, blockedFiles, placeholdersSuppressed };
+  if (skipped.length > 0) result.skipped = skipped;
+  return result;
 }
 
 /**

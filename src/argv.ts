@@ -205,7 +205,7 @@ export const VERBS: Readonly<Record<string, VerbSpec>> = {
   // no `--json` channel, so an exit code is the only signal that path has.
   // (Our own installed hook body passes no flags — `git-hook.ts:19` — so this
   // cannot refuse an existing installation under version skew.)
-  'scan-staged': { flags: { '--no-ignore': false }, unknownFlags: 'reject' },
+  'scan-staged': { flags: { '--no-ignore': false, '--allow-skipped': false }, unknownFlags: 'reject' },
   'scan-history': { flags: {}, unknownFlags: 'reject' },
   // EXCEPTION, and a deliberately temporary one. By the verdict test this
   // belongs on `reject`, but its sibling defect (clean-over-unparsed) is
