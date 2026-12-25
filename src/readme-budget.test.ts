@@ -232,9 +232,10 @@ describe('README length budget', () => {
     // and the whole of it is kept under docs/captures/. The caption under the
     // recording names the version and the day of its render: the render
     // script writes it from docs/vhs/init.json, and
-    // src/recording-sidecar.test.ts holds that sidecar to the version in
-    // package.json, so it is the one line that moves with each release. It is
-    // allowed only as that exact line, in its place under the image.
+    // src/recording-sidecar.test.ts holds that sidecar to a version from the
+    // last release up to package.json, so it is the one line that names a
+    // version, and it is at most one release behind. It is allowed only as
+    // that exact line, in its place under the image.
     const sidecar = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'docs', 'vhs', 'init.json'), 'utf-8'));
     const lines = readme().split('\n');
     const captionAt = lines.indexOf(DEMO_START) === -1 ? -1 : lines.indexOf(DEMO_START) + 2;

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+**`scan-staged` no longer passes over staged content in silence.** A staged
+file git cannot print, a staged file over 5 MB and a line over 4096 characters
+were skipped without a word, so the pre-commit hook exited 0 on content it had
+not read. Each is now named and the command exits 1. `--allow-skipped` keeps
+the report and exits by the rest of the scan. A file whose name git prints in
+quotes, such as one with a non-ASCII character, was never read and now is. A
+staged submodule, which has no content, is not reported.
+
 **`scopeCheck` is a policy constraint again, and it denies.** A broker rule
 with `"scopeCheck": true` allows a resolve only while the credential holds no
 permission its stored baseline lacks. On each resolve the broker looks up the
@@ -87,6 +95,21 @@ not name that folder. The same findings are reported as before, with the same
 severity, confidence, counts and exit code. The text report prints its
 `(looks like a test fixture)` tag beside them, and SARIF output carries the
 same value, since both read this field. `src/scan.test.ts` covers it.
+
+**`scan --json` marks a worktree copy of a finding with `duplicateOf` and
+drops none (#410).** A tree holding git worktrees under `.worktrees/` reports
+a credential in a key or config file once in the main tree and once more in
+each checkout, and nothing said the later ones were the same file. A finding
+in `<dir>/.worktrees/<name>/<path>` now carries `duplicateOf`, the path of the
+finding in `<dir>/<path>`, when the two files hold the same bytes and that
+finding has the same line and pattern. Every finding is still reported, the
+existing counts and the exit code are as they were, and the summary gains
+`distinct`: `total` less the marked findings. A finding only in a worktree, or
+in a worktree file that differs from the main one, is not marked. The text
+report is unchanged, and so are the results of `--format sarif`, whose run
+carries the same summary. The findings are built in `src/commands/core.ts`,
+`docs/scanning.md` says so, and `src/commands/scan-worktree-copies.test.ts`
+covers it.
 
 **A recording older than the quick-start capture fails a test.**
 `docs/vhs/record-init.sh` writes the sha256 of `docs/captures/quick-start.txt`
@@ -2647,10 +2670,11 @@ no OS keychain, and writes `docs/vhs/init.json` beside it. That sidecar names
 the build shown (the published package by its integrity, or the commit the
 package was packed from), the fixture, the typed commands, the terminal size
 and the output files; `docs/vhs/init-capture.txt` is the same two commands as
-text. The test suite compares the sidecar with the tape, the fixture script
-and the version in `package.json`, and checks every command a tape types
-against the commands and flags the CLI registers, so a release or a tape edit
-that is not followed by a render fails a test. `docs/vhs/record-init.sh
+text. The test suite compares the sidecar with the tape and the fixture
+script, holds its version to the range from the last release up to
+`package.json`, and checks every command a tape types against the commands and
+flags the CLI registers, so a tape edit that is not followed by a render, or a
+second release without one, fails a test. `docs/vhs/record-init.sh
 --dry-run` prints the image, its base images, the build, the tape, the fixture
 and the files a render writes, and exits 0 without running docker, building or
 packing; with `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` set, the script exits 2
@@ -2658,7 +2682,7 @@ before it calls npm or docker. The script packs HEAD only when the registry
 answers E404 for the version; when `npm view` fails any other way, for example
 because the registry cannot be reached, the script and its dry run exit 1,
 name npm's error code and pack nothing. The release smoke test (section 10c of
-`docs/testing/release-smoke.md`) renders again after a version bump and
+`docs/testing/release-smoke.md`) renders again after a publish and
 records the sidecar's hash. `docs/demo.tape` is removed.
 No command, flag, output or exit code changed.
 

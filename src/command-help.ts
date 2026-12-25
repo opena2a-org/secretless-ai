@@ -224,8 +224,16 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
   },
   'scan-staged': {
     summary: 'Scan the files staged for commit (the pre-commit hook body).',
-    usage: ['[--no-ignore]'],
-    flags: { '--no-ignore': 'Disable .secretlessignore and the default-ignore list' },
+    usage: ['[--no-ignore] [--allow-skipped]'],
+    flags: {
+      '--no-ignore': 'Disable .secretlessignore and the default-ignore list',
+      '--allow-skipped': 'Report staged content that was not scanned without failing on it',
+    },
+    notes: [
+      'A staged file git cannot print, a staged file over 5 MB and a line over',
+      '4096 characters are not scanned. Each is reported and the command exits 1,',
+      'unless --allow-skipped is given: it then reports them and exits by the rest.',
+    ],
   },
   'scan-history': {
     summary: 'Scan shell history for credentials.',

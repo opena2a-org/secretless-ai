@@ -1,5 +1,5 @@
 import { installPreCommitHook, uninstallPreCommitHook, isHookInstalled, preCommitTargetMissing } from '../git-hook';
-import { scanStagedFiles } from '../scan-staged';
+import { scanStagedFiles, MAX_STAGED_FILE_BYTES, MAX_STAGED_LINE_LENGTH } from '../scan-staged';
 import { runHookCheck } from '../session/hook';
 import { escapeForDisplay, escapePathForDisplay, hasDisplayHazard, shellQuote } from '../display-safe';
 import { EXIT_USAGE } from '../argv';
@@ -63,7 +63,8 @@ export function runHook(args: string[], projectDir: string = process.cwd()): num
 
 export function runScanStaged(args: string[] = []): number {
   const noIgnore = args.includes('--no-ignore');
-  const { findings, blockedFiles, notARepo, placeholdersSuppressed, ignoreFileSetAside } = scanStagedFiles({ noIgnore });
+  const allowSkipped = args.includes('--allow-skipped');
+  const { findings, blockedFiles, notARepo, placeholdersSuppressed, ignoreFileSetAside, skipped = [] } = scanStagedFiles({ noIgnore });
   if (notARepo) {
     // Same message and exit code as `diff` in the same situation. Exiting 0
     // with no output made a pre-commit or CI step in the wrong directory look
@@ -89,7 +90,38 @@ export function runScanStaged(args: string[] = []): number {
     }
   };
 
+  // Staged content the scan did not read is said, not passed in silence: a
+  // file git could not print, a file over the size limit, a line over the
+  // length limit. It refuses the commit unless --allow-skipped is given (#191).
+  const skippedReport = () => {
+    if (skipped.length === 0) return;
+    console.error('  Staged content that was not scanned:');
+    for (const s of skipped) {
+      if (s.reason === 'too-large') {
+        console.error(`    ! ${s.file}: over ${MAX_STAGED_FILE_BYTES / (1024 * 1024)} MB, not read`);
+      } else if (s.reason === 'long-lines') {
+        const n = s.lines ?? 1;
+        console.error(`    ! ${s.file}:${s.line}: ${n === 1 ? 'a line' : `${n} lines, the first here,`} over ${MAX_STAGED_LINE_LENGTH} characters, not scanned`);
+      } else {
+        console.error(`    ! ${s.file}: git could not print the staged file, not read`);
+      }
+    }
+    console.error();
+  };
+
   if (total === 0) {
+    if (skipped.length > 0) {
+      const refused = !allowSkipped;
+      console.error(refused
+        ? '\n  secretless: Blocked commit — staged content was not scanned\n'
+        : '\n  secretless: staged content was not scanned (--allow-skipped)\n');
+      skippedReport();
+      placeholderHint();
+      if (!refused) return 0;
+      console.error('  No secret was found in what was scanned, and nothing is known about the rest.');
+      console.error('  To commit it unscanned: run scan-staged with --allow-skipped, or git commit --no-verify\n');
+      return 1;
+    }
     // Clean — allow commit
     if (placeholdersSuppressed > 0) console.error();
     placeholderHint();
@@ -114,6 +146,7 @@ export function runScanStaged(args: string[] = []): number {
     console.error();
   }
 
+  skippedReport();
   placeholderHint();
   console.error('  Remove the secrets and try again.');
   console.error('  To bypass: git commit --no-verify\n');
