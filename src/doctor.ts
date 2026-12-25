@@ -322,6 +322,49 @@ function findBashInteractiveGuard(content: string): number {
   return -1; // No guard found
 }
 
+/**
+ * The step for a key whose export is already in the profile doctor recommends
+ * and that doctor still reports, which with bash is every key in ~/.bashrc:
+ * "move it to ~/.bashrc" asks for no change there (#502).
+ *
+ * This words the step and nothing else. The caller reports the finding at the
+ * same severity whatever the file holds, so a check this does not recognise,
+ * or an export inside an `if` block, costs a less exact sentence and never a
+ * finding. Where a recognised check is above the last export of the name, the
+ * step names both lines. Otherwise it names the export's line and leaves the
+ * answer to the Verify command, which runs the file the way a non-interactive
+ * bash reads it and prints `set` or `not set`, never the value.
+ */
+function inRecommendedProfileFix(name: string, profile: ProfileInfo): { fix: string; verify: string } {
+  const base = path.basename(profile.path);
+  const file = `~/${base}`;
+  const verify = `env -u ${name} bash -c '. ${file} >/dev/null 2>&1; [ -n "\${${name}:+x}" ] && echo set || echo "not set"'`;
+  const lines = profile.secretExports.filter((e) => e.name === name).map((e) => e.line);
+  // The last export is the one an interactive shell ends up with.
+  const exportLine = lines[lines.length - 1];
+  const where = exportLine === undefined ? `the export line in ${file}` : `line ${exportLine} of ${file}`;
+
+  let guardLine = 0;
+  if (base === '.bashrc') {
+    try {
+      guardLine = findBashInteractiveGuard(fs.readFileSync(profile.path, 'utf-8')) + 1;
+    } catch {
+      // Not read: the step below does not depend on it.
+    }
+  }
+
+  if (exportLine !== undefined && guardLine > 0 && guardLine < exportLine) {
+    return {
+      fix: `Move ${where} above the interactive check on line ${guardLine}, which stops a non-interactive bash from reading further, then run the Verify command: it prints "set" when such a shell gets the key`,
+      verify,
+    };
+  }
+  return {
+    fix: `The export is ${where}, and doctor recognised no interactive check above it. Run the Verify command. On "not set", move the line above whatever returns early for a non-interactive shell and out of any if block or function. On "set", the line is in place: a shell that never reads ${file} (cron, or a login shell whose ~/.bash_profile does not source it) still needs to source it`,
+    verify,
+  };
+}
+
 // ── Main doctor function ─────────────────────────────────────────────────────
 
 export function doctor(options?: DoctorOptions): DoctorResult {
@@ -414,7 +457,11 @@ export function doctor(options?: DoctorOptions): DoctorResult {
           findings.push({
             severity: 'error',
             message: `${v} is in ~/${path.basename(interactiveProfile.path)} (interactive-only) but not available in subprocesses`,
-            fix: `Move the export line from ~/${path.basename(interactiveProfile.path)} to ~/${path.basename(recommendedProfile.path)}`,
+            // The same finding at the same severity wherever the line is;
+            // only the step differs when there is no other file to move it to.
+            ...(interactiveProfile === recommendedProfile
+              ? inRecommendedProfileFix(v, interactiveProfile)
+              : { fix: `Move the export line from ~/${path.basename(interactiveProfile.path)} to ~/${path.basename(recommendedProfile.path)}` }),
           });
         }
       }
@@ -433,7 +480,11 @@ export function doctor(options?: DoctorOptions): DoctorResult {
           findings.push({
             severity: 'warn',
             message: `${v} works in your terminal but may fail in subprocesses (CI, Docker, Claude Code Bash)`,
-            fix: `Move the export line to ~/${path.basename(recommendedProfile.path)}`,
+            // Still a warning when the line is already in that profile: the
+            // step then names a line, since there is no other file to name.
+            ...(recommendedProfile.exportedVars.includes(v)
+              ? inRecommendedProfileFix(v, recommendedProfile)
+              : { fix: `Move the export line to ~/${path.basename(recommendedProfile.path)}` }),
           });
         }
       }

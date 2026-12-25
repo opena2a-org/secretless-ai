@@ -431,6 +431,284 @@ describe('quickDiagnosis', () => {
   });
 });
 
+// #502: with bash, ~/.bashrc is both the file that holds the export and the
+// one doctor recommends, so "move it to ~/.bashrc" asked for no change. The
+// finding and its severity stay as they were; only the step is different.
+describe('doctor: a key already in the bash profile doctor recommends (#502)', () => {
+  const NAME = 'OPENAI_API_KEY';
+  // Looked up at shell start, as in the issue; no value is written here.
+  const EXPORT = `export ${NAME}="$(cat ~/.k)"`;
+  const GUARD = ['case $- in', '    *i*) ;;', '      *) return;;', 'esac'];
+  const VERIFY = `env -u ${NAME} bash -c '. ~/.bashrc >/dev/null 2>&1; [ -n "\${${NAME}:+x}" ] && echo set || echo "not set"'`;
+  const ABOVE_CHECK = `Move line 6 of ~/.bashrc above the interactive check on line 2, which stops a non-interactive bash from reading further, then run the Verify command: it prints "set" when such a shell gets the key`;
+  const noCheckAbove = (line: number): string =>
+    `The export is line ${line} of ~/.bashrc, and doctor recognised no interactive check above it. Run the Verify command. On "not set", move the line above whatever returns early for a non-interactive shell and out of any if block or function. On "set", the line is in place: a shell that never reads ~/.bashrc (cron, or a login shell whose ~/.bash_profile does not source it) still needs to source it`;
+  let home: string;
+
+  beforeEach(() => {
+    home = tmpDir();
+  });
+
+  afterEach(() => {
+    cleanup(home);
+  });
+
+  function writeBashrc(lines: string[]): void {
+    fs.writeFileSync(path.join(home, '.bashrc'), lines.join('\n') + '\n');
+  }
+
+  function run(env: Record<string, string | undefined>) {
+    const result = doctor({ homeDir: home, shell: '/bin/bash', platform: 'linux', envOverride: env });
+    return { result, about: result.findings.filter((f) => f.message.startsWith(NAME)) };
+  }
+
+  it('key not in the environment, export below the interactive check: the fix names both lines', () => {
+    writeBashrc(['# ~/.bashrc', ...GUARD, EXPORT]);
+
+    const { result, about } = run({});
+
+    expect(about).toEqual([{
+      severity: 'error',
+      message: `${NAME} is in ~/.bashrc (interactive-only) but not available in subprocesses`,
+      fix: ABOVE_CHECK,
+      verify: VERIFY,
+    }]);
+    expect(about[0].fix).not.toContain('from ~/.bashrc to ~/.bashrc');
+    expect(result.health).toBe('broken');
+  });
+
+  it('key in the environment, export below the interactive check: the fix names both lines', () => {
+    writeBashrc(['# ~/.bashrc', ...GUARD, EXPORT]);
+
+    const { result, about } = run({ [NAME]: 'set' });
+
+    expect(about).toEqual([{
+      severity: 'warn',
+      message: `${NAME} works in your terminal but may fail in subprocesses (CI, Docker, Claude Code Bash)`,
+      fix: ABOVE_CHECK,
+      verify: VERIFY,
+    }]);
+    expect(about[0].fix).not.toBe('Move the export line to ~/.bashrc');
+    expect(result.health).toBe('degraded');
+  });
+
+  it('no interactive check in the file: the fix names the line and sends the user to the Verify command', () => {
+    writeBashrc([EXPORT]);
+
+    const missing = run({});
+    expect(missing.about).toEqual([{
+      severity: 'error',
+      message: `${NAME} is in ~/.bashrc (interactive-only) but not available in subprocesses`,
+      fix: noCheckAbove(1),
+      verify: VERIFY,
+    }]);
+    expect(missing.result.health).toBe('broken');
+
+    const present = run({ [NAME]: 'set' });
+    expect(present.about).toEqual([{
+      severity: 'warn',
+      message: `${NAME} works in your terminal but may fail in subprocesses (CI, Docker, Claude Code Bash)`,
+      fix: noCheckAbove(1),
+      verify: VERIFY,
+    }]);
+    expect(present.result.health).toBe('degraded');
+  });
+
+  it('export above the interactive check: the fix does not ask for a move above it', () => {
+    writeBashrc([EXPORT, ...GUARD, 'alias ll="ls -la"']);
+
+    expect(run({}).about.map((f) => f.fix)).toEqual([noCheckAbove(1)]);
+    expect(run({ [NAME]: 'set' }).about.map((f) => f.fix)).toEqual([noCheckAbove(1)]);
+  });
+
+  // What the file holds changes the wording of the step and nothing else: no
+  // shape of ~/.bashrc turns the finding into "correctly configured".
+  const SHAPES: Array<{ shape: string; lines: string[]; fix: string }> = [
+    { shape: 'no interactive check', lines: [EXPORT], fix: noCheckAbove(1) },
+    { shape: 'export above the check', lines: [EXPORT, ...GUARD], fix: noCheckAbove(1) },
+    { shape: 'export below the check', lines: ['# ~/.bashrc', ...GUARD, EXPORT], fix: ABOVE_CHECK },
+    {
+      shape: 'a check doctor does not recognise above the export',
+      lines: ['[[ $- == *i* ]] || return', EXPORT],
+      fix: noCheckAbove(2),
+    },
+    {
+      shape: 'export inside a block only an interactive shell runs',
+      lines: ['if [[ $- == *i* ]]; then', `  ${EXPORT}`, 'fi'],
+      fix: noCheckAbove(2),
+    },
+    {
+      shape: 'an empty export above the check and the real one below it',
+      lines: [`export ${NAME}=`, ...GUARD, EXPORT],
+      fix: `Move line 6 of ~/.bashrc above the interactive check on line 2, which stops a non-interactive bash from reading further, then run the Verify command: it prints "set" when such a shell gets the key`,
+    },
+    {
+      shape: 'an export above the check and another below it',
+      lines: [EXPORT, ...GUARD, `export ${NAME}=`],
+      fix: `Move line 6 of ~/.bashrc above the interactive check on line 2, which stops a non-interactive bash from reading further, then run the Verify command: it prints "set" when such a shell gets the key`,
+    },
+    {
+      shape: 'the same export in ~/.bash_profile too',
+      lines: [EXPORT],
+      fix: noCheckAbove(1),
+    },
+  ];
+
+  for (const { shape, lines, fix } of SHAPES) {
+    it(`${shape}: still an error without the key in the environment and a warning with it`, () => {
+      writeBashrc(lines);
+      if (shape.includes('.bash_profile')) {
+        fs.writeFileSync(path.join(home, '.bash_profile'), EXPORT + '\n');
+      }
+
+      const missing = run({});
+      expect(missing.about.map((f) => f.severity)).toEqual(['error']);
+      expect(missing.about[0].fix).toBe(fix);
+      expect(missing.about[0].verify).toBe(VERIFY);
+      expect(missing.result.health).toBe('broken');
+
+      const present = run({ [NAME]: 'set' });
+      expect(present.about.map((f) => f.severity)).toEqual(['warn']);
+      expect(present.about[0].fix).toBe(fix);
+      expect(present.about[0].verify).toBe(VERIFY);
+      expect(present.result.health).toBe('degraded');
+
+      for (const f of [...missing.result.findings, ...present.result.findings]) {
+        expect(f.message).not.toContain('correctly configured');
+        expect(f.fix).not.toContain('from ~/.bashrc to ~/.bashrc');
+        expect(f.fix).not.toBe('Move the export line to ~/.bashrc');
+      }
+    });
+  }
+
+  it('CONTROL: a key only in ~/.bash_profile is still told to move to ~/.bashrc, with no Verify command', () => {
+    fs.writeFileSync(path.join(home, '.bash_profile'), EXPORT + '\n');
+    writeBashrc(['# ~/.bashrc', ...GUARD]);
+
+    expect(run({}).about).toEqual([{
+      severity: 'error',
+      message: `${NAME} is in ~/.bash_profile (interactive-only) but not available in subprocesses`,
+      fix: 'Move the export line from ~/.bash_profile to ~/.bashrc',
+    }]);
+    expect(run({ [NAME]: 'set' }).about).toEqual([{
+      severity: 'warn',
+      message: `${NAME} works in your terminal but may fail in subprocesses (CI, Docker, Claude Code Bash)`,
+      fix: 'Move the export line to ~/.bashrc',
+    }]);
+  });
+
+  it('CONTROL: with zsh the fix still names the two files', () => {
+    fs.writeFileSync(path.join(home, '.zshrc'), EXPORT + '\n');
+    const zsh = (env: Record<string, string | undefined>) =>
+      doctor({ homeDir: home, shell: '/bin/zsh', platform: 'darwin', envOverride: env })
+        .findings.filter((f) => f.message.startsWith(NAME));
+
+    expect(zsh({})).toEqual([{
+      severity: 'error',
+      message: `${NAME} is in ~/.zshrc (interactive-only) but not available in subprocesses`,
+      fix: 'Move the export line from ~/.zshrc to ~/.zshenv',
+    }]);
+    expect(zsh({ [NAME]: 'set' }).map((f) => f.fix)).toEqual(['Move the export line to ~/.zshenv']);
+  });
+
+  // The Verify command is what makes the step one the user can check: it is
+  // run here by a real bash, before and after the move the fix asks for.
+  const hasBash = process.platform !== 'win32'
+    && spawnSync('bash', ['-c', 'exit 0'], { stdio: 'ignore' }).status === 0;
+  const itIfBash = hasBash ? it : it.skip;
+
+  function runVerify(command: string, env: Record<string, string> = {}): string {
+    const res = spawnSync('bash', ['-c', command], {
+      encoding: 'utf-8',
+      env: { PATH: process.env.PATH, HOME: home, ...env },
+    });
+    return res.stdout + res.stderr;
+  }
+
+  itIfBash('the Verify command prints "not set" below the check and "set" after the move, and never the value', () => {
+    // Joined at run time, and only ever a file in the temporary home.
+    const value = ['synthetic', 'doctor', String(process.pid)].join('-');
+    fs.writeFileSync(path.join(home, '.k'), value + '\n');
+    writeBashrc(['# ~/.bashrc', ...GUARD, EXPORT]);
+
+    const before = run({}).about[0];
+    expect(before.fix).toBe(ABOVE_CHECK);
+    expect(runVerify(before.verify!)).toBe('not set\n');
+    // The key in the calling shell's environment does not change the answer.
+    expect(runVerify(before.verify!, { [NAME]: value })).toBe('not set\n');
+
+    // Do what the fix says: line 6 above line 2.
+    writeBashrc(['# ~/.bashrc', EXPORT, ...GUARD]);
+
+    const after = run({}).about[0];
+    expect(after.severity).toBe('error');
+    expect(after.fix).toBe(noCheckAbove(2));
+    const out = runVerify(after.verify!);
+    expect(out).toBe('set\n');
+    expect(out).not.toContain(value);
+  });
+
+  itIfBash('the Verify command prints "not set" for an export inside a block only an interactive shell runs', () => {
+    fs.writeFileSync(path.join(home, '.k'), 'placeholder\n');
+    writeBashrc(['if [[ $- == *i* ]]; then', `  ${EXPORT}`, 'fi']);
+
+    expect(runVerify(run({}).about[0].verify!)).toBe('not set\n');
+  });
+
+  itIfBash('the Verify command prints "not set" below a check doctor does not recognise', () => {
+    fs.writeFileSync(path.join(home, '.k'), 'placeholder\n');
+    writeBashrc(['[[ $- == *i* ]] || return', EXPORT]);
+
+    expect(runVerify(run({}).about[0].verify!)).toBe('not set\n');
+  });
+});
+
+describe('doctor CLI output for a key already in ~/.bashrc (#502)', () => {
+  const CLI_PATH = path.resolve(__dirname, '..', 'dist', 'cli.js');
+  const itIfBuilt = fs.existsSync(CLI_PATH) && process.platform !== 'win32' ? it : it.skip;
+  let home: string;
+
+  beforeEach(() => {
+    home = tmpDir();
+  });
+
+  afterEach(() => {
+    cleanup(home);
+  });
+
+  function runDoctorCli(env: Record<string, string> = {}): { status: number | null; stdout: string } {
+    const res = spawnSync(process.execPath, [CLI_PATH, 'doctor'], {
+      encoding: 'utf-8',
+      env: { PATH: process.env.PATH, HOME: home, SHELL: '/bin/bash', SECRETLESS_OS_KEYCHAIN: 'off', OPENA2A_TELEMETRY: 'off', ...env },
+    });
+    return { status: res.status, stdout: res.stdout };
+  }
+
+  itIfBuilt('prints a step that names lines, with its Verify command, and still exits 1', () => {
+    fs.writeFileSync(
+      path.join(home, '.bashrc'),
+      ['[ -z "$PS1" ] && return', 'export OPENAI_API_KEY="$(cat ~/.k)"', ''].join('\n'),
+    );
+
+    const missing = runDoctorCli();
+    expect(missing.stdout).toContain('[ERROR] OPENAI_API_KEY is in ~/.bashrc (interactive-only) but not available in subprocesses');
+    expect(missing.stdout).toContain(`Verify: env -u OPENAI_API_KEY bash -c '. ~/.bashrc >/dev/null 2>&1; [ -n "\${OPENAI_API_KEY:+x}" ] && echo set || echo "not set"'`);
+    expect(missing.stdout).toContain('Fix: Move line 2 of ~/.bashrc above the interactive check on line 1,');
+    expect(missing.stdout).not.toContain('from ~/.bashrc to ~/.bashrc');
+    expect(missing.stdout).toContain('  BROKEN: Keys are not available to subprocesses.\n');
+    expect(missing.stdout).not.toContain('HEALTHY');
+    expect(missing.status).toBe(1);
+
+    const present = runDoctorCli({ OPENAI_API_KEY: 'set' });
+    expect(present.stdout).toContain('[WARN] OPENAI_API_KEY works in your terminal but may fail in subprocesses (CI, Docker, Claude Code Bash)');
+    expect(present.stdout).toContain('Fix: Move line 2 of ~/.bashrc above the interactive check on line 1,');
+    expect(present.stdout).not.toContain('Fix: Move the export line to ~/.bashrc');
+    expect(present.stdout).toContain('  DEGRADED: Keys work in your terminal but may fail in subprocesses.\n');
+    expect(present.stdout).not.toContain('HEALTHY');
+    expect(present.status).toBe(1);
+  });
+});
+
 describe('doctor: secrets under names outside the known list', () => {
   let home: string;
   // A synthetic value; the assertions below check it never leaves the profile.

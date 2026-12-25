@@ -119,6 +119,17 @@ When the same profile held the key and the environment `doctor` ran in also held
   Run `npx secretless-ai doctor --fix` to auto-fix.
 ```
 
+With bash, the profile `doctor` recommends, `~/.bashrc`, is also the one a key is reported in, so there is no other file to move the line to. The finding, the verdict and exit code 1 are the same, and the fix names lines instead. This is `~/.bashrc` with `[ -z "$PS1" ] && return` on line 1 and the export on line 2, run with `SHELL=/bin/bash` and the key not in the environment:
+
+```
+  Findings:
+    [ERROR] OPENAI_API_KEY is in ~/.bashrc (interactive-only) but not available in subprocesses
+        Verify: env -u OPENAI_API_KEY bash -c '. ~/.bashrc >/dev/null 2>&1; [ -n "${OPENAI_API_KEY:+x}" ] && echo set || echo "not set"'
+           Fix: Move line 2 of ~/.bashrc above the interactive check on line 1, which stops a non-interactive bash from reading further, then run the Verify command: it prints "set" when such a shell gets the key
+```
+
+The `Verify:` command sources `~/.bashrc` in a non-interactive bash, with the key taken out of that shell's environment first, and prints `set` or `not set`. It never prints the value. When no line `doctor` recognises as an interactive check (`case $- in`, `[ -z "$PS1" ]` or `[[ $- != *i* ]]`) is above the export, the fix names the export's line and says what to do for each answer: on `not set`, move the line above whatever returns early and out of any `if` block or function; on `set`, the line is in place, and a shell that never reads `~/.bashrc`, such as a cron job or a login shell whose `~/.bash_profile` does not source it, still has to source it. `doctor` reports the key the same way in both cases: it does not read `~/.bashrc` the way bash does, so it does not rate a key there as `HEALTHY`. `doctor --fix` copies nothing for a key already in `~/.bashrc`.
+
 ## 3. The fix for part 2: doctor --fix
 
 Move the line by hand, as the `Fix:` line says, or let `--fix` copy it. In the home directory of part 2, `secretless-ai doctor --fix` printed the same report as part 2 and then, in place of the verdict:

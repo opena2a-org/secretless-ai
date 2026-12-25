@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+**`doctor` no longer tells a bash user to move an export line from
+`~/.bashrc` to `~/.bashrc`.** With bash, `~/.bashrc` is the profile `doctor`
+recommends and also the one it reports, so for a key exported there the fix
+read `Move the export line from ~/.bashrc to ~/.bashrc`, or `Move the export
+line to ~/.bashrc` when the key was in the environment, and asked for no
+change. The finding, its severity, the verdict and exit code 1 are as they
+were. The fix now names lines: `Move line 12 of ~/.bashrc above the
+interactive check on line 5` when one of the checks `doctor` recognises
+(`case $- in`, `[ -z "$PS1" ]`, `[[ $- != *i* ]]`) is above the export.
+Otherwise it names the export's line, says no such check was recognised above
+it, and says what to do for each answer of the new `Verify:` line. That
+command sources `~/.bashrc` in a non-interactive bash with the key removed
+from its environment and prints `set` or `not set`, never the value. A key
+exported only in `~/.bash_profile` or `~/.profile`, and every zsh finding,
+read as before. `doctor --fix` copies nothing for a key already in
+`~/.bashrc`; the line after the verdict still offers it.
+
 **The release workflow publishes the reviewed tarball by a path that starts
 with `./`.** The publish job named the tarball as `tarball/<name>`, which the
 package manager reads as a repository shorthand and never opens as a file, so
