@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+**The release workflow publishes the reviewed tarball by a path that starts
+with `./`.** The publish job named the tarball as `tarball/<name>`, which the
+package manager reads as a repository shorthand and never opens as a file, so
+a release run would have stopped at the publish step. The digest check, the
+publish step and the provenance and integrity check now name it as
+`./tarball/<name>`. The workflow had not run since it was split into build,
+review and publish jobs, so no release was affected. A test fails when a path
+handed to the publish command starts with neither `./` nor `/`.
+
 **`scan-staged` no longer passes over staged content in silence.** A staged
 file git cannot print, a staged file over 5 MB and a line over 4096 characters
 were skipped without a word, so the pre-commit hook exited 0 on content it had

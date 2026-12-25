@@ -371,3 +371,138 @@ describe('every job that runs npm ci guards against tracked install-config files
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// The tarball handed to `npm publish` is named as a file path
+// ---------------------------------------------------------------------------
+
+/**
+ * Why this block exists. `npm publish tarball/name.tgz` does not open a file:
+ * a bare `directory/name` argument is read as a repository shorthand. Only an
+ * argument that starts with `./` or `/` is read as a path. The publish job
+ * named the tarball as `tarball/<name>`, so a release run would have stopped
+ * at the publish step. The same variable feeds the digest check before the
+ * publish and the provenance and integrity check after it, so all of them must
+ * name the one file the publish step opens.
+ */
+
+/** The flags of `npm publish` that take the next word as their value. */
+const PUBLISH_FLAGS_WITH_A_VALUE = ['--access', '--tag', '--registry', '--otp', '--workspace', '-w'];
+
+/** The `NAME: value` entries directly under the `env:` key at the given indent. */
+function envEntries(block: string, indent: number): Map<string, string> {
+  const lines = block.split('\n');
+  const entries = new Map<string, string>();
+  const start = lines.findIndex((line) => line === `${' '.repeat(indent)}env:`);
+  if (start === -1) return entries;
+  const entry = new RegExp(`^ {${indent + 2}}([A-Za-z_][A-Za-z0-9_]*): *(.*)$`);
+  for (let i = start + 1; i < lines.length; i += 1) {
+    if (lines[i].trim() === '') continue;
+    if (!lines[i].startsWith(' '.repeat(indent + 2))) break;
+    const m = entry.exec(lines[i]);
+    if (m !== null) entries.set(m[1], m[2].trim().replace(/^(['"])(.*)\1$/, '$2'));
+  }
+  return entries;
+}
+
+/** The positional words of every `npm publish` command in a step. */
+function publishPositionals(step: string): string[] {
+  const positionals: string[] = [];
+  for (const line of step.split('\n')) {
+    const at = line.indexOf('npm publish');
+    if (at === -1) continue;
+    const command = line.slice(at + 'npm publish'.length).split(/&&|\|\||[;|]/)[0];
+    const words = command.trim().split(/\s+/).filter((word) => word !== '');
+    for (let i = 0; i < words.length; i += 1) {
+      if (PUBLISH_FLAGS_WITH_A_VALUE.includes(words[i])) {
+        i += 1;
+      } else if (!words[i].startsWith('-')) {
+        positionals.push(words[i].replace(/^(['"])(.*)\1$/, '$2'));
+      }
+    }
+  }
+  return positionals;
+}
+
+/**
+ * Every value `npm publish` is handed in a workflow, each with where it
+ * stands. A literal argument is one value. An argument that is a variable is
+ * every value that variable takes in the publishing job: in each step that
+ * sets it, in the job's own `env:` and in the workflow's.
+ */
+function publishedPaths(workflow: string): Array<{ where: string; value: string }> {
+  const found: Array<{ where: string; value: string }> = [];
+  const workflowEnv = envEntries(stripComments(workflow), 0);
+  for (const jobId of jobIds(workflow)) {
+    const job = jobBlock(workflow, jobId);
+    const steps = stepBlocks(job);
+    for (const step of steps) {
+      for (const word of publishPositionals(step)) {
+        const variable = /^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$/.exec(word);
+        if (variable === null) {
+          found.push({ where: `${jobId}: argument of npm publish`, value: word });
+          continue;
+        }
+        const name = variable[1];
+        const before = found.length;
+        steps.forEach((other, index) => {
+          const value = envEntries(other, 8).get(name);
+          if (value !== undefined) found.push({ where: `${jobId}: step ${index + 1} env ${name}`, value });
+        });
+        const jobValue = envEntries(job, 4).get(name);
+        if (jobValue !== undefined) found.push({ where: `${jobId}: job env ${name}`, value: jobValue });
+        const workflowValue = workflowEnv.get(name);
+        if (workflowValue !== undefined) found.push({ where: `workflow env ${name}`, value: workflowValue });
+        // A variable no `env:` sets cannot be shown to be a path.
+        if (found.length === before) found.push({ where: `${jobId}: ${name} is set by no env:`, value: word });
+      }
+    }
+  }
+  return found;
+}
+
+function notFilePaths(workflow: string): string[] {
+  return publishedPaths(workflow)
+    .filter(({ value }) => !value.startsWith('./') && !value.startsWith('/'))
+    .map(({ where, value }) => `${where}: ${value}`);
+}
+
+describe('release.yml hands npm publish a file path, never a repository shorthand', () => {
+  it('every value handed to npm publish starts with ./ or /', () => {
+    const paths = publishedPaths(RELEASE);
+    // The publish step and the two checks around it each set the variable.
+    expect(paths.length).toBeGreaterThanOrEqual(3);
+    expect(notFilePaths(RELEASE)).toEqual([]);
+  });
+
+  it('the digest, publish and verification steps of the publish job name the same file', () => {
+    const values = publishedPaths(RELEASE).map(({ value }) => value);
+    expect(new Set(values).size).toBe(1);
+    expect(values[0]).toBe('./tarball/${{ needs.review.outputs.tarball-name }}');
+  });
+
+  it('the reading fails the workflow as it stood, with a bare tarball/<name>', () => {
+    const before = RELEASE.split('TARBALL: ./tarball/').join('TARBALL: tarball/');
+    expect(before).not.toBe(RELEASE);
+    expect(notFilePaths(before)).toEqual([
+      'publish: step 3 env TARBALL: tarball/${{ needs.review.outputs.tarball-name }}',
+      'publish: step 4 env TARBALL: tarball/${{ needs.review.outputs.tarball-name }}',
+      'publish: step 5 env TARBALL: tarball/${{ needs.review.outputs.tarball-name }}',
+    ]);
+  });
+
+  it('the reading fails a literal argument, a job-level value and a variable nothing sets', () => {
+    const literal = RELEASE.split('npm publish "$TARBALL"').join('npm publish tarball/x.tgz');
+    expect(notFilePaths(literal)).toEqual(['publish: argument of npm publish: tarball/x.tgz']);
+
+    const jobLevel = RELEASE.split('    needs: review\n').join('    needs: review\n    env:\n      TARBALL: tarball/x.tgz\n');
+    expect(notFilePaths(jobLevel)).toEqual(['publish: job env TARBALL: tarball/x.tgz']);
+
+    const unset = RELEASE.split('npm publish "$TARBALL"').join('npm publish "$OTHER"');
+    expect(notFilePaths(unset)).toEqual(['publish: OTHER is set by no env:: $OTHER']);
+
+    // An absolute path is a file path too.
+    const absolute = RELEASE.split('npm publish "$TARBALL"').join('npm publish /tmp/x.tgz');
+    expect(notFilePaths(absolute)).toEqual([]);
+  });
+});
