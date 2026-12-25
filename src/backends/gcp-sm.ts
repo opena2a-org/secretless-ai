@@ -881,19 +881,21 @@ export class GCPSecretManagerBackend implements WritableSecretBackend {
   /**
    * Whether the secret `secretName` exists and carries the store-key label.
    * Reads the secret's resource, which carries no payload, never a version's
-   * value.
+   * value. A refused read names `role`: the Viewer role this read needs, or
+   * the role that completes the caller's whole operation.
    */
   private async storeKeyState(
     projectId: string,
     secretName: string,
     token: string,
+    role = 'Secret Manager Viewer',
   ): Promise<'absent' | 'stored-key' | 'other'> {
     const url = `${SM_BASE_URL}/v1/projects/${projectId}/secrets/${secretName}`;
     const response = await this.request('GET', url, token);
 
     if (response.status === 404) return 'absent';
     if (!response.ok) {
-      throw await this.refusedError(response, projectId, 'read', 'Secret Manager Viewer');
+      throw await this.refusedError(response, projectId, 'read', role);
     }
     const body = await response.json() as { labels?: Record<string, string> };
     return body.labels?.[STORE_KEY_LABEL] === STORE_KEY_LABEL_VALUE ? 'stored-key' : 'other';
@@ -905,7 +907,8 @@ export class GCPSecretManagerBackend implements WritableSecretBackend {
    * derived from a whole key reaches only a secret that carries the store-key
    * label, and a plain key only one that does not: a plain key that names a
    * secret held for an MCP server binding is refused. No key reaches an absent
-   * secret.
+   * secret. A delete whose label read is refused names Secret Manager Admin,
+   * the role the DELETE needs, which includes this read: one grant is enough.
    */
   private async keyReaches(
     projectId: string,
@@ -914,7 +917,8 @@ export class GCPSecretManagerBackend implements WritableSecretBackend {
     token: string,
     refused: 'deleted' | 'read',
   ): Promise<boolean> {
-    const state = await this.storeKeyState(projectId, secretName, token);
+    const role = refused === 'deleted' ? 'Secret Manager Admin' : undefined;
+    const state = await this.storeKeyState(projectId, secretName, token, role);
     if (state === 'absent') return false;
     if (plainName(key) === undefined) return state === 'stored-key';
     if (state === 'stored-key') throw this.heldForServerError(projectId, key, secretName, refused);

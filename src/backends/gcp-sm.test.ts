@@ -284,6 +284,29 @@ describe('GCPSecretManagerBackend', () => {
       const backend = createGCPBackend();
       await expect(backend.delete('secret/forbidden')).rejects.toThrow('IAM permissions');
     });
+
+    it.each([
+      ['a plain key', 'secret/NAME', {}],
+      ['a server key', 'mcp/cursor/github/TOKEN', { 'secretless-ai': 'store-key' }],
+    ])('names the role that completes the delete of %s, whether the label read or the DELETE is refused', async (_kind, key, labels) => {
+      const forbidden = { ok: false, status: 403, text: async () => 'forbidden' };
+      const hint = `GCP Secret Manager: insufficient IAM permissions on project ${TEST_PROJECT}. Grant 'Secret Manager Admin' role.`;
+      const refusal = (): Promise<string> => createGCPBackend().delete(key).then(
+        () => 'not refused',
+        (err: Error) => err.message,
+      );
+
+      mockFetch.mockResolvedValueOnce(forbidden);
+      const atTheLabelRead = await refusal();
+      mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ labels }) });
+      mockFetch.mockResolvedValueOnce(forbidden);
+      const atTheDelete = await refusal();
+
+      expect(mockFetch.mock.calls.map(([, init]) => init.method)).toEqual(['GET', 'GET', 'DELETE']);
+      expect(atTheDelete).toContain(hint);
+      expect(atTheLabelRead).toContain(hint);
+      expect(atTheLabelRead).not.toContain('Secret Manager Viewer');
+    });
   });
 
   describe('healthCheck', () => {
@@ -867,7 +890,7 @@ describe('GCPSecretManagerBackend: a plain key never reaches a secret held for a
     expect(await createGCPBackend().resolve('secret')).toEqual({});
   });
 
-  it('(g) a principal that may access versions but not read the secret: the plain read, the store to the existing secret and the delete are refused with the Viewer hint, and no value is read', async () => {
+  it('(g) a principal that may access versions but not read the secret: the plain read and the store to the existing secret are refused with the Viewer hint, the delete with the Admin hint, and no value is read', async () => {
     // A plain secret, reached by a principal that holds Secret Accessor alone:
     // the label read (GET of the secret's resource, secretmanager.secrets.get)
     // is answered 403, and every other request as the project would answer it.
@@ -904,10 +927,11 @@ describe('GCPSecretManagerBackend: a plain key never reaches a secret held for a
       afterTheLabelRead: project.requests.filter((r) => /:access$|:addVersion$|^DELETE /.test(r)),
       secret: project.secrets.get(name),
     }).toEqual({ returned: [], labelReads: 4, valueReads: [], afterTheLabelRead: [], secret: { labels: {}, versions: [db] } });
-    for (const message of messages) {
-      expect(message).toContain(`GCP Secret Manager: insufficient IAM permissions on project ${TEST_PROJECT}. Grant 'Secret Manager Viewer' role.`);
+    const roles = ['Secret Manager Viewer', 'Secret Manager Viewer', 'Secret Manager Viewer', 'Secret Manager Admin'];
+    messages.forEach((message, i) => {
+      expect(message).toContain(`GCP Secret Manager: insufficient IAM permissions on project ${TEST_PROJECT}. Grant '${roles[i]}' role.`);
       expect(message).not.toContain(db);
-    }
+    });
   });
 });
 

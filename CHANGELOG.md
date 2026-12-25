@@ -19,6 +19,12 @@ exported only in `~/.bash_profile` or `~/.profile`, and every zsh finding,
 read as before. `doctor --fix` copies nothing for a key already in
 `~/.bashrc`; the line after the verdict still offers it.
 
+**A refused gcp-sm delete names the one role that completes it.** A delete
+reads the secret's labels first. When that read was refused, the message named
+Secret Manager Viewer, and the delete was refused again after the grant, this
+time naming Secret Manager Admin. Both refusals now name Secret Manager Admin,
+which includes the label read. A refused read still names Viewer.
+
 **The release workflow publishes the reviewed tarball by a path that starts
 with `./`.** The publish job named the tarball as `tarball/<name>`, which the
 package manager reads as a repository shorthand and never opens as a file, so
