@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { VERSION } from './commands/utils';
 import { printedCommand } from './printed-command';
+import { flat, flatSectionRecording, recordedOnlyAfter } from './changelog-record.test-support';
 import { type Sandbox, CLI_PATH, githubToken, literalValue, makeSandbox, removeSandbox, runCli, server, write } from './mcp-env-secret.test-support';
 
 /**
@@ -17,16 +18,15 @@ import { type Sandbox, CLI_PATH, githubToken, literalValue, makeSandbox, removeS
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 const read = (relativePath: string): string => fs.readFileSync(path.join(REPO_ROOT, relativePath), 'utf-8');
-/** Line breaks and runs of spaces read as one space, as Markdown renders them. */
-const flat = (text: string): string => text.replace(/\s+/g, ' ');
 
-function unreleasedSection(): string {
-  const text = read('CHANGELOG.md');
-  const start = text.indexOf('## [Unreleased]');
-  expect(start, 'CHANGELOG.md must hold an [Unreleased] section').toBeGreaterThan(-1);
-  const end = text.indexOf('\n## [', start + 1);
-  return flat(text.slice(start, end === -1 ? undefined : end));
-}
+/**
+ * A phrase of the CHANGELOG entry on the next step after such a finding. The
+ * entry is read from the newest section holding the phrase, so it is found
+ * under `## [Unreleased]` and, once a release moves it, under that release.
+ */
+const NEXT_STEP_ENTRY = '`protect-mcp` for a `.mcp.json`, the file it rewrites';
+/** The last release whose notes do not carry the entry. */
+const LAST_RELEASE_WITHOUT_ENTRY = '0.23.0';
 
 /** The one paragraph of `relativePath` beginning `opening`. */
 function paragraph(relativePath: string, opening: string): string {
@@ -57,7 +57,7 @@ const lines = (out: string): string[] => out.split('\n');
 
 describe('the published text on a literal secret in an MCP server env', () => {
   it("CHANGELOG names mcp-status's own advice as the next step: protect-mcp for a .mcp.json, otherwise move each value out and rotate it", () => {
-    const entry = unreleasedSection();
+    const entry = flatSectionRecording(NEXT_STEP_ENTRY);
     const protect = (command: string): string => `Run ${command} to encrypt exposed secrets.`;
     const moveAndRotate = (command: string): string => `Move each value out of its file and rotate it, then run ${command} again.`;
     expect(entry).toContain('`protect-mcp` for a `.mcp.json`, the file it rewrites');
@@ -74,6 +74,10 @@ describe('the published text on a literal secret in an MCP server env', () => {
     write(sb.project, path.join('.cursor', 'mcp.json'), JSON.stringify({ mcpServers: { svc: server({ MY_SERVICE_API_KEY: literalValue(602) }) } }, null, 2));
     expect(lines(runCli(sb, ['mcp-status']).out)).toContain(`  ${moveAndRotate(`\`${statusCommand('mcp-status')}\``)}`);
     expect(lines(runCli(sb, ['scan', '.']).out)).toContain(`  MCP env secrets:    ${moveAndRotate(scanCommand('mcp-status'))}`);
+  });
+
+  it('CHANGELOG records that next step in a section newer than the last release without it, and in none at or below it', () => {
+    expect(recordedOnlyAfter(NEXT_STEP_ENTRY, LAST_RELEASE_WITHOUT_ENTRY)).not.toHaveLength(0);
   });
 
   it('docs/scanning.md says scan reads these configs at any depth while verify reads the root configs', () => {
