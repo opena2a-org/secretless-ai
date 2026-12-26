@@ -24,6 +24,8 @@ import type { BrokerServer } from './server';
 import { parseProxyTarget } from './proxy';
 import { verifyAuditLog } from './audit';
 import { MAX_FIELD_LIST_ANSWER_BYTES, STAND_IN } from './answer-fields';
+import { UNLABELLED_STAND_IN } from './answer-labels';
+import { armChannelSpies } from './audit-record.test-support';
 import type { Atx } from '@opena2a/atx-verify' with { 'resolution-mode': 'import' };
 
 // @opena2a/atx-verify is ESM-only and this file compiles as CommonJS, so its values load
@@ -179,6 +181,11 @@ describe('the proxy route /g/<grant>/<path> on a broker started by startDaemon',
   let server: BrokerServer | undefined;
   /** When set, the grant file also holds `grant://orders-listed`: the same binding, with this field list. */
   let listedFields: string[] | undefined;
+  /**
+   * When set, the grant file also holds `grant://orders-labelled`: the same binding, with these
+   * labels, read with the label map `orders-api`, whose file is written beside the grant file.
+   */
+  let labelled: { labels: string[]; patterns: unknown[]; standIn?: string; fields?: string[] } | undefined;
   /** Answers the API gives by path, set by a test, ahead of its fixed ones. */
   let apiAnswers: Map<string, { status: number; headers: Record<string, string>; body: string }>;
 
@@ -207,8 +214,15 @@ describe('the proxy route /g/<grant>/<path> on a broker started by startDaemon',
       audience: api.origin,
       ttlSeconds: 300,
     };
+    if (labelled !== undefined) {
+      fs.writeFileSync(
+        path.join(dir, 'orders-api.labels.json'),
+        JSON.stringify({ version: 1, patterns: labelled.patterns }, null, 2),
+      );
+    }
     fs.writeFileSync(file, JSON.stringify({
       version: 1,
+      ...(labelled === undefined ? {} : { labelMaps: { 'orders-api': 'orders-api.labels.json' } }),
       trust: {
         trustedIssuers: [ISSUER],
         publicKeys: [{ algorithm: 'Ed25519', publicKeyHex: issuerKey.pubHex }],
@@ -232,6 +246,15 @@ describe('the proxy route /g/<grant>/<path> on a broker started by startDaemon',
           match: { trustClass: 'orders:read', minTrustLevel: 3, oasbLevel: '>=L2' },
           resolve,
           fields: listedFields,
+        }]),
+        ...(labelled === undefined ? [] : [{
+          grant: 'grant://orders-labelled',
+          match: { trustClass: 'orders:read', minTrustLevel: 3, oasbLevel: '>=L2' },
+          resolve,
+          labels: labelled.labels,
+          labelMap: 'orders-api',
+          ...(labelled.standIn === undefined ? {} : { standIn: labelled.standIn }),
+          ...(labelled.fields === undefined ? {} : { fields: labelled.fields }),
         }]),
       ],
     }, null, 2));
@@ -286,6 +309,7 @@ describe('the proxy route /g/<grant>/<path> on a broker started by startDaemon',
     apiCalls = [];
     server = undefined;
     listedFields = undefined;
+    labelled = undefined;
     apiAnswers = new Map();
 
     idp = await listen((req, _body, res) => {
@@ -1102,6 +1126,290 @@ describe('the proxy route /g/<grant>/<path> on a broker started by startDaemon',
       expect(records).toHaveLength(8);
       expect(records.some((r) => 'replacedValues' in r)).toBe(false);
       expect(Object.keys(records[4])).toEqual(Object.keys(records[0]));
+    });
+  });
+
+  describe('h: a grant that names the labels an agent may read', () => {
+    /** A value made for this test, so finding it anywhere is finding this answer. */
+    const fresh = () => `v-${crypto.randomBytes(12).toString('hex')}`;
+    /** A value shaped like a person's contact. */
+    const contact = () => `${fresh()}.${fresh()}@mail.example`;
+
+    /** The map: it labels most fields of the orders answer, and nothing under `shipping`. */
+    const PATTERNS = [
+      { path: 'items[].id', label: 'public' },
+      { path: 'items[].status', label: 'public' },
+      { path: 'items[].tags[]', label: 'public' },
+      { path: 'items[].customer.*', label: 'contact' },
+      { path: 'items[].customer.phones[]', label: 'contact' },
+      { path: 'items[].note', label: 'free-text' },
+      { path: 'items[].total', label: 'amount' },
+      { path: 'page.count', label: 'public' },
+      { path: 'page.next', label: 'public' },
+    ];
+    const LABELS = ['public', 'amount'];
+
+    interface Served {
+      answer: Record<string, any>;
+      /** The value of the field the API added, which no pattern labels. */
+      planted: string;
+      /** Every value of the fixture the grant does not serve, the planted one among them. */
+      withheld: string[];
+      /** Every value of the fixture made for this test, served or not. */
+      all: string[];
+    }
+
+    /** The API's answer at /orders-list: nested objects and lists, and one field the map does not know. */
+    function serveOrders(): Served {
+      const [name, email, phoneA, phoneB, note, trace] = [fresh(), contact(), fresh(), fresh(), fresh(), fresh()];
+      const [tagA, tagB] = [fresh(), fresh()];
+      const planted = contact();
+      const total = 100_000 + crypto.randomInt(900_000) + 0.25;
+      const answer = {
+        items: [
+          {
+            id: 101,
+            status: 'open',
+            tags: [tagA, tagB],
+            customer: { name, email, phones: [phoneA, phoneB] },
+            note,
+            total,
+            shipping: { contactEmail: planted },
+          },
+          { id: 102, status: 'paid', tags: [], customer: { name, email, phones: [phoneA] }, note: null, total: total + 1 },
+        ],
+        page: { count: 2, next: null },
+      };
+      apiAnswers.set('/orders-list', {
+        status: 200,
+        // The API also says a withheld value in a header of its own.
+        headers: { 'Content-Type': 'application/json', 'X-Customer': name, 'X-Trace': trace },
+        body: JSON.stringify(answer, null, 2),
+      });
+      const withheld = [name, email, phoneA, phoneB, note, trace, planted];
+      return { answer, planted, withheld, all: [...withheld, tagA, tagB, String(total), String(total + 1)] };
+    }
+
+    function grantRecords(): Array<Record<string, unknown>> {
+      return readAudit(auditFile()).filter((e) => e.eventType === 'grant');
+    }
+
+    /** The counts of one read of the fixture under LABELS. */
+    const COUNTS = {
+      amount: { served: 2, withheld: 0 },
+      // Two names, two addresses and three telephone numbers.
+      contact: { served: 0, withheld: 7 },
+      'free-text': { served: 0, withheld: 2 },
+      // Two ids, two statuses, two tags, and the two members of page.
+      public: { served: 8, withheld: 0 },
+    };
+
+    it('serves the values whose label the grant names, and keeps the answer\'s shape around the rest', async () => {
+      labelled = { labels: LABELS, patterns: PATTERNS };
+      const { answer } = serveOrders();
+      await startProxy();
+
+      const res = await proxied('GET', '/g/orders-labelled/orders-list?customer=c-1');
+
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toBe('application/json');
+      const items = res.json.items as Array<Record<string, any>>;
+      expect(items.map((i) => [i.id, i.status])).toEqual([[101, 'open'], [102, 'paid']]);
+      expect(items[0].tags).toEqual(answer.items[0].tags);
+      expect(items[0].total === answer.items[0].total, 'an amount was not served').toBe(true);
+      expect(res.json.page).toEqual({ count: 2, next: null });
+      // The same members in the same order at every level, and each list its length.
+      expect(Object.keys(res.json)).toEqual(Object.keys(answer));
+      expect(items.map((i) => Object.keys(i))).toEqual(answer.items.map((i: object) => Object.keys(i)));
+      expect(items[0].customer).toEqual({
+        name: 'stand-in:contact',
+        email: 'stand-in:contact',
+        phones: ['stand-in:contact', 'stand-in:contact'],
+      });
+      expect(items[1].customer.phones).toEqual(['stand-in:contact']);
+      expect(items[0].note).toBe('stand-in:free-text');
+      expect(items[1].note).toBe('stand-in:free-text');
+
+      expect(apiCalls.map((c) => `${c.method} ${c.url}`)).toEqual(['GET /orders-list?customer=c-1']);
+      expect(receivedScoped(apiCalls[0]), 'the API did not receive the scoped credential').toBe(true);
+    });
+
+    it('withholds the field no pattern labels: a stand-in in the answer, counted as unlabelled, its value in no answer, record or log', async () => {
+      labelled = { labels: LABELS, patterns: PATTERNS };
+      const { planted, withheld } = serveOrders();
+      // Everything the broker writes to stdout, stderr and the console from its start to its stop.
+      const spies = armChannelSpies();
+      let written: string;
+      let viaProxy: Answer;
+      let viaGrant: Answer;
+      try {
+        await startProxy();
+        viaProxy = await proxied('GET', '/g/orders-labelled/orders-list');
+        // The same grant asked for through /grant is read under the same labels.
+        viaGrant = await request(
+          { socketPath: socketPath() }, 'POST', '/grant',
+          { Authorization: `Bearer ${brokerToken()}`, 'Content-Type': 'application/json' },
+          JSON.stringify({
+            agentId: AGENT_ID,
+            atx: signedAtx(issuerKey),
+            grant: 'grant://orders-labelled',
+            operation: { method: 'GET', path: '/orders-list' },
+          }),
+        );
+        await server!.stop();
+        server = undefined;
+        written = spies.text();
+      } finally {
+        spies.restore();
+      }
+
+      // The answer: the planted field is there, as the stand-in of a value with no label.
+      expect(viaProxy.status).toBe(200);
+      expect(viaGrant.status).toBe(200);
+      expect(viaProxy.json.items[0].shipping).toEqual({ contactEmail: UNLABELLED_STAND_IN });
+      expect(viaGrant.json.result.body.items[0].shipping).toEqual({ contactEmail: UNLABELLED_STAND_IN });
+
+      // The record: one per read, and each counts the planted field as unlabelled.
+      const records = grantRecords();
+      expect(records).toHaveLength(2);
+      expect(records.map((r) => r.unlabelled)).toEqual([1, 1]);
+
+      // The value is in none of the three, and neither is any other withheld value.
+      const log = fs.readFileSync(auditFile(), 'utf-8');
+      const answers = [viaProxy, viaGrant].map((res) => res.text + JSON.stringify(res.headers)).join('\n');
+      expect(answers.includes(planted), 'the planted value reached the agent').toBe(false);
+      expect(JSON.stringify(records).includes(planted), 'the planted value is in the record').toBe(false);
+      expect(log.includes(planted), 'the planted value is in the audit log').toBe(false);
+      expect(written.includes(planted), 'the planted value was written to stdout, stderr or the console').toBe(false);
+      for (const value of withheld) {
+        expect(answers.includes(value), 'a withheld value reached the agent').toBe(false);
+        expect(log.includes(value), 'a withheld value is in the audit log').toBe(false);
+        expect(written.includes(value), 'a withheld value was written to stdout, stderr or the console').toBe(false);
+      }
+    });
+
+    it('writes one record of the read: the grant, the upstream, the counts per label and the count unlabelled, and no value', async () => {
+      labelled = { labels: LABELS, patterns: PATTERNS };
+      const { all } = serveOrders();
+      await startProxy();
+
+      const res = await proxied('GET', '/g/orders-labelled/orders-list');
+      expect(res.status).toBe(200);
+
+      const records = grantRecords();
+      expect(records).toHaveLength(1);
+      expect(records[0]).toMatchObject({
+        eventType: 'grant',
+        credentialName: 'grant://orders-labelled',
+        policyId: 'grant://orders-labelled',
+        result: 'allowed',
+        reason: 'resolved-exchange',
+        upstream: 'orders-api',
+        labelCounts: COUNTS,
+        unlabelled: 1,
+      });
+      expect(Object.keys(records[0].labelCounts as object)).toEqual(['amount', 'contact', 'free-text', 'public']);
+      // The count of a field list is not written under labels.
+      expect('replacedValues' in records[0]).toBe(false);
+
+      // A search of the record, and of the whole log, for every value of the fixture.
+      const record = JSON.stringify(records[0]);
+      const log = fs.readFileSync(auditFile(), 'utf-8');
+      for (const value of all) {
+        expect(record.includes(value), 'a value of the answer is in the record').toBe(false);
+        expect(log.includes(value), 'a value of the answer is in the audit log').toBe(false);
+      }
+      // No member name or path of the answer either: the record names labels and nothing else of it.
+      for (const name of ['customer', 'phones', 'contactEmail', 'shipping', 'items']) {
+        expect(record.includes(name), `the member name ${name} is in the record`).toBe(false);
+      }
+      expect(record.includes('stand-in:'), 'a stand-in is in the record').toBe(false);
+      // The record with the counts is signed and chained like every other.
+      expect(verifyAuditLog(auditFile(), fs.readFileSync(`${auditFile()}.pub`, 'utf-8'))).toMatchObject({ valid: true });
+    });
+
+    it('under a grant that asks for a keyed token, tells equal values equal within one answer and not across two', async () => {
+      labelled = { labels: LABELS, patterns: PATTERNS, standIn: 'token' };
+      const { withheld } = serveOrders();
+      await startProxy();
+
+      const first = await proxied('GET', '/g/orders-labelled/orders-list');
+      const second = await proxied('GET', '/g/orders-labelled/orders-list');
+
+      const items = first.json.items as Array<Record<string, any>>;
+      expect(items[0].customer.name).toMatch(/^stand-in:contact:[0-9a-f]{32}$/);
+      expect(items[0].customer.name === items[1].customer.name, 'one customer, two tokens').toBe(true);
+      expect(items[0].customer.name === items[0].customer.email, 'two values, one token').toBe(false);
+      expect(items[0].note).toMatch(/^stand-in:free-text:[0-9a-f]{32}$/);
+      // A value with no label gets no token, whatever the grant asks.
+      expect(items[0].shipping.contactEmail).toBe(UNLABELLED_STAND_IN);
+
+      const tokens = (res: Answer): string[] => res.text.match(/stand-in:[a-z-]+:[0-9a-f]{32}/g) ?? [];
+      expect(tokens(first)).toHaveLength(9);
+      expect(tokens(first).filter((token) => tokens(second).includes(token))).toEqual([]);
+
+      const log = fs.readFileSync(auditFile(), 'utf-8');
+      for (const token of tokens(first)) {
+        expect(log.includes(token), 'a token is in the audit log').toBe(false);
+      }
+      for (const value of withheld) {
+        expect((first.text + second.text).includes(value), 'a withheld value reached the agent').toBe(false);
+      }
+      expect(grantRecords().map((r) => [r.labelCounts, r.unlabelled])).toEqual([[COUNTS, 1], [COUNTS, 1]]);
+    });
+
+    it('refuses an answer that is not JSON, and records no count for it', async () => {
+      labelled = { labels: LABELS, patterns: PATTERNS };
+      const inText = fresh();
+      apiAnswers.set('/report', { status: 200, headers: { 'Content-Type': 'text/csv' }, body: `id,customer\n101,${inText}\n` });
+      await startProxy();
+
+      const res = await proxied('GET', '/g/orders-labelled/report');
+      expect(res.status).toBe(403);
+      expect(res.json).toEqual({ error: 'denied' });
+      expect(res.text.includes(inText), 'part of the refused answer reached the agent').toBe(false);
+
+      const records = grantRecords();
+      expect(records.map((r) => [r.result, r.reason, r.policyId])).toEqual([
+        ['denied', 'answer-unreadable', 'grant://orders-labelled'],
+      ]);
+      expect('labelCounts' in records[0] || 'unlabelled' in records[0] || 'upstream' in records[0]).toBe(false);
+      expect(fs.readFileSync(auditFile(), 'utf-8').includes(inText), 'part of the refused answer is in the audit log').toBe(false);
+    });
+
+    it('does not start with a grant that names labels and lists fields together, and says why', async () => {
+      labelled = { labels: LABELS, patterns: PATTERNS, fields: ['items[].id'] };
+      await expect(startProxy()).rejects.toThrow(
+        'Grant binding "grant://orders-labelled": carries both fields and labels.',
+      );
+      server = undefined;
+    });
+
+    it('does not start with a label map it cannot apply', async () => {
+      labelled = { labels: LABELS, patterns: [...PATTERNS, { path: 'items[*].sku', label: 'public' }] };
+      await expect(startProxy()).rejects.toThrow(/patterns\[9\]: path is "items\[\*\]\.sku", which is not a path this build reads/);
+      server = undefined;
+    });
+
+    it('a grant with a field list, and one with neither, answer as before on a broker that also holds one with labels', async () => {
+      listedFields = ['items[].id', 'items[].status'];
+      labelled = { labels: LABELS, patterns: PATTERNS };
+      const { answer } = serveOrders();
+      await startProxy();
+
+      const plain = await proxied('GET', '/g/orders-db/orders-list');
+      const listed = await proxied('GET', '/g/orders-listed/orders-list');
+
+      expect(plain.text === JSON.stringify(answer), 'a grant with neither did not return the answer whole').toBe(true);
+      const items = listed.json.items as Array<Record<string, any>>;
+      expect(items.map((i) => [i.id, i.status])).toEqual([[101, 'open'], [102, 'paid']]);
+      expect(STAND_IN.test(items[0].customer.name)).toBe(true);
+      expect(STAND_IN.test(items[0].shipping.contactEmail)).toBe(true);
+
+      const records = grantRecords();
+      // Two tags, the customer's seven values, two notes, two totals, the planted field, and page's two.
+      expect(records.map((r) => r.replacedValues)).toEqual([undefined, 16]);
+      expect(records.some((r) => 'labelCounts' in r || 'unlabelled' in r || 'upstream' in r)).toBe(false);
     });
   });
 });

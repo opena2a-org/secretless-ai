@@ -10,7 +10,9 @@
  *   4. resolves a scoped credential via the selected CPI provider (§5), and holds the life it
  *      reports to the binding's TTL,
  *   5. runs the operation in an ephemeral worker and returns ONLY the result (§6.5),
- *   6. under a binding that lists fields, replaces every value of the answer no path names,
+ *   6. under a binding that lists fields, replaces every value of the answer no path names, and
+ *      under a binding that names labels, every value whose label it does not name or that has
+ *      no label,
  *   7. audits every step to the signed, hash-chained audit log (§6.7; see audit.ts).
  *
  * Every failure yields the SAME opaque typed denial (§6.6): the agent learns nothing
@@ -26,6 +28,12 @@
  * here, before it is returned to either route: a value no listed path names leaves as a stand-in,
  * and an answer that cannot be read field by field is denied whole (see ./answer-fields). The
  * record carries how many values were replaced, never one of them.
+ *
+ * When the matched binding names labels instead, the answer is read here the same way with the
+ * binding's label map (see ./answer-labels): a value is served when its label is one the binding
+ * names, and a value with another label, or with none, leaves as a stand-in. The record of that
+ * read is written here, by the broker: the grant, the label map's upstream, per label how many
+ * values were served and withheld, and how many had no label. Never a value.
  */
 
 import * as crypto from 'crypto';
@@ -55,6 +63,7 @@ import { DID, unparsed } from './parsed-form';
 import { TokenExchangeRefusedError } from './cpi/http-transport';
 import { parseGrantRef } from '../grant';
 import { filterAnswer } from './answer-fields';
+import { filterByLabels, type LabelCount } from './answer-labels';
 
 export interface GrantResolverDeps {
   verifier: AtxVerifier;
@@ -184,6 +193,10 @@ export class GrantResolver {
     let committed: string | undefined;
     // How many values of the answer were replaced, once an answer was read under a field list.
     let replacedValues: number | undefined;
+    // What reading the answer under labels came to, once an answer was read that way: counts.
+    let labelRead:
+      | { upstream: string; labelCounts: Record<string, LabelCount>; unlabelled: number }
+      | undefined;
     // The grant of the binding the policy matched, once it has matched: a step after the match
     // that throws is recorded against the binding it ran under.
     let matchedGrant = '';
@@ -201,6 +214,11 @@ export class GrantResolver {
       if (cgtJti !== undefined) entry.cgtJti = cgtJti;
       if (committed !== undefined) entry.operationCommitment = committed;
       if (replacedValues !== undefined) entry.replacedValues = replacedValues;
+      if (labelRead !== undefined) {
+        entry.upstream = labelRead.upstream;
+        entry.labelCounts = labelRead.labelCounts;
+        entry.unlabelled = labelRead.unlabelled;
+      }
       this.deps.audit?.log(entry);
     };
 
@@ -350,6 +368,24 @@ export class GrantResolver {
         const filtered = filterAnswer(result.body, binding.fields);
         result = { status: result.status, body: filtered.body };
         replacedValues = filtered.replaced;
+      } else if (binding.labels !== undefined) {
+        // The same, by label. A binding that names labels and finds no map is not read as one
+        // that names none: the answer is refused.
+        failure = 'answer-unreadable';
+        if (!Number.isInteger(result.status)) throw new Error('the answer carries no status');
+        const map = this.deps.policy.labelMapFor(binding.grant);
+        if (map === undefined || binding.labelMap === undefined) {
+          throw new Error('the binding names labels and the policy holds no label map for it');
+        }
+        const read = filterByLabels(result.body, map, binding.labels, {
+          token: binding.standIn === 'token',
+        });
+        result = { status: result.status, body: read.body };
+        labelRead = {
+          upstream: binding.labelMap,
+          labelCounts: read.labelCounts,
+          unlabelled: read.unlabelled,
+        };
       }
 
       // 7. Audit success. Note: no token, no credential, no backend secret, no salt is logged.

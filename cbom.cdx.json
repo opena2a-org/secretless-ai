@@ -1403,6 +1403,121 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/answer-labels.ts:272:40",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/answer-labels.ts",
+            "line": 272,
+            "offset": 40,
+            "symbol": "filterByLabels",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=32"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the key of the keyed tokens of one answer"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/answer-labels.ts:304:17",
+      "name": "HMAC-SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "mac",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "tag"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/answer-labels.ts",
+            "line": 304,
+            "offset": 17,
+            "symbol": "read",
+            "additionalContext": "createHmac"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "mac"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "a value an agent may not read, replaced by a stand-in with a keyed token in a broker answer"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the key lasts for one answer, so no token is checked later"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "crypto:src/broker/audit.ts:67:10",
       "name": "SHA-256",
       "cryptoProperties": {
@@ -2662,7 +2777,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/grant-config.ts:368:5",
+      "bom-ref": "crypto:src/broker/grant-config.ts:459:5",
       "name": "Ed25519",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -2679,7 +2794,7 @@
         "occurrences": [
           {
             "location": "src/broker/grant-config.ts",
-            "line": 368,
+            "line": 459,
             "offset": 5,
             "symbol": "isEd25519PublicKey",
             "additionalContext": "createPublicKey"
@@ -2719,7 +2834,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/grant-config.ts:601:28",
+      "bom-ref": "crypto:src/broker/grant-config.ts:692:28",
       "name": "Ed25519",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -2737,7 +2852,7 @@
         "occurrences": [
           {
             "location": "src/broker/grant-config.ts",
-            "line": 601,
+            "line": 692,
             "offset": 28,
             "symbol": "loadOrCreateAssertionKey",
             "additionalContext": "generateKeyPairSync"
@@ -2777,7 +2892,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/grant-config.ts:631:18",
+      "bom-ref": "crypto:src/broker/grant-config.ts:722:18",
       "name": "Ed25519",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -2794,7 +2909,7 @@
         "occurrences": [
           {
             "location": "src/broker/grant-config.ts",
-            "line": 631,
+            "line": 722,
             "offset": 18,
             "symbol": "loadOrCreateAssertionKey",
             "additionalContext": "createPrivateKey"
@@ -2834,7 +2949,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/grant-resolver.ts:169:10",
+      "bom-ref": "crypto:src/broker/grant-resolver.ts:178:10",
       "name": "SHA-256",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -2852,7 +2967,7 @@
         "occurrences": [
           {
             "location": "src/broker/grant-resolver.ts",
-            "line": 169,
+            "line": 178,
             "offset": 10,
             "symbol": "operationCommitment",
             "additionalContext": "createHash"
@@ -2892,7 +3007,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/grant-resolver.ts:217:28",
+      "bom-ref": "crypto:src/broker/grant-resolver.ts:235:28",
       "name": "Ed25519",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -2910,7 +3025,7 @@
         "occurrences": [
           {
             "location": "src/broker/grant-resolver.ts",
-            "line": 217,
+            "line": 235,
             "offset": 28,
             "symbol": "GrantResolver.resolve",
             "additionalContext": "this.deps.verifier.verify"
@@ -2950,7 +3065,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/grant-resolver.ts:323:16",
+      "bom-ref": "crypto:src/broker/grant-resolver.ts:341:16",
       "name": "platform random generator",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -2967,7 +3082,7 @@
         "occurrences": [
           {
             "location": "src/broker/grant-resolver.ts",
-            "line": 323,
+            "line": 341,
             "offset": 16,
             "symbol": "GrantResolver.resolve",
             "additionalContext": "randomBytes"
@@ -5625,6 +5740,8 @@
         "crypto:src/backends/vault.ts:98:24",
         "crypto:src/broker/answer-fields.ts:143:15",
         "crypto:src/broker/answer-fields.ts:159:19",
+        "crypto:src/broker/answer-labels.ts:272:40",
+        "crypto:src/broker/answer-labels.ts:304:17",
         "crypto:src/broker/audit.ts:67:10",
         "crypto:src/broker/audit.ts:117:11",
         "crypto:src/broker/audit.ts:136:37",
@@ -5647,12 +5764,12 @@
         "crypto:src/broker/cpi/assertion.ts:357:17",
         "crypto:src/broker/cpi/assertion.ts:377:11",
         "crypto:src/broker/cpi/exchange.ts:99:20",
-        "crypto:src/broker/grant-config.ts:368:5",
-        "crypto:src/broker/grant-config.ts:601:28",
-        "crypto:src/broker/grant-config.ts:631:18",
-        "crypto:src/broker/grant-resolver.ts:169:10",
-        "crypto:src/broker/grant-resolver.ts:217:28",
-        "crypto:src/broker/grant-resolver.ts:323:16",
+        "crypto:src/broker/grant-config.ts:459:5",
+        "crypto:src/broker/grant-config.ts:692:28",
+        "crypto:src/broker/grant-config.ts:722:18",
+        "crypto:src/broker/grant-resolver.ts:178:10",
+        "crypto:src/broker/grant-resolver.ts:235:28",
+        "crypto:src/broker/grant-resolver.ts:341:16",
         "crypto:src/broker/issuer.ts:249:18",
         "crypto:src/broker/server.ts:231:22",
         "crypto:src/broker/server.ts:440:12",

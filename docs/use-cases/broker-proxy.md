@@ -305,6 +305,118 @@ The lines are in the order the run made its calls: the two calls under `orders-s
 - `/grant` reads the same list. An agent that asks for `grant://orders-status` there gets the same stand-ins.
 - A binding with no `fields` is served as before: the whole answer, and no `replacedValues` in its record.
 
+## Let the agent read by label
+
+A field list names each field by hand. Labels say the same thing by kind of data. A label map gives each field of an API's answer a label, such as `public`, `contact` or `free-text`, and a binding names the labels the agent may read. No label has a meaning built in: a label is a word you write in the map and in the binding.
+
+The label map is a file beside the grant file. Each entry is a path pattern for a field, and its label:
+
+```json
+{
+  "version": 1,
+  "patterns": [
+    { "path": "items[].id", "label": "public" },
+    { "path": "items[].status", "label": "public" },
+    { "path": "items[].customer.*", "label": "contact" },
+    { "path": "items[].note", "label": "free-text" },
+    { "path": "items[].total", "label": "amount" },
+    { "path": "next", "label": "public" }
+  ]
+}
+```
+
+The grant file names the map under `labelMaps`, by a name you choose for the upstream, and the binding names that map and the labels the agent may read:
+
+```json
+{
+  "labelMaps": { "orders-api": "orders-api.labels.json" },
+  "bindings": [
+    {
+      "grant": "grant://orders-by-label",
+      "match": { "trustClass": "orders:read", "minTrustLevel": 3, "oasbLevel": ">=L2" },
+      "resolve": {
+        "mode": "exchange",
+        "providerId": "orders-idp",
+        "scope": "orders.read",
+        "audience": "https://api.orders.example",
+        "ttlSeconds": 300
+      },
+      "labels": ["public", "amount"],
+      "labelMap": "orders-api"
+    }
+  ]
+}
+```
+
+The other sections of the grant file are as in step 3. Under this binding the agent receives the answer's structure, with a real value where the map gives a label the binding names. Every other value comes back as a stand-in.
+
+### A field with no label is withheld
+
+A value that no pattern labels is withheld under every binding, at every depth of the answer and in every element of a list. Its stand-in is `stand-in:unlabelled`, and the record counts it as unlabelled. So a field the API adds tomorrow is withheld until you give it a label, with no change to the map or the grant.
+
+### What the agent receives
+
+The output in this section is from the built package on one machine: the function the broker reads an answer with (`filterByLabels` in `dist/broker/answer-labels.js`), called in `node` with the map above, the labels `public` and `amount`, and the answer below. No broker was started for it and no API was called. The same function behind a running broker is covered by the tests in `src/broker/proxy.test.ts`.
+
+The API's answer, with a `deliveryPhone` the map does not know:
+
+```
+{"items":[{"id":1,"status":"shipped","customer":{"name":"Ada Example","email":"ada@example.com"},"note":"leave at the door","total":42,"deliveryPhone":"+1 555 0100"},{"id":2,"status":"open","customer":{"name":"Ada Example","email":"ada@example.com"},"note":null,"total":17}],"next":null}
+```
+
+What the agent receives:
+
+```
+{"items":[{"id":1,"status":"shipped","customer":{"name":"stand-in:contact","email":"stand-in:contact"},"note":"stand-in:free-text","total":42,"deliveryPhone":"stand-in:unlabelled"},{"id":2,"status":"open","customer":{"name":"stand-in:contact","email":"stand-in:contact"},"note":"stand-in:free-text","total":17}],"next":null}
+```
+
+`id`, `status`, `total` and `next` hold their real values. The answer keeps its shape: the same member names in the same order, and each list its length, so code that walks the answer still runs.
+
+With `"standIn": "token"` in the binding, the same call gave:
+
+```
+{"items":[{"id":1,"status":"shipped","customer":{"name":"stand-in:contact:01f7b6b117206001c4242b90904db321","email":"stand-in:contact:2dfcacf84984a666d9e6531457d01241"},"note":"stand-in:free-text:e9c45f412aa17f99dac0a6356301b002","total":42,"deliveryPhone":"stand-in:unlabelled"},{"id":2,"status":"open","customer":{"name":"stand-in:contact:01f7b6b117206001c4242b90904db321","email":"stand-in:contact:2dfcacf84984a666d9e6531457d01241"},"note":"stand-in:free-text:eab5f77ba55aeeb0f80b6d718f546c73","total":17}],"next":null}
+```
+
+The two orders belong to one customer, and the two `name` stand-ins are the same, so the agent can still tell that. `deliveryPhone` has no label and gets no token.
+
+### What the audit log holds for a read
+
+The broker writes one `grant` record for each read, as for every grant. Under a binding that names labels, the record also holds three members. For the answer above they were:
+
+```
+"upstream":"orders-api","labelCounts":{"amount":{"served":2,"withheld":0},"contact":{"served":0,"withheld":4},"free-text":{"served":0,"withheld":2},"public":{"served":5,"withheld":0}},"unlabelled":1
+```
+
+| Member | It holds |
+|--------|----------|
+| `credentialName`, `policyId` | The grant, as in every `grant` record |
+| `upstream` | The name of the label map the answer was read with, from `labelMaps` |
+| `labelCounts` | For each label met in the answer, how many values were served and how many were withheld |
+| `unlabelled` | How many values no pattern labels. Each was withheld |
+
+The record is written by the broker, not by the agent, and is signed and chained like every other. It holds counts and the operator's own words. It holds no value of the answer, no stand-in, no member name and no path. A record under a binding with no labels has none of the three members, and a refused answer has none of them either.
+
+### How a pattern, a label and a stand-in are read
+
+- A pattern is a path as a field list writes it ([How a path and a stand-in are read](#how-a-path-and-a-stand-in-are-read)), and a step may also be `*`, which stands for any one member name: `items[].customer.*` labels every value directly inside `customer`. `*` is a whole step. It does not match part of a name, and it does not reach deeper than one member.
+- A pattern labels values, not whole objects: a string, a number, `true`, `false` or `null` found exactly there. An object or an array at a labelled path is not served whole.
+- Where two patterns fit one value, the one that names the member is followed before the one that wrote `*`, decided at the first step where the two differ. `customer.tier` wins over `customer.*` for `tier`.
+- A label is a lowercase letter followed by lowercase letters, digits and hyphens, 32 characters at most. `unlabelled`, `string`, `number`, `boolean` and `null` cannot be labels, because stand-ins use those words.
+- A stand-in is `stand-in:<label>` for a value whose label the binding does not name, and `stand-in:unlabelled` for a value with no label. Neither holds anything derived from the value: not its type and not its length.
+- With `"standIn": "token"`, a withheld value that has a label gets `stand-in:<label>:<32 hex characters>`. The token is the same for equal values with one label within one answer, and different in the next answer. It is made with a key drawn for that one answer and dropped when the answer is built. Omit `standIn`, or write `"label"`, for the label alone.
+- The map and the grant file are read once, when the broker starts. The loader checks the whole map before the broker uses it. A pattern it cannot read, a path written twice, a word that is not a label, an unknown key, or a file that is absent stops the start with a message that names the map and the entry. A broker that is running keeps the map it started with until it is restarted.
+- A binding names labels or lists `fields`, not both. A binding with both stops the start with `carries both fields and labels`. So does a label that no pattern of the map gives, a `labelMap` that `labelMaps` does not name, and an empty `labels` list.
+- A map file is named beside the grant file. A name with a directory in it is refused.
+- An answer that is not JSON is refused as `answer-unreadable`, as under a field list, with the same bounds.
+- `/grant` reads the same labels. A binding with a field list, and a binding with neither, are served as before.
+
+### What labels withhold, and what they cannot
+
+The broker withholds every value whose field has no label, and every value whose label the binding does not name.
+
+A label is given to a field, not to what a value says. A value the upstream puts inside free text of an allowed field is not seen by labels: it is served with that field. If an API writes a customer's address into a `status` text that the map labels `public`, the agent reads it. Member names are part of the structure and are served too, so an API that keeps data in member names shows those names to the agent. A label map says what an API's fields are for. It does not inspect what is in them.
+
 ## What the broker does with a call
 
 How a call to `http://127.0.0.1:19421/g/<grant>/<path>` becomes the request the API receives:

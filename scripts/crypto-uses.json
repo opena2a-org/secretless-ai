@@ -101,6 +101,16 @@
       "why": "the key lasts for one answer, so no stand-in is checked later"
     }
   },
+  "src/broker/answer-labels.ts": {
+    "filterByLabels/randomBytes": {
+      "protects": "the key of the keyed tokens of one answer"
+    },
+    "read/createHmac": {
+      "protects": "a value an agent may not read, replaced by a stand-in with a keyed token in a broker answer",
+      "kept": false,
+      "why": "the key lasts for one answer, so no token is checked later"
+    }
+  },
   "src/broker/audit.ts": {
     "sha256Hex/createHash": {
       "protects": "the chain of the broker audit log: each record holds the hash of the line before it"

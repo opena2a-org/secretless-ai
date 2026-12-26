@@ -67,7 +67,9 @@ export {
   type GrantBinding,
   type GrantMatch,
   type GrantEvaluation,
+  type GrantPolicyOptions,
 } from './grant-policy';
+export { parseLabelMap, LabelMap, type LabelCount } from './answer-labels';
 export {
   EphemeralWorker,
   HttpsDownstreamCaller,
