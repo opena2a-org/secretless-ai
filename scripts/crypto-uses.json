@@ -1,0 +1,423 @@
+{
+  "//": "What each cryptographic use protects, and where the data it produces names the algorithm. Read by scripts/generate-cbom.mjs. Keys are `<enclosing function>/<function called>`; a record covers every such call in that function. `namedIn` says where the algorithm is named; `kept: false` says nothing the call makes is read back later; neither means the data depends on the algorithm and does not name it.",
+  "src/aws-sigv4.ts": {
+    "sha256Hex/createHash": {
+      "protects": "the body and canonical form of a signed AWS request",
+      "namedIn": "the `AWS4-HMAC-SHA256` name in the Authorization header of the request"
+    },
+    "hmac/createHmac": {
+      "protects": "the signature of an AWS request and the signing key derived for it",
+      "namedIn": "the `AWS4-HMAC-SHA256` name in the Authorization header of the request"
+    }
+  },
+  "src/backends/cache.ts": {
+    "cacheScope/createHash": {
+      "protects": "the record of which store and credential a cached secret came from"
+    },
+    "computeWriterStamp/createHash": {
+      "protects": "the stamp that says which installed copy wrote the cache"
+    },
+    "loadOrCreateCacheSalt/randomBytes": {
+      "protects": "the salt of the key of the secret cache"
+    },
+    "CachedBackend.constructor/scryptSync": {
+      "protects": "the key of the secret cache file"
+    },
+    "CachedBackend.encrypt/randomBytes": {
+      "protects": "the initialisation vector of the secret cache file"
+    },
+    "CachedBackend.encrypt/createCipheriv": {
+      "protects": "cached secrets on disk",
+      "why": "the store file is initialisation vector, tag and ciphertext, with no name"
+    },
+    "CachedBackend.decrypt/createDecipheriv": {
+      "protects": "cached secrets on disk",
+      "why": "the store file is initialisation vector, tag and ciphertext, with no name"
+    }
+  },
+  "src/backends/gcp-sm.ts": {
+    "gcpCredentialIdentity/createHash": {
+      "protects": "the identity of the Google credential in use, kept in place of its refresh token",
+      "namedIn": "the `adc-refresh-token-sha256` tag of the line"
+    },
+    "GCPSecretManagerBackend.describeStore/randomBytes": {
+      "protects": "a value that matches no other store when the project is not known"
+    },
+    "GCPSecretManagerBackend.exchangeJwtForToken/createSign": {
+      "protects": "the signed token request sent to Google for a service account",
+      "namedIn": "the `alg` member of the JWT header (`RS256`)"
+    }
+  },
+  "src/backends/local.ts": {
+    "loadOrCreateSalt/randomBytes": {
+      "protects": "the salt of the key of the local secret store"
+    },
+    "deriveKey/scryptSync": {
+      "protects": "the key of the local secret store file"
+    },
+    "deriveLegacyKey/createHash": {
+      "protects": "the key of a local secret store written before the salt was added, read once to convert it"
+    },
+    "LocalBackend.migrateIfNeeded/createDecipheriv": {
+      "protects": "stored secrets in a store written before the salt was added",
+      "why": "the store file is initialisation vector, tag and ciphertext, with no name"
+    },
+    "LocalBackend.encrypt/randomBytes": {
+      "protects": "the initialisation vector of the local secret store file"
+    },
+    "LocalBackend.encrypt/createCipheriv": {
+      "protects": "stored secrets on disk",
+      "why": "the store file is initialisation vector, tag and ciphertext, with no name"
+    },
+    "LocalBackend.decrypt/createDecipheriv": {
+      "protects": "stored secrets on disk",
+      "why": "the store file is initialisation vector, tag and ciphertext, with no name"
+    }
+  },
+  "src/backends/onepassword.ts": {
+    "OnePasswordBackend.describeStore/createHash": {
+      "protects": "the identity of the 1Password service account in use, kept in place of its token",
+      "namedIn": "the `service-account-token-sha256` tag of the line"
+    }
+  },
+  "src/backends/profiles.ts": {
+    "sha256/createHash": {
+      "protects": "the record of which backend profile file the user trusted"
+    }
+  },
+  "src/backends/vault.ts": {
+    "VaultBackend.describeStore/createHash": {
+      "protects": "the identity of the HashiCorp Vault token in use, kept in place of the token",
+      "namedIn": "the `token-sha256` tag of the line"
+    }
+  },
+  "src/broker/answer-fields.ts": {
+    "filterAnswer/randomBytes": {
+      "protects": "the key of the stand-ins of one answer"
+    },
+    "standIn/createHmac": {
+      "protects": "a value an agent may not read, replaced by a stand-in in a broker answer",
+      "kept": false,
+      "why": "the key lasts for one answer, so no stand-in is checked later"
+    }
+  },
+  "src/broker/audit.ts": {
+    "sha256Hex/createHash": {
+      "protects": "the chain of the broker audit log: each record holds the hash of the line before it"
+    },
+    "parseSigningKey/createPrivateKey": {
+      "protects": "the signing key of the broker audit log",
+      "namedIn": "the PEM key file, which names the key type",
+      "keyAlgorithm": "Ed25519"
+    },
+    "loadOrCreateSigningKey/generateKeyPairSync": {
+      "protects": "the signing key of the broker audit log",
+      "namedIn": "the PEM key file, which names the key type"
+    },
+    "verifyAuditLog/createPublicKey": {
+      "protects": "the public key an audit log is verified with",
+      "namedIn": "the PEM key file, which names the key type",
+      "keyAlgorithm": "Ed25519"
+    },
+    "verifyAuditLog/verify": {
+      "protects": "a record of the broker audit log",
+      "keyAlgorithm": "Ed25519",
+      "why": "the `sig` member of a record does not name the algorithm"
+    },
+    "AuditLogger.log/sign": {
+      "protects": "a record of the broker audit log",
+      "keyAlgorithm": "Ed25519",
+      "why": "the `sig` member of a record does not name the algorithm"
+    },
+    "AuditLogger.publicKeyPem/createPublicKey": {
+      "protects": "the public key an audit log is verified with",
+      "namedIn": "the PEM key file, which names the key type",
+      "keyAlgorithm": "Ed25519"
+    },
+    "AuditLogger.verify/createPublicKey": {
+      "protects": "the public key an audit log is verified with",
+      "namedIn": "the PEM key file, which names the key type",
+      "keyAlgorithm": "Ed25519"
+    }
+  },
+  "src/broker/connect.ts": {
+    "runConnect/randomBytes": {
+      "protects": "the name of a temporary file, so two writers do not share one"
+    }
+  },
+  "src/broker/cpi/assertion.ts": {
+    "generateBrokerSigningKey/generateKeyPairSync": {
+      "protects": "the key the broker signs assertions with",
+      "namedIn": "the `alg` member of the published JWK"
+    },
+    "mintBrokerAssertion/randomBytes": {
+      "protects": "the `jti` of an assertion, so a token is used once"
+    },
+    "mintBrokerAssertion/sign": {
+      "protects": "a broker assertion sent to a token endpoint",
+      "namedIn": "the `alg` member of the JWS header",
+      "keyAlgorithm": "Ed25519"
+    },
+    "mintClientAssertion/randomBytes": {
+      "protects": "the `jti` of an assertion, so a token is used once"
+    },
+    "mintClientAssertion/sign": {
+      "protects": "a client assertion that authenticates the broker to a token endpoint",
+      "namedIn": "the `alg` member of the JWS header",
+      "keyAlgorithm": "Ed25519"
+    },
+    "brokerPublicJwk/createPublicKey": {
+      "protects": "the public key of the broker, published for those who verify its assertions",
+      "namedIn": "the `alg` member of the published JWK",
+      "keyAlgorithm": "Ed25519"
+    },
+    "generateBrokerPqcSigningKey/randomBytes": {
+      "protects": "the seed of the ML-DSA-65 key the broker signs assertions with"
+    },
+    "generateBrokerPqcSigningKey/ml_dsa65.keygen": {
+      "protects": "the ML-DSA-65 key the broker signs assertions with",
+      "namedIn": "the `alg` member of the published JWK"
+    },
+    "signMlDsa65/ml_dsa65.sign": {
+      "protects": "a broker assertion sent to a token endpoint, alone or beside an Ed25519 signature",
+      "namedIn": "the `alg` member of the JWS header"
+    },
+    "mintBrokerAssertionMlDsa65/randomBytes": {
+      "protects": "the `jti` of an assertion, so a token is used once"
+    },
+    "mintHybridBrokerAssertion/randomBytes": {
+      "protects": "the `jti` of an assertion, so a token is used once"
+    },
+    "mintHybridBrokerAssertion/sign": {
+      "protects": "a broker assertion that carries an Ed25519 and an ML-DSA-65 signature over the same claims",
+      "namedIn": "the `alg` member of each protected header",
+      "keyAlgorithm": "Ed25519",
+      "family": "hybrid"
+    }
+  },
+  "src/broker/cpi/exchange.ts": {
+    "ExchangeProvider.resolve/randomBytes": {
+      "protects": "the `jti` of an assertion, so a token is used once"
+    }
+  },
+  "src/broker/grant-config.ts": {
+    "isEd25519PublicKey/createPublicKey": {
+      "protects": "the check that a trusted issuer key in the grant file is a usable key",
+      "namedIn": "the `algorithm` member of the key in the grant file",
+      "keyAlgorithm": "Ed25519"
+    },
+    "loadOrCreateAssertionKey/generateKeyPairSync": {
+      "protects": "the key the broker signs assertions with, kept in a file",
+      "namedIn": "the PEM key file, which names the key type"
+    },
+    "loadOrCreateAssertionKey/createPrivateKey": {
+      "protects": "the key the broker signs assertions with, kept in a file",
+      "namedIn": "the PEM key file, which names the key type",
+      "keyAlgorithm": "Ed25519"
+    }
+  },
+  "src/broker/grant-resolver.ts": {
+    "operationCommitment/createHash": {
+      "protects": "the commitment to an operation that a grant record in the audit log carries",
+      "why": "the `operationCommitment` member of a record does not name the algorithm"
+    },
+    "GrantResolver.resolve/verify": {
+      "protects": "the credential of an agent (ATX) before a grant is given",
+      "namedIn": "the `algorithm` member of the ATX signature"
+    },
+    "GrantResolver.resolve/randomBytes": {
+      "protects": "the salt of an operation commitment"
+    }
+  },
+  "src/broker/issuer.ts": {
+    "currentPublicJwk/createPrivateKey": {
+      "protects": "the key the broker signs assertions with, read to publish its public half",
+      "namedIn": "the PEM key file, which names the key type",
+      "keyAlgorithm": "Ed25519"
+    }
+  },
+  "src/broker/server.ts": {
+    "BrokerServer.start/randomBytes": {
+      "protects": "the bearer token a caller of the broker must present"
+    },
+    "BrokerServer.verifyAuth/timingSafeEqual": {
+      "protects": "the bearer token a caller of the broker presents"
+    }
+  },
+  "src/broker/try.ts": {
+    "makeIssuerKey/generateKeyPairSync": {
+      "protects": "the stand-in issuer key of one `broker try` run",
+      "namedIn": "the `algorithm` member of the ATX signature"
+    },
+    "signedAtx/sign": {
+      "protects": "the stand-in agent credential of one `broker try` run",
+      "namedIn": "the `algorithm` member of the ATX signature",
+      "keyAlgorithm": "Ed25519"
+    },
+    "runTry/randomBytes": {
+      "protects": "the stand-in access token of one `broker try` run"
+    }
+  },
+  "src/bundle.ts": {
+    "deriveKey/scrypt": {
+      "protects": "the key of an export bundle, derived from the passphrase",
+      "namedIn": "the `kdf`, `n`, `r` and `p` members of the bundle header"
+    },
+    "sealBundle/randomBytes": {
+      "protects": "the salt and the initialisation vector of an export bundle"
+    },
+    "sealBundle/createCipheriv": {
+      "protects": "the secrets in an export bundle",
+      "namedIn": "the `cipher` member of the bundle header"
+    },
+    "openBundle/createDecipheriv": {
+      "protects": "the secrets in an export bundle",
+      "namedIn": "the `cipher` member of the bundle header"
+    }
+  },
+  "src/init.ts": {
+    "keepReplacedHook/createHash": {
+      "protects": "the record of a hook file that init replaced, so the copy kept can be matched to it",
+      "namedIn": "the `sha256` member of the record"
+    }
+  },
+  "src/mcp/binding-home-id.ts": {
+    "ensureBindingHomeId/randomBytes": {
+      "protects": "the identifier of this home directory in MCP bindings"
+    }
+  },
+  "src/mcp/rewrite.ts": {
+    "loadOrCreateBackupSalt/randomBytes": {
+      "protects": "the salt of the key of MCP configuration backups"
+    },
+    "deriveBackupKey/scryptSync": {
+      "protects": "the key of MCP configuration backups"
+    },
+    "deriveLegacyBackupKey/createHash": {
+      "protects": "the key of an MCP configuration backup written before the salt was added"
+    },
+    "encryptBackup/randomBytes": {
+      "protects": "the initialisation vector of an MCP configuration backup"
+    },
+    "encryptBackup/createCipheriv": {
+      "protects": "the backup of an MCP configuration that held secrets",
+      "why": "the backup file is initialisation vector, tag and ciphertext, with no name"
+    },
+    "decryptBackup/createDecipheriv": {
+      "protects": "the backup of an MCP configuration that held secrets",
+      "why": "the backup file is initialisation vector, tag and ciphertext, with no name"
+    },
+    "backupFilename/createHash": {
+      "protects": "the file name of the backup of one MCP configuration",
+      "why": "the file name is the bare digest"
+    }
+  },
+  "src/mcp/vault.ts": {
+    "newBindingId/randomBytes": {
+      "protects": "the identifier that ties a stored secret to one MCP server entry"
+    },
+    "commandDigest/createHash": {
+      "protects": "the record of the command an MCP secret is bound to",
+      "namedIn": "the `sha256:` prefix of the value"
+    },
+    "sameBindingId/timingSafeEqual": {
+      "protects": "the binding identifier an MCP server presents"
+    }
+  },
+  "src/scope/aws.ts": {
+    "signV4/createHash": {
+      "protects": "the body and canonical form of a signed AWS request",
+      "namedIn": "the `AWS4-HMAC-SHA256` name in the Authorization header of the request"
+    },
+    "hmacSha256/createHmac": {
+      "protects": "the signing key derived for an AWS request",
+      "namedIn": "the `AWS4-HMAC-SHA256` name in the Authorization header of the request"
+    },
+    "hmacSha256Hex/createHmac": {
+      "protects": "the signature of an AWS request",
+      "namedIn": "the `AWS4-HMAC-SHA256` name in the Authorization header of the request"
+    }
+  },
+  "src/scope/gcp.ts": {
+    "createSignedJwt/createSign": {
+      "protects": "the signed token request sent to Google for a service account",
+      "namedIn": "the `alg` member of the JWT header (`RS256`)"
+    }
+  },
+  "src/session/session-state.ts": {
+    "computeHmac/createHmac": {
+      "protects": "the session file that says the user authenticated, against edits",
+      "why": "the `hmac` member of the session file does not name the algorithm"
+    },
+    "readSessionState/timingSafeEqual": {
+      "protects": "the session file that says the user authenticated"
+    }
+  },
+  "src/session/touchid.ts": {
+    "SWIFT_SOURCE_HASH/createHash": {
+      "protects": "the record of which source the Touch ID helper was built from",
+      "why": "the recorded value is the bare digest"
+    }
+  },
+  "src/telemetry-gate.ts": {
+    "writeTelemetrySetting/randomBytes": {
+      "protects": "the name of a temporary file, so two writers do not share one"
+    }
+  },
+  "src/transcript.ts": {
+    "atomicWrite/randomBytes": {
+      "protects": "the name of a temporary file, so two writers do not share one"
+    }
+  },
+  "src/vault-core.ts": {
+    "getOrCreateAgent/createIdentity": {
+      "protects": "the identity key of the agent, which the identity vault is locked with",
+      "why": "the stored format is written by @opena2a/aim-core; this code chooses no algorithm and names none"
+    },
+    "vaultInit/createIdentity": {
+      "protects": "the identity key of the agent, which the identity vault is locked with",
+      "why": "the stored format is written by @opena2a/aim-core; this code chooses no algorithm and names none"
+    },
+    "getVaultStore/unlock": {
+      "protects": "the key of the identity vault, derived from the identity key of the agent",
+      "why": "the stored format is written by @opena2a/aim-core; this code chooses no algorithm and names none"
+    },
+    "vaultTest/unlock": {
+      "protects": "the key of the identity vault, derived from the identity key of the agent",
+      "why": "the stored format is written by @opena2a/aim-core; this code chooses no algorithm and names none"
+    },
+    "vaultInit/init": {
+      "protects": "the key of the identity vault, derived from the identity key of the agent",
+      "why": "the stored format is written by @opena2a/aim-core; this code chooses no algorithm and names none"
+    },
+    "vaultRegister/storeCredential": {
+      "protects": "a credential stored in the identity vault",
+      "why": "the stored format is written by @opena2a/aim-core; this code chooses no algorithm and names none"
+    },
+    "vaultMigrate/storeCredential": {
+      "protects": "a credential stored in the identity vault",
+      "why": "the stored format is written by @opena2a/aim-core; this code chooses no algorithm and names none"
+    },
+    "migrateFromEnvFile/storeCredential": {
+      "protects": "a credential stored in the identity vault",
+      "why": "the stored format is written by @opena2a/aim-core; this code chooses no algorithm and names none"
+    },
+    "vaultRotate/rotateCredential": {
+      "protects": "a credential stored in the identity vault",
+      "why": "the stored format is written by @opena2a/aim-core; this code chooses no algorithm and names none"
+    },
+    "vaultTest/resolveCredential": {
+      "protects": "a credential stored in the identity vault",
+      "why": "the stored format is written by @opena2a/aim-core; this code chooses no algorithm and names none"
+    },
+    "vaultExec/createResolutionRequest": {
+      "protects": "the request for a credential that `vault exec` makes",
+      "kept": false,
+      "why": "the request is made and checked in the same process"
+    },
+    "vaultExec/resolveWithPolicy": {
+      "protects": "a credential stored in the identity vault, and the request for it",
+      "why": "the stored format is written by @opena2a/aim-core; this code chooses no algorithm and names none"
+    }
+  }
+}
