@@ -20,7 +20,7 @@ npx secretless-ai init
 What `npx secretless-ai init` prints, trimmed ([full output](docs/captures/quick-start.txt)):
 
 ```
-  Configured: Claude Code (1 of 1 detected)
+  Configured: Claude Code (no AI tools detected — defaulted to Claude Code)
     Enforced: Claude Code (guard hook and deny patterns)
 
   Created:
@@ -35,9 +35,13 @@ What `npx secretless-ai init` prints, trimmed ([full output](docs/captures/quick
     Status: secretless-ai status
 ```
 
-Captured in a project holding an empty `.claude/` directory. Run it in a project root. It needs Node.js 20.19 or later and exits 1 when it leaves a tool not configured.
+Captured in an empty folder: exit 0, ending on `Next: secretless-ai status`. Needs Node.js 20.19 or later.
 
 `npx secretless-ai status` prints `Protected` only where the Claude Code hook or deny patterns apply. A project set up through instruction files alone reads `Advisory only`.
+
+### Recording
+
+Project held `.claude/`; `verify` exits 1 with no API key.
 
 <!-- demo:init:start -->
 ![secretless-ai init sets up a project, then verify checks it](docs/vhs/init.gif)

@@ -1,7 +1,7 @@
   Secretless v0.23.1
   Keeping secrets out of AI
 
-  Configured: Claude Code (1 of 1 detected)
+  Configured: Claude Code (no AI tools detected — defaulted to Claude Code)
     Enforced: Claude Code (guard hook and deny patterns)
 
   Created:
@@ -17,3 +17,5 @@
 
   Transcript watcher not installed: no transcript directory yet. Claude Code creates ~/.claude/projects at its first session.
     Install it then: secretless-ai watch install
+
+  Next: secretless-ai status

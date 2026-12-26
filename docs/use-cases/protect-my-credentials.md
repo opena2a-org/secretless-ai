@@ -36,6 +36,8 @@ Expected output in a project that Claude Code and Cursor both use, after the ver
 
   Transcript watcher not installed: no transcript directory yet. Claude Code creates ~/.claude/projects at its first session.
     Install it then: secretless-ai watch install
+
+  Next: secretless-ai status
 ```
 
 For Claude Code, `init` adds deny rules to `.claude/settings.json`, writes instructions to `CLAUDE.md` and wires in three hooks: `.claude/hooks/secretless-guard.sh` denies tool calls that would read credential files before they run, `.claude/hooks/secretless-output-check.cjs` warns after a Bash command prints a credential-shaped value (detection, not prevention), and `secretless-ai hook --check-prompt` runs on each prompt you submit and refuses one that holds a credential-shaped value or the value of a stored secret, naming the pattern or the secret and never the value. For Cursor it writes `.cursor/rules/secretless.mdc`, an instruction file: nothing enforces it, and it has no effect unless Cursor loads that file. The [Supported tools](../how-it-works.md#supported-tools) table names the file `init` writes for each tool.

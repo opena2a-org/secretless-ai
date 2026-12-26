@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+**`init` ends on one line that names the next command, and the README's first
+screen is captured in an empty folder.** After a set-up that succeeded, the
+last line `init` prints is `Next: secretless-ai status`. The `Next steps:`
+block above it names `verify` first, and `verify` exits 1 while no API key is
+set in the environment, so the second command of a new user ended on a failure
+code; `status` exits 0 in a project just set up. Measured before the change
+with the built CLI and a new empty home directory: `init` exited 0 in an empty
+folder, in a folder holding only `package.json` and in a folder holding an
+empty `.claude/` directory, and it still does. No exit code changed, so no
+strict flag was added: `init` still exits 1 when a path it must write is
+refused, when `.claude/settings.json` cannot be merged into, and when a rules
+file is not in force, each with its cause and a `Fix:` line, and `verify`
+still exits 1 with no API key set. The README sample and
+`docs/captures/quick-start.txt` were taken again in an empty folder, and the
+sentence that said `init` "exits 1 when it leaves a tool not configured" left
+the first screen. The recording was not rendered again; it shows a project
+holding `.claude/` and a `verify` that exits 1, so it moved under its own
+heading, `Recording`, with a line that says so. A test runs every command of
+the first screen (the fenced ones and the ones a sentence names) in an empty
+folder and fails when one does not exit 0, when the first one's last line is
+not `Next: <command>`, when the command that line names does not exit 0, or
+when a recording embedded there shows a command ending non-zero; a non-zero
+exit the walk's table lists is accepted only below the first screen.
+
 **The repository carries an inventory of every cryptographic use in its code.**
 `node scripts/generate-cbom.mjs` reads the source with the TypeScript parser
 and lists every call into the platform crypto module and into a crypto

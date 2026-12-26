@@ -39,6 +39,8 @@ It printed this and exited 0:
 
   Transcript watcher not installed: no transcript directory yet. Claude Code creates ~/.claude/projects at its first session.
     Install it then: secretless-ai watch install
+
+  Next: secretless-ai status
 ```
 
 The `Created:` list is everything `init` wrote in the project. A file `init` found already there and added to is listed under `Modified:` instead, marked `~`. In a second project whose `.claude/settings.json` and `CLAUDE.md` already held the user's own content, the same command exited 0 and printed these lists, the rest of its output as above:
