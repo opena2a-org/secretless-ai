@@ -1339,7 +1339,22 @@ const ENV_CLASS_WORDS =
 // `.crt` is listed because init writes Read(*.crt) and Grep(*.crt): without it
 // the hook refused a Read of x.crt and admitted `cat x.crt`. The
 // SECRET pattern of INERT_WRITE_SCAN_PY below carries the same alternation.
-const SECRET_FILE_EXT = '\\.(env|key|pem|p12|pfx|crt)([^A-Za-z0-9}]|[}]([^}]|$)|$)';
+// The extensions the secret-file rules name, kept once: the pattern below and
+// the word check that decides whether grep is started are built from them.
+const SECRET_FILE_EXT_WORDS = ['env', 'key', 'pem', 'p12', 'pfx', 'crt'];
+const SECRET_FILE_EXT = '\\.(' + SECRET_FILE_EXT_WORDS.join('|') + ')([^A-Za-z0-9}]|[}]([^}]|$)|$)';
+
+// A shell glob for `word` in either case of each letter: [Ee][Nn][Vv] for env.
+function anyCaseGlob(word: string): string {
+  return word.replace(/[A-Za-z]/g, (c) => '[' + c.toUpperCase() + c.toLowerCase() + ']');
+}
+
+// The arguments of the hook's holds function for a rule whose every match
+// holds one of `words`, whatever the case of its letters.
+function wordGlobs(...words: string[]): string {
+  return words.map((w) => "'" + anyCaseGlob(w) + "'").join(' ');
+}
+
 
 // A reader verb must be a whole word: at the start of a line, or after a
 // character that cannot sit inside a command name (whitespace, a shell
@@ -3339,6 +3354,8 @@ export LC_ALL=C
 # 2, the code the hook protocol reads as a refusal.
 
 INPUT=$(cat)
+NL='
+'
 # Each field is optional depending on the tool (a Bash call has no file_path; a
 # Read call has no command), so a non-matching grep is normal, not an error. The
 # trailing \`|| true\` keeps a no-match from returning non-zero and tripping
@@ -3355,7 +3372,13 @@ INPUT=$(cat)
 # formatting rather than through \`set -euo pipefail\`. A line break between a
 # key and its colon is still not read without python3.
 TOOL_NAME=""
+# python3 is looked for once per call, here, and every later step reads the
+# answer.
+HAVE_PYTHON3=0
 if command -v python3 >/dev/null 2>&1; then
+  HAVE_PYTHON3=1
+fi
+if [ "$HAVE_PYTHON3" -eq 1 ]; then
   # Emit ONLY a non-empty string. str() of a number, bool or dict would produce
   # a non-empty WRONG value ('123', 'True', "{'a': 1}"), which suppresses the
   # grep fallback below and leaves the guard reading a field that isn't there.
@@ -3367,7 +3390,26 @@ except Exception:
     pass' 2>/dev/null || true)
 fi
 if [ -z "$TOOL_NAME" ]; then
-  TOOL_NAME=$(echo "$INPUT" | grep -oE '"tool_name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | cut -d'"' -f4 || true)
+  # The first match is the text up to the first line break, as head -1 gave
+  # it, and its value is the text between the third double quote and the
+  # fourth, as cut -d'"' -f4 gave it: the match holds four, and a line of
+  # grep's own with no double quote in it is kept whole, as cut kept it. A
+  # payload without the key cannot match, so grep is not started for it.
+  case "$INPUT" in
+    *'"tool_name"'*)
+      TOOL_NAME=$(echo "$INPUT" | grep -oE '"tool_name"[[:space:]]*:[[:space:]]*"[^"]*"' || true)
+      TOOL_NAME=\${TOOL_NAME%%"$NL"*}
+      case "$TOOL_NAME" in
+        *'"'*'"'*'"'*)
+          TOOL_NAME=\${TOOL_NAME#*'"'}
+          TOOL_NAME=\${TOOL_NAME#*'"'}
+          TOOL_NAME=\${TOOL_NAME#*'"'}
+          TOOL_NAME=\${TOOL_NAME%%'"'*}
+          ;;
+        *'"'*) TOOL_NAME="" ;;
+      esac
+      ;;
+  esac
 fi
 
 # Extract file path from tool input (handles Read, Grep, Glob, Edit, Write).
@@ -3382,7 +3424,7 @@ fi
 # is what keeps the structured parse from NARROWING the older grep behaviour.
 # Only non-empty strings are emitted, for the same reason as TOOL_NAME above.
 FILE_PATH_CANDIDATES=""
-if command -v python3 >/dev/null 2>&1; then
+if [ "$HAVE_PYTHON3" -eq 1 ]; then
   FILE_PATH_CANDIDATES=$(printf '%s' "$INPUT" | python3 -c 'import json,sys
 def walk(o):
     if isinstance(o, dict):
@@ -3399,12 +3441,32 @@ try:
 except Exception:
     pass' 2>/dev/null || true)
 fi
-FILE_PATH_CANDIDATES=$(printf '%s\\n%s\\n%s\\n' \
-  "$FILE_PATH_CANDIDATES" \
-  "$(echo "$INPUT" | grep -oE '"file_path"[[:space:]]*:[[:space:]]*"[^"]*"' | cut -d'"' -f4 || true)" \
-  "$(echo "$INPUT" | grep -oE '"path"[[:space:]]*:[[:space:]]*"[^"]*"' | cut -d'"' -f4 || true)" \
-  | grep -v '^$' | sort -u || true)
-FILE_PATH=$(printf '%s' "$FILE_PATH_CANDIDATES" | head -1 || true)
+# A payload that does not hold the text "file_path", or "path", with its
+# quotes cannot match the grep for that key, so that grep and its cut are not
+# started. When all three lists are empty there is no line to keep or sort, and
+# the result is empty as before. Otherwise the three are joined, emptied of
+# blank lines and sorted as before.
+SWEPT_FILE_PATHS=""
+case "$INPUT" in
+  *'"file_path"'*)
+    SWEPT_FILE_PATHS=$(echo "$INPUT" | grep -oE '"file_path"[[:space:]]*:[[:space:]]*"[^"]*"' | cut -d'"' -f4 || true)
+    ;;
+esac
+SWEPT_PATHS=""
+case "$INPUT" in
+  *'"path"'*)
+    SWEPT_PATHS=$(echo "$INPUT" | grep -oE '"path"[[:space:]]*:[[:space:]]*"[^"]*"' | cut -d'"' -f4 || true)
+    ;;
+esac
+if [ -n "$FILE_PATH_CANDIDATES$SWEPT_FILE_PATHS$SWEPT_PATHS" ]; then
+  FILE_PATH_CANDIDATES=$(printf '%s\\n%s\\n%s\\n' \\
+    "$FILE_PATH_CANDIDATES" \\
+    "$SWEPT_FILE_PATHS" \\
+    "$SWEPT_PATHS" \\
+    | grep -v '^$' | sort -u || true)
+fi
+# The first candidate: the text up to the first line break.
+FILE_PATH=\${FILE_PATH_CANDIDATES%%"$NL"*}
 
 # For Bash tool, check the command for secret access patterns
 if [ "$TOOL_NAME" = "Bash" ]; then
@@ -3417,7 +3479,7 @@ if [ "$TOOL_NAME" = "Bash" ]; then
   # remain the enforcing layer). Regression: adressed 2026-07-16 (issue #99).
   COMMAND=""
   FILE_READ_SCAN=""
-  if command -v python3 >/dev/null 2>&1; then
+  if [ "$HAVE_PYTHON3" -eq 1 ]; then
     # surrogatepass so a lone surrogate in the command can't raise mid-write and
     # leave us empty; write bytes so no encoding step can fail.
     COMMAND=$(printf '%s' "$INPUT" | python3 -c 'import json,sys
@@ -3452,7 +3514,9 @@ except Exception:
   COMMAND_FORM=text
   if [ -z "$COMMAND" ]; then
     COMMAND_FORM=json
-    COMMAND=$(echo "$INPUT" | grep -oE '"command"[[:space:]]*:[[:space:]]*"([^"\\\\]|\\\\.)*"' | head -1 || true)
+    # The first match is the text up to the first line break.
+    COMMAND=$(echo "$INPUT" | grep -oE '"command"[[:space:]]*:[[:space:]]*"([^"\\\\]|\\\\.)*"' || true)
+    COMMAND=\${COMMAND%%"$NL"*}
     COMMAND=\${COMMAND#*:}
     COMMAND=\${COMMAND#*'"'}
     COMMAND=\${COMMAND%'"'}
@@ -3500,8 +3564,15 @@ sys.stdout.write(json.dumps({"tool_name": "Bash", "tool_input": {"command": join
         ;;
     esac
   else
-    JOINED=$(printf '%s\\n' "$COMMAND" \\
-      | sed -E -e ':join' -e 's/(^|[^\\\\])((\\\\\\\\)*)\\\\\\\\\\\\n/\\1\\2/' -e 't join' 2>/dev/null) || JOINED="$COMMAND"
+    # sed changes nothing in a command that does not hold the three backslashes
+    # and the n of the two escapes, so it is started only for one that does.
+    JOINED="$COMMAND"
+    case "$COMMAND" in
+      *'\\\\\\n'*)
+        JOINED=$(printf '%s\\n' "$COMMAND" \\
+          | sed -E -e ':join' -e 's/(^|[^\\\\])((\\\\\\\\)*)\\\\\\\\\\\\n/\\1\\2/' -e 't join' 2>/dev/null) || JOINED="$COMMAND"
+        ;;
+    esac
     if [ "$JOINED" != "$COMMAND" ]; then
       JOINED_INPUT=$(printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$JOINED")
     fi
@@ -3520,6 +3591,25 @@ sys.stdout.write(json.dumps({"tool_name": "Bash", "tool_input": {"command": join
   if [ -z "$FILE_READ_SCAN" ]; then
     FILE_READ_SCAN="$COMMAND"
   fi
+  # NOTE ON WORD CHECKS. Each rule below that starts grep names a fixed word
+  # that every match of it holds: python or node, printenv, secretless-ai. A
+  # text without the word cannot match the rule, so grep is not started for it;
+  # a text with the word goes to the same grep as before. holds is true when
+  # the text $1 holds one of the globs that follow it. A glob names both cases
+  # of each letter where the rule ignores case. A text over 8192 bytes is not
+  # searched here: holds is true for it, so grep reads it as before, because a
+  # case match over a few MB is slow on bash 3.2. text_matches below is left
+  # as it was, without a word check: when grep cannot run it refuses the call,
+  # and it must do so for every command.
+  holds() {
+    local text=$1 word
+    shift
+    [ "\${#text}" -le 8192 ] || return 0
+    for word in "$@"; do
+      case "$text" in *$word*) return 0 ;; esac
+    done
+    return 1
+  }
   # The text a command rule matched, for its deny reason, so the reason names
   # what tripped it: the first span of $3 that the boundary $1 followed by the
   # rule $2 matches, run on to the end of its word, cut to 160 characters, and
@@ -3531,7 +3621,8 @@ sys.stdout.write(json.dumps({"tool_name": "Bash", "tool_input": {"command": join
   # escaped, so the reason stays one JSON document whatever the command holds.
   matched_text() {
     local m c first
-    m=$(printf '%s\\n' "$3" | grep -oiE "$1$2[^[:space:]]*" | head -1 || true)
+    m=$(printf '%s\\n' "$3" | grep -oiE "$1$2[^[:space:]]*" || true)
+    m=\${m%%"$NL"*}
     first=$m
     case "$m" in '\\n'*) first=\${m:2} ;; esac
     for c in "$first" "$m" "\${m:1}" "\${m:2}"; do
@@ -3665,7 +3756,7 @@ sys.stdout.write(json.dumps({"tool_name": "Bash", "tool_input": {"command": join
   # -I so a module in the working directory cannot stand in for re or json.
   SCAN_TEXT="$COMMAND"
   ENV_VERDICT=""
-  if command -v python3 >/dev/null 2>&1; then
+  if [ "$HAVE_PYTHON3" -eq 1 ]; then
     # Assigned, not read from a here-document (NOTE ON TEMPORARY FILES), so the
     # analyzer that runs is always this text, never a value from the environment.
     GUARD_ANALYZER=${shellQuote(GUARD_COMMAND_ANALYZER + '\n')}
@@ -3698,6 +3789,9 @@ sys.stdout.write(json.dumps({"tool_name": "Bash", "tool_input": {"command": join
   # admitted: grep matched and exited, echo was killed writing the rest, and
   # under pipefail the test failed.
   secret_read_lines() {
+    # No line of a text without one of the secret-file extensions is kept by
+    # the first grep, so neither grep is started (NOTE ON WORD CHECKS).
+    holds "$1" ${SECRET_FILE_EXT_WORDS.map((w) => "'." + anyCaseGlob(w) + "'").join(' ')} || return 0
     echo "$1" | grep -iE '${SECRET_FILE_EXT}' \\
       | grep -iE '${READER_VERB_START}(${FILE_READERS}|type)${VERB_GAP}.*${SECRET_FILE_EXT}' || true
   }
@@ -3732,7 +3826,8 @@ sys.stdout.write(json.dumps({"tool_name": "Bash", "tool_input": {"command": join
   # refused all the same, because this is a denylist over command TEXT. The
   # decision has to stand — see NOTE ON TEMPLATE FILES — so the reason carries the
   # ambiguity and the route out.
-  if echo "$SCAN_TEXT" | grep -qiE '(python3?|node)${VERB_GAP}-(c|e).*${SECRET_FILE_EXT}' \\
+  if holds "$SCAN_TEXT" ${wordGlobs('python', 'node')} \\
+    && echo "$SCAN_TEXT" | grep -qiE '(python3?|node)${VERB_GAP}-(c|e).*${SECRET_FILE_EXT}' \\
     && echo "$FILE_READ_SCAN" | grep -qiE '(python3?|node)${VERB_GAP}-(c|e).*${SECRET_FILE_EXT}'; then
     # Node names the environment process.env, which ends in \`.env\`, so a
     # one-liner reading a variable was refused here as a secret-file read, and
@@ -3764,26 +3859,30 @@ sys.stdout.write(json.dumps({"tool_name": "Bash", "tool_input": {"command": join
     fi
   fi
   # Block python/node one-liners that read env vars containing secrets
-  if echo "$SCAN_TEXT" | grep -qiE '(python3?|node)${VERB_GAP}-(c|e).*(os\\.environ|process\\.env).*(${SECRET_VAR_WORDS})'; then
+  if holds "$SCAN_TEXT" ${wordGlobs('python', 'node')} \\
+    && echo "$SCAN_TEXT" | grep -qiE '(python3?|node)${VERB_GAP}-(c|e).*(os\\.environ|process\\.env).*(${SECRET_VAR_WORDS})'; then
     printf '${SECRET_ENV_SCRIPT_DENY}' \\
       "$(matched_text '' '(python3?|node)${VERB_GAP}-(c|e).*(os\\.environ|process\\.env).*(${SECRET_VAR_WORDS})' "$SCAN_TEXT")"
     exit 0
   fi
   # Block eval-based env var extraction
-  if echo "$SCAN_TEXT" | grep -qiE '(eval${VERB_GAP}echo|\\$\\{!).*${SECRET_VAR_REF}'; then
+  if holds "$SCAN_TEXT" ${wordGlobs('eval')} '\${!' \\
+    && echo "$SCAN_TEXT" | grep -qiE '(eval${VERB_GAP}echo|\\$\\{!).*${SECRET_VAR_REF}'; then
     echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Secretless: blocked eval-based secret extraction"}}'
     exit 0
   fi
   # Block commands that echo secret env vars. The variable name may carry any
   # prefix: $ANTHROPIC_API_KEY and \${GITHUB_TOKEN} count, not just $API_KEY.
-  if echo "$SCAN_TEXT" | grep -qiE '(echo|printenv)${VERB_GAP}${SAME_COMMAND}${SECRET_VAR_REF}'; then
+  if holds "$SCAN_TEXT" ${wordGlobs('echo', 'printenv')} \\
+    && echo "$SCAN_TEXT" | grep -qiE '(echo|printenv)${VERB_GAP}${SAME_COMMAND}${SECRET_VAR_REF}'; then
     echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Secretless: blocked command that exposes secret environment variables"}}'
     exit 0
   fi
   # printenv takes a bare NAME with no \`$\`, so the arm above never sees it. The
   # name may be quoted, \`printenv "GITHUB_TOKEN"\`, and without python3 a double
   # quote reaches this rule as \`\\"\`.
-  if echo "$SCAN_TEXT" | grep -qiE 'printenv${VERB_GAP}(-[A-Za-z0]+${VERB_GAP})*(\\\\*["'"'"'])?${SECRET_VAR_NAME}'; then
+  if holds "$SCAN_TEXT" ${wordGlobs('printenv')} \\
+    && echo "$SCAN_TEXT" | grep -qiE 'printenv${VERB_GAP}(-[A-Za-z0]+${VERB_GAP})*(\\\\*["'"'"'])?${SECRET_VAR_NAME}'; then
     echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Secretless: blocked command that exposes secret environment variables"}}'
     exit 0
   fi
@@ -3800,7 +3899,8 @@ sys.stdout.write(json.dumps({"tool_name": "Bash", "tool_input": {"command": join
   # writes, and without python3 a double quote reaches this rule as \`\\"\`. A
   # quote after a space opens an argument (\`printenv "PATH"\`), so it does not
   # count, and only the end takes a quote, so \`grep -n 'printenv' src\` passes.
-  if echo "$SCAN_TEXT" | grep -qiE '(^|[;&|]|\\\\+n)${OPTIONAL_GAP}printenv(${OPTIONAL_GAP}(-0${OPTIONAL_GAP})?($|[;&]|\\\\+n)|\\\\*["'"'"'])'; then
+  if holds "$SCAN_TEXT" ${wordGlobs('printenv')} \\
+    && echo "$SCAN_TEXT" | grep -qiE '(^|[;&|]|\\\\+n)${OPTIONAL_GAP}printenv(${OPTIONAL_GAP}(-0${OPTIONAL_GAP})?($|[;&]|\\\\+n)|\\\\*["'"'"'])'; then
     echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Secretless: blocked full environment dump via printenv"}}'
     exit 0
   fi
@@ -3831,7 +3931,8 @@ sys.stdout.write(json.dumps({"tool_name": "Bash", "tool_input": {"command": join
   #   3. ps -o/-O/--format (or BSD \`o\`) naming command, args or cmd; comm,
   #      ucomm and ucmd print the program name without its arguments.
   #   4. Any reference to a /proc environ file.
-  if echo "$COMMAND" | grep -qE \\
+  if holds "$COMMAND" ${wordGlobs('pgrep', 'ps')} '/proc/*environ' \\
+    && echo "$COMMAND" | grep -qE \\
       -e '${CMD_POSITION}[Pp][Gg][Rr][Ee][Pp](\\s[^;&|]*)?\\s(-[acfilnoqvwxAIS]*[la][acfilnoqvwxAIS]*([^A-Za-z0-9_-]|$)|--list-(name|full))' \\
       -e '${CMD_POSITION}[Pp][Ss]((\\s[^;&|]*)?\\s-[A-Za-z]*(E|ww)|\\s+[A-Za-z]*(e|ww)[A-Za-z]*([^A-Za-z0-9_-]|$))' \\
       -e '${CMD_POSITION}[Pp][Ss]((\\s[^;&|]*)?\\s(-[A-Za-z]*[oO]|--format)|\\s+[A-Za-z]*[oO])([^;&|]*[^A-Za-z0-9_])?(command|args|cmd)([^A-Za-z0-9_]|$)' \\
@@ -3844,12 +3945,14 @@ sys.stdout.write(json.dumps({"tool_name": "Bash", "tool_input": {"command": join
   # runs no command and so prints the environment (\`env -u X\`, \`env FOO=1\`,
   # \`env | grep KEY\`); once a command word follows (\`env -u X git push\`,
   # \`/usr/bin/env node\`) it is a prefix and is allowed.
-  if echo "$COMMAND" | grep -qE '${CMD_POSITION}[Ee][Nn][Vv](\\s+(-[iv0]+|-|--(ignore-environment|null|debug)|-u\\s*[A-Za-z_][A-Za-z0-9_]*|--unset[=[:space:]]\\s*[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|]*))*\\s*($|[;&|)}\`<>]|[0-9]+>)'; then
+  if holds "$COMMAND" ${wordGlobs('env')} \\
+    && echo "$COMMAND" | grep -qE '${CMD_POSITION}[Ee][Nn][Vv](\\s+(-[iv0]+|-|--(ignore-environment|null|debug)|-u\\s*[A-Za-z_][A-Za-z0-9_]*|--unset[=[:space:]]\\s*[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|]*))*\\s*($|[;&|)}\`<>]|[0-9]+>)'; then
     echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Secretless: blocked full environment dump via env. Safe path: env as a prefix that runs a command (env -u NAME cmd) is not blocked; to check that a variable is set without printing its value, use [ -n \\"$NAME\\" ] && echo set."}}'
     exit 0
   fi
   # Block secretless-ai secret extraction with --force
-  if echo "$SCAN_TEXT" | grep -qiE 'secretless-ai${VERB_GAP}secret${VERB_GAP}get.*--force'; then
+  if holds "$SCAN_TEXT" ${wordGlobs('secretless-ai')} \\
+    && echo "$SCAN_TEXT" | grep -qiE 'secretless-ai${VERB_GAP}secret${VERB_GAP}get.*--force'; then
     echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Secretless: blocked forced secret extraction"}}'
     exit 0
   fi
@@ -3859,20 +3962,23 @@ sys.stdout.write(json.dumps({"tool_name": "Bash", "tool_input": {"command": join
   # answer. Git runs the helper itself when it needs the token, so no agent
   # call of either is needed. Matched under any command prefix (npx, a host
   # CLI's), and get only as a whole word, so --host get.example.com is not.
-  if echo "$COMMAND" | grep -qiE '(^|[^a-zA-Z0-9_-])git-credential\\s+(.*\\s)?get([^a-zA-Z0-9_.-]|$)|(^|[^a-zA-Z0-9_-])git(-|\\s+(.*\\s)?)credential\\s+fill([^a-zA-Z0-9_-]|$)'; then
+  if holds "$COMMAND" ${wordGlobs('credential')} \\
+    && echo "$COMMAND" | grep -qiE '(^|[^a-zA-Z0-9_-])git-credential\\s+(.*\\s)?get([^a-zA-Z0-9_.-]|$)|(^|[^a-zA-Z0-9_-])git(-|\\s+(.*\\s)?)credential\\s+fill([^a-zA-Z0-9_-]|$)'; then
     echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Secretless: blocked reading a git credential. git-credential get and git credential fill print the stored token; git asks the helper itself when it needs one. Safe path: run the git command that needs the token (git fetch, git clone) directly."}}'
     exit 0
   fi
   # Block secretless-ai run with env/printenv to dump injected secrets. The
   # trailing boundary keeps env/printenv a whole word so "-- envsubst" (a legit
   # templating program) is not caught.
-  if echo "$SCAN_TEXT" | grep -qiE 'secretless-ai${VERB_GAP}run.*--${OPTIONAL_GAP}(env|printenv)([^a-zA-Z0-9_]|$)'; then
+  if holds "$SCAN_TEXT" ${wordGlobs('secretless-ai')} \\
+    && echo "$SCAN_TEXT" | grep -qiE 'secretless-ai${VERB_GAP}run.*--${OPTIONAL_GAP}(env|printenv)([^a-zA-Z0-9_]|$)'; then
     echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Secretless: blocked secret dump via secretless-ai run"}}'
     exit 0
   fi
   # Block secretless-ai vault exec with env/printenv (same shape as run -- env,
   # for the identity vault's injected namespace credential).
-  if echo "$SCAN_TEXT" | grep -qiE 'secretless-ai${VERB_GAP}vault${VERB_GAP}exec.*--${OPTIONAL_GAP}(env|printenv)([^a-zA-Z0-9_]|$)'; then
+  if holds "$SCAN_TEXT" ${wordGlobs('secretless-ai')} \\
+    && echo "$SCAN_TEXT" | grep -qiE 'secretless-ai${VERB_GAP}vault${VERB_GAP}exec.*--${OPTIONAL_GAP}(env|printenv)([^a-zA-Z0-9_]|$)'; then
     echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Secretless: blocked secret dump via secretless-ai vault exec"}}'
     exit 0
   fi
@@ -3882,7 +3988,8 @@ sys.stdout.write(json.dumps({"tool_name": "Bash", "tool_input": {"command": join
   # \`env\` as a whole subcommand: followed by any non-identifier char (space,
   # \`)\` in \`$(secretless-ai env)\`, \`;\`, \`|\`, a quote) or end of string — but
   # NOT a word char, so \`environment\` does not match.
-  if echo "$SCAN_TEXT" | grep -qiE 'secretless-ai${VERB_GAP}env([^a-zA-Z0-9_]|$)'; then
+  if holds "$SCAN_TEXT" ${wordGlobs('secretless-ai')} \\
+    && echo "$SCAN_TEXT" | grep -qiE 'secretless-ai${VERB_GAP}env([^a-zA-Z0-9_]|$)'; then
     echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Secretless: blocked full secret-store dump via secretless-ai env"}}'
     exit 0
   fi
@@ -3912,7 +4019,8 @@ sys.stdout.write(json.dumps({"tool_name": "Bash", "tool_input": {"command": join
   # This arm reads the full command, not SCAN_TEXT, so the analyzer's reduction
   # (OPERATION BEFORE TEXT) does not lift that over-block or let a heredoc body
   # name the directory.
-  if echo "$COMMAND" | grep -qiE '\\.secretless-ai|\\.opena2a/secretless-ai'; then
+  if holds "$COMMAND" ${wordGlobs('secretless-ai')} \\
+    && echo "$COMMAND" | grep -qiE '\\.secretless-ai|\\.opena2a/secretless-ai'; then
     SECRETLESS_ONLY=0
     case "$COMMAND" in
       *$'\\n'*) ;;
@@ -3959,9 +4067,26 @@ fi
 # clear, and REASON names the matching rule when blocked.
 classify_path() {
   # Normalize path for matching (case-insensitive: server.KEY and prod.ENV must match too)
-  local LOWER_BASENAME LOWER_PATH
-  LOWER_BASENAME=$(basename "$1" | tr '[:upper:]' '[:lower:]')
-  LOWER_PATH=$(echo "$1" | tr '[:upper:]' '[:lower:]')
+  #
+  # A plain path needs no program for this: one that is not empty, holds no
+  # line break and no capital letter, does not start with a dash and does not
+  # end in a slash. For such a path tr changes nothing, basename prints the
+  # text after the last slash, and the one line grep reads is the whole name,
+  # so the extension rule is a case match on it. Every other path, a resolved
+  # link target whose name holds a line break among them, goes through
+  # basename, tr and grep as before.
+  local LOWER_BASENAME LOWER_PATH PLAIN_PATH=0
+  case "$1" in
+    ''|-*|*/|*"$NL"*|*[ABCDEFGHIJKLMNOPQRSTUVWXYZ]*) ;;
+    *) PLAIN_PATH=1 ;;
+  esac
+  if [ "$PLAIN_PATH" -eq 1 ]; then
+    LOWER_BASENAME=\${1##*/}
+    LOWER_PATH=$1
+  else
+    LOWER_BASENAME=$(basename "$1" | tr '[:upper:]' '[:lower:]')
+    LOWER_PATH=$(echo "$1" | tr '[:upper:]' '[:lower:]')
+  fi
   CLASS=clear
 
   # Allow committed template/example files (.env.example, config.sample, etc.) — these
@@ -3972,7 +4097,11 @@ classify_path() {
   esac
 
   # Block by secret file extension as a suffix: server.key, prod.env, id_rsa.pem, terraform.tfstate
-  if echo "$LOWER_BASENAME" | grep -qE '\\.(${extAlternation})$'; then CLASS=blocked; REASON="secret file extension"; fi
+  if [ "$PLAIN_PATH" -eq 1 ]; then
+    case "$LOWER_BASENAME" in
+      ${secretExtensions.map((e) => '*.' + e).join('|')}) CLASS=blocked; REASON="secret file extension" ;;
+    esac
+  elif echo "$LOWER_BASENAME" | grep -qE '\\.(${extAlternation})$'; then CLASS=blocked; REASON="secret file extension"; fi
   # Block .env dotfile families (.env, .env.local, .envrc, .env.production)
   case "$LOWER_BASENAME" in
     .env|.env.*|.envrc) CLASS=blocked; REASON=".env" ;;
