@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+**The repository carries an inventory of every cryptographic use in its code.**
+`node scripts/generate-cbom.mjs` reads the source with the TypeScript parser
+and lists every call into the platform crypto module and into a crypto
+dependency: the file and line, the operation, the algorithm and the parameters
+the call states, what the result protects, whether it is classical only,
+post-quantum or hybrid, and whether the data it produces names the algorithm.
+A call through an alias, such as a promisified function, is listed at the line
+of the call. The list is written to `cbom.cdx.json`, a CycloneDX 1.6 document
+with cryptographic properties, and to `docs/cryptography-inventory.md`, a
+table made from the same data. What a use protects is recorded in
+`scripts/crypto-uses.json`. `npm test` fails when a cryptographic call is
+added, removed or moved and the inventory is not written again. No algorithm,
+key size, file format or stored data changed.
+
 **`doctor` no longer tells a bash user to move an export line from
 `~/.bashrc` to `~/.bashrc`.** With bash, `~/.bashrc` is the profile `doctor`
 recommends and also the one it reports, so for a key exported there the fix
