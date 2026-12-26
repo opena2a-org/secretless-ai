@@ -19,9 +19,11 @@
  *     name whose initializer mentions a crypto function without calling it,
  *     as in `const scryptAsync = promisify(crypto.scrypt)`: each call of the
  *     alias is one use, at the line of the call. An exported alias is
- *     followed into the files that import it. A mention that is neither a
- *     call nor an alias declaration is listed itself, so no function leaves
- *     through a value this program does not follow;
+ *     followed into the files that import it, and a function kept in a
+ *     property (`this.kdf = promisify(crypto.scrypt)`, `{ kdf: crypto.scrypt }`)
+ *     is followed to every call of a property of that name in its file. A
+ *     mention that is neither a call nor such a declaration is listed itself,
+ *     so no function leaves through a value this program does not follow;
  *   - every call into a crypto dependency that this code makes
  *     (@noble/post-quantum, @opena2a/aim-core, @opena2a/atx-verify), from the
  *     tables below, and every call of a name imported from any other package
@@ -277,6 +279,10 @@ class FileScan {
     this.subtles = new Set();
     /** identifier -> { fn, via } for a crypto function reachable by a bare name */
     this.functions = new Map();
+    /** property name -> { fn, via } for a crypto function kept in a property */
+    this.properties = new Map();
+    /** the declarations that only give a crypto function another name */
+    this.aliasNodes = new Set();
     /** identifier -> repository path, for `import * as x from './local'` */
     this.localNamespaces = new Map();
     /** [local name, imported name, specifier] of named imports of local modules */
@@ -478,6 +484,10 @@ class FileScan {
       const target = this.functionNamed(callee.expression);
       if (target) return { ...target, via: target.via ?? `.${member}` };
     }
+    if (member !== null && this.properties.has(member)) {
+      const kept = this.properties.get(member);
+      return { fn: kept.fn, via: kept.via ? `the property ${member}, made with ${kept.via}` : `the property ${member}` };
+    }
     // `promisify(crypto.scrypt)(...)`, `crypto.scrypt.bind(crypto)(...)`
     if (ts.isCallExpression(callee)) {
       const inner = this.mentionsInCall(callee);
@@ -550,14 +560,8 @@ class FileScan {
         const mentioned = this.mentions(value)[0];
         if (mentioned) {
           const via = ts.isCallExpression(value) ? this.textOf(value.expression) : null;
-          // The name holds the function itself, bound or promisified. Any other
-          // expression may call it there, so its line is listed as well.
-          const pure =
-            mentioned.node === value ||
-            (ts.isCallExpression(value) &&
-              (/(^|\.)promisify$/.test(via) || memberName(unwrap(value.expression)) === 'bind') &&
-              this.mentionsInCall(value) !== null);
-          this.functions.set(name, { fn: mentioned.fn, via: mentioned.via ?? via, declared: pure ? nameNode : undefined });
+          if (this.onlyRenames(value, mentioned)) this.aliasNodes.add(nameNode);
+          this.functions.set(name, { fn: mentioned.fn, via: mentioned.via ?? via });
           changed = true;
         }
       } else if (ts.isObjectBindingPattern(nameNode)) {
@@ -580,19 +584,44 @@ class FileScan {
         }
       }
     };
+    const keep = (holder, nameNode, init) => {
+      const name =
+        ts.isIdentifier(nameNode) || ts.isStringLiteralLike(nameNode) || ts.isPrivateIdentifier(nameNode) ? nameNode.text : null;
+      const value = init ? unwrap(init) : undefined;
+      if (name === null || !value || isFunctionLike(value) || this.properties.has(name)) return;
+      if ((ts.isCallExpression(value) || ts.isNewExpression(value)) && this.calleeOf(value)) return;
+      const mentioned = this.mentions(value)[0];
+      if (!mentioned) return;
+      const via = ts.isCallExpression(value) ? this.textOf(value.expression) : null;
+      if (this.onlyRenames(value, mentioned)) this.aliasNodes.add(holder);
+      this.properties.set(name, { fn: mentioned.fn, via: mentioned.via ?? via });
+      changed = true;
+    };
     const visit = (node) => {
       if (ts.isVariableDeclaration(node)) bind(node.name, node.initializer);
-      else if (
-        ts.isBinaryExpression(node) &&
-        node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-        ts.isIdentifier(node.left)
-      ) {
-        bind(node.left, node.right);
+      else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+        const left = unwrap(node.left);
+        if (ts.isIdentifier(left)) bind(left, node.right);
+        else if (ts.isPropertyAccessExpression(left)) keep(node, left.name, node.right);
+        else if (ts.isElementAccessExpression(left)) keep(node, left.argumentExpression, node.right);
+      } else if (ts.isPropertyDeclaration(node) || ts.isPropertyAssignment(node)) {
+        keep(node, node.name, node.initializer);
       }
       ts.forEachChild(node, visit);
     };
     visit(this.source);
     return changed;
+  }
+
+  /**
+   * Whether an initializer holds the function itself, bound or promisified.
+   * Any other expression may call the function there, so its line is listed
+   * as a use as well as followed.
+   */
+  onlyRenames(value, mentioned) {
+    if (mentioned.node === value) return true;
+    if (!ts.isCallExpression(value) || this.mentionsInCall(value) === null) return false;
+    return /(^|\.)promisify$/.test(this.textOf(value.expression)) || memberName(unwrap(value.expression)) === 'bind';
   }
 
   // -------------------------------------------------------------------------
@@ -807,8 +836,7 @@ class FileScan {
     const add = (node, use) => {
       found.push({ file: this.file, ...this.position(node), symbol: this.symbolOf(node), ...use });
     };
-    const aliasDeclarations = new Set();
-    for (const bound of this.functions.values()) if (bound.declared) aliasDeclarations.add(bound.declared);
+    const aliasDeclarations = this.aliasNodes;
 
     const platformUse = (node, named, args, form) => {
       const row = own(PLATFORM, named.fn);
@@ -941,8 +969,9 @@ class FileScan {
   declaringAlias(node, aliasDeclarations) {
     for (let current = node.parent; current; current = current.parent) {
       if (isFunctionLike(current)) return false;
+      if (aliasDeclarations.has(current)) return true;
       if (ts.isVariableDeclaration(current)) return aliasDeclarations.has(current.name) || ts.isObjectBindingPattern(current.name);
-      if (ts.isBinaryExpression(current) && current.operatorToken.kind === ts.SyntaxKind.EqualsToken && aliasDeclarations.has(current.left)) return true;
+      if (ts.isBinaryExpression(current) && current.operatorToken.kind === ts.SyntaxKind.EqualsToken && aliasDeclarations.has(unwrap(current.left))) return true;
       if (ts.isStatement(current)) return false;
     }
     return false;
@@ -1174,8 +1203,8 @@ export function buildTable(uses) {
     '',
     '- **Where**: the file and line of the call, and the function it sits in.',
     '- **Operation** and **Algorithm and parameters**: read from the call. A value in backticks is an',
-    '  expression the code computes at run time. "From the key" means the call names no algorithm and',
-    '  the key decides it. For a call into a dependency, the algorithm is the one the type',
+    '  expression the code computes at run time. `algorithmFrom=the key` means the call names no',
+    '  algorithm and the key decides it. For a call into a dependency, the algorithm is the one the type',
     "  declarations of the dependency name; the dependency's own code is not read.",
     '- **Protects**: what the result is used for.',
     '- **Kind**: `classical only`, `post-quantum`, or `hybrid` when a classical and a post-quantum',

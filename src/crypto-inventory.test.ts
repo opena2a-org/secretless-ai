@@ -377,6 +377,36 @@ describe('what the generator reads as a call into the crypto module', () => {
     ]);
   });
 
+  it('follows a function kept in a property to each call of that property', () => {
+    expect(
+      found({
+        'src/a.ts': [
+          "import * as crypto from 'crypto';",
+          "import { promisify } from 'util';",
+          'export class Store {',
+          '  private kdf = promisify(crypto.scrypt);',
+          '  private digest: typeof crypto.createHash;',
+          '  constructor() {',
+          '    this.digest = crypto.createHash;',
+          '  }',
+          '  async key(): Promise<unknown> {',
+          "    return this.kdf('a', 'b', 32);",
+          '  }',
+          '  name(): unknown {',
+          "    return this.digest('sha256');",
+          '  }',
+          '}',
+          'const tools = { mac: crypto.createHmac };',
+          "export const a = tools.mac('sha256', 'k');",
+        ].join('\n'),
+      }),
+    ).toEqual([
+      'src/a.ts:10 scrypt derive key scrypt',
+      'src/a.ts:13 createHash hash SHA-256',
+      'src/a.ts:17 createHmac mac HMAC-SHA-256',
+    ]);
+  });
+
   it('follows an exported alias into the file that imports it', () => {
     expect(
       found({
