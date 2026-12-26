@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { scan, KEY_FILE_EXTENSIONS, HIDDEN_CACHE_DIRS, WORKTREE_DIRS } from './scan';
-import { CREDENTIAL_PATTERNS, CONFIG_FILES } from './patterns';
+import { CREDENTIAL_PATTERNS, SHARED_PATTERNS, ADDED_PATTERNS, CONFIG_FILES } from './patterns';
 
 /**
  * The README and `--help` say what a scan reads. A directory scan opens source
@@ -75,8 +75,13 @@ describe('How it works claims about the pattern catalog', () => {
     const m = HOW_DOC.match(/(\d+) credential patterns from \[`@opena2a\/credential-patterns@(\d+\.\d+\.\d+)`\]/);
     expect(m, `${HOW_DOC_PATH} step 1 no longer names the pattern count and catalog version`).not.toBeNull();
     const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    expect(Number(m![1])).toBe(CREDENTIAL_PATTERNS.length);
+    expect(Number(m![1])).toBe(SHARED_PATTERNS.length);
     expect(m![2]).toBe(pkg.dependencies['@opena2a/credential-patterns']);
+    // The patterns run after that catalog are counted beside it.
+    const added = HOW_DOC.match(/lockstep-asserted, and (\d+) more for formats that catalog version does not match/);
+    expect(added, `${HOW_DOC_PATH} step 1 no longer counts the patterns added to the catalog`).not.toBeNull();
+    expect(Number(added![1])).toBe(ADDED_PATTERNS.length);
+    expect(CREDENTIAL_PATTERNS.length).toBe(SHARED_PATTERNS.length + ADDED_PATTERNS.length);
   });
 });
 
