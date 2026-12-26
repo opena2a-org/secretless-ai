@@ -7,8 +7,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import * as crypto from 'crypto';
-import { CREDENTIAL_PATTERNS, type CredentialPattern } from './patterns';
-import { BUNDLE_TOKEN } from './bundle';
+import { CREDENTIAL_PATTERNS, TRANSCRIPT_LOCAL_PATTERNS, localPattern, type CredentialPattern } from './patterns';
 import { redactMatches } from './redact';
 
 export interface TranscriptFinding {
@@ -151,13 +150,11 @@ export const MAX_LINE_SIZE = 50 * 1024;
  *   this tool already wrote (so a second run finds nothing).
  *
  * The value is capture group 1, so redaction keeps the variable name visible.
+ *
+ * The expression itself is in `LOCAL_PATTERNS` (patterns.ts), the one list of
+ * the patterns this repository keeps.
  */
-const SECRET_ASSIGNMENT_PATTERN: CredentialPattern = {
-  id: 'secret-assignment',
-  name: 'Secret-Named Variable',
-  regex: /(?<![A-Za-z0-9_])[A-Z0-9_]{0,64}(?:SECRET(?:_?KEY)?|PASSWORD|PASSWD|API_?KEY|ACCESS_KEY|PRIVATE_KEY|TOKEN|CREDENTIAL)=["']?(?!\[REDACTED:[a-z0-9-]+\](?![^\s"'`])|process\.env|os\.environ|os\.getenv|import\.meta\.env|Deno\.env)([^\s"'`$<*][^\s"'`]{7,511})/,
-  envPrefix: '',
-};
+const SECRET_ASSIGNMENT_PATTERN: Pick<CredentialPattern, 'id' | 'name' | 'regex'> = localPattern('secret-assignment');
 
 /**
  * What `discoverTranscripts` makes of a target path: a directory it walks, a
@@ -307,15 +304,14 @@ export function deepScan(
 /**
  * What `clean` redacts: the shared credential catalog, plus a bundle written by
  * `export`, so a bundle an agent printed does not stay in its transcript, plus
- * a value assigned to a secret-named variable. The bundle pattern is added here
- * rather than to `patterns.ts`, which is kept identical to the shared pattern
- * package. Vendor patterns and the bundle come first: a vendor-shaped value or
+ * a value assigned to a secret-named variable. Those two are local patterns
+ * (`LOCAL_PATTERNS` in patterns.ts), which the shared pattern package does not
+ * hold. Vendor patterns and the bundle come first: a vendor-shaped value or
  * a bundle is reported under its own id.
  */
 const TRANSCRIPT_PATTERNS: ReadonlyArray<Pick<CredentialPattern, 'id' | 'name' | 'regex'>> = [
   ...CREDENTIAL_PATTERNS,
-  { id: 'secretless-bundle', name: 'Secretless Encrypted Bundle', regex: BUNDLE_TOKEN },
-  SECRET_ASSIGNMENT_PATTERN,
+  ...TRANSCRIPT_LOCAL_PATTERNS,
 ];
 
 function scanString(

@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+**The credential patterns are read from `@opena2a/credential-patterns` when
+the tool starts, and no pattern is kept twice.** `src/patterns.ts` held a copy
+of the package's list, which a test kept identical to it. The copy is gone:
+`scan`, the hooks, `clean`, `verify`, `doctor` and the exported
+`CREDENTIAL_PATTERNS` use the 57 patterns of the installed package, version
+0.1.3 as pinned, in the package's order, so what they report is unchanged.
+The six patterns the package does not hold (four command shapes read in shell
+history, the bundle `export` writes, and a value assigned to a secret-named
+variable in a transcript) are one list, `LOCAL_PATTERNS`, each with the reason
+it is local; a test fails when one of them has the id, the expression or the
+matched samples of a package pattern. The package is an ES module: Node 20.19
+and later 20 releases, 22.13 and later 22 releases, and 23.5 and later load it
+with `require()`. Node 21 and 22.0 to 22.11 refuse that, and 22.12 and 23.0 to
+23.4 print a warning on stderr when they do it, so on those the list comes
+through a worker thread, about 30 ms slower per start. The suite starts the
+CLI on a Node told to refuse, and the prompt check stops a prompt holding a
+credential there as anywhere else.
+
 **`doctor` no longer tells a bash user to move an export line from
 `~/.bashrc` to `~/.bashrc`.** With bash, `~/.bashrc` is the profile `doctor`
 recommends and also the one it reports, so for a key exported there the fix
