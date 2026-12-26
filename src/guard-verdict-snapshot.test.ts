@@ -89,6 +89,12 @@ function decide(hookPath: string, command: string, env: NodeJS.ProcessEnv, cwd: 
   });
 }
 
+// Each call of the hook starts bash, and python3 up to five times. The hook
+// takes one command and gives one verdict per start, so the corpus needs one
+// start per command and per leg. This many run at once, whatever the number of
+// cores: one per core filled a shared machine for the length of the test.
+const HOOK_CALLS_AT_ONCE = 6;
+
 async function decideAll(hookPath: string, commands: string[], env: NodeJS.ProcessEnv, cwd: string): Promise<string[]> {
   const verdicts: string[] = new Array(commands.length);
   let next = 0;
@@ -98,7 +104,7 @@ async function decideAll(hookPath: string, commands: string[], env: NodeJS.Proce
       verdicts[i] = await decide(hookPath, commands[i], env, cwd);
     }
   };
-  await Promise.all(Array.from({ length: Math.max(2, os.availableParallelism()) }, worker));
+  await Promise.all(Array.from({ length: HOOK_CALLS_AT_ONCE }, worker));
   return verdicts;
 }
 
@@ -153,13 +159,13 @@ function hookBytes(rules?: string): Buffer {
 }
 
 describe('guard hook verdicts over the command corpus', () => {
-  (hasPython3 ? it : it.skip)('match the recorded snapshot, with and without python3', { timeout: 300_000 }, async () => {
+  (hasPython3 ? it : it.skip)('match the recorded snapshot, with and without python3', { timeout: 600_000 }, async () => {
     await checkLeg(DEFAULT_LEG);
   });
 
   (hasPython3 ? it : it.skip)(
     'under the custom rules in fixtures/guard-custom-rules.yaml, match their recorded snapshot, with and without python3',
-    { timeout: 300_000 },
+    { timeout: 600_000 },
     async () => {
       // Without this the leg could pass by judging the default hook a second time.
       expect(
