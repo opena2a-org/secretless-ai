@@ -5,7 +5,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
-import { CREDENTIAL_PATTERNS, CONFIG_FILES, CREDENTIAL_PREFIX_QUICK_CHECK, SOURCE_FILE_EXTENSIONS, SOURCE_SKIP_DIRS, KNOWN_EXAMPLE_KEYS, PLACEHOLDER_INDICATORS, isConfigShaped, type CredentialPattern } from './patterns';
+import { CREDENTIAL_PATTERNS, SHARED_PATTERNS, ADDED_PATTERNS, CONFIG_FILES, CREDENTIAL_PREFIX_QUICK_CHECK, SOURCE_FILE_EXTENSIONS, SOURCE_SKIP_DIRS, KNOWN_EXAMPLE_KEYS, PLACEHOLDER_INDICATORS, isConfigShaped, type CredentialPattern } from './patterns';
 import { redactMatches } from './redact';
 import { maskCredentials, markerAt, credentialUnderMarker, valueStart } from './line-mask';
 import { loadSecretlessIgnore, buildMatcher, defaultIgnoreLines, DEFAULT_IGNORE_PATTERNS, type IgnoreMatcher } from './secretlessignore';
@@ -719,6 +719,12 @@ interface LineCredential {
  * The credentials on `line` a finding is made for, one for each, in line
  * order; empty when no pattern has a real match on the line.
  *
+ * The shared catalog (`SHARED_PATTERNS`) is run first and by itself, as
+ * described below. `ADDED_PATTERNS` are run after it: a real match of one is a
+ * finding of its own unless it overlaps a credential already found, so adding
+ * a pattern there never removes or renames a finding of the shared catalog.
+ *
+
  * The preview (`maskCredentials`) writes one marker over a credential that two
  * patterns match parts of, named for the pattern whose span starts first: a
  * PyPI token whose body holds a Hugging Face token shape is one PyPI marker,
@@ -743,18 +749,36 @@ function lineMatches(
   const found: Array<LineCredential & { span: LineSpan }> = [];
   const suppressed: LineSpan[] = [];
   const overlaps = (a: LineSpan, b: LineSpan) => a.from < b.to && b.from < a.to;
-  for (const pattern of CREDENTIAL_PATTERNS) {
+  // The shared catalog first, by itself: its spans, markers and findings are
+  // the ones it gives with no added pattern in the list.
+  const accept = (m: RegExpMatchArray) => includeExamples || !isKnownExample(line, m);
+  for (const pattern of SHARED_PATTERNS) {
     const flags = pattern.regex.flags.includes('g') ? pattern.regex.flags : `${pattern.regex.flags}g`;
     for (const match of line.matchAll(new RegExp(pattern.regex.source, flags))) {
-      const marker = markerAt(line, valueStart(match));
+      const marker = markerAt(line, valueStart(match), SHARED_PATTERNS);
       const span = marker ? { from: marker.from, to: marker.to } : matchSpan(match);
-      if (!includeExamples && isKnownExample(line, match)) {
+      if (!accept(match)) {
         suppressed.push(span);
         continue;
       }
       if (found.some((f) => overlaps(f.span, span))) continue;
-      const chosen = matchUnderMarker(line, pattern, match, includeExamples) ?? { pattern, match };
+      const chosen = credentialUnderMarker(line, pattern, match, accept) ?? { pattern, match };
       found.push({ ...chosen, span });
+    }
+  }
+  // Then the added patterns. Each match is judged by itself and is a finding
+  // where it lies clear of every credential already found, so one that is set
+  // aside, or that runs into a credential found above, takes nothing away.
+  for (const pattern of ADDED_PATTERNS) {
+    const flags = pattern.regex.flags.includes('g') ? pattern.regex.flags : `${pattern.regex.flags}g`;
+    for (const match of line.matchAll(new RegExp(pattern.regex.source, flags))) {
+      const span = matchSpan(match);
+      if (!accept(match)) {
+        suppressed.push(span);
+        continue;
+      }
+      if (found.some((f) => overlaps(f.span, span))) continue;
+      found.push({ pattern, match, span });
     }
   }
   for (const span of suppressed) {

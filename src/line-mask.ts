@@ -14,7 +14,7 @@
  * credential that starts first.
  */
 
-import { CREDENTIAL_PATTERNS, type CredentialPattern } from './patterns';
+import { CREDENTIAL_PATTERNS, SHARED_PATTERNS, type CredentialPattern } from './patterns';
 import { credentialSpans } from './redact';
 
 /** What masking reads of a pattern. */
@@ -89,10 +89,16 @@ export interface Marker {
 /**
  * The marker `maskCredentials(line)`, called with no options, writes over the
  * character at `at`, or undefined where that preview keeps the character.
+ * With `patterns`, the marker a preview made from those patterns alone would
+ * write there.
  */
-export function markerAt(line: string, at: number): Marker | undefined {
+export function markerAt(
+  line: string,
+  at: number,
+  patterns: readonly CredentialPattern[] = CREDENTIAL_PATTERNS,
+): Marker | undefined {
   const spans: Span[] = [];
-  CREDENTIAL_PATTERNS.forEach((pattern, rank) => addSpans(spans, line, pattern, rank, true));
+  patterns.forEach((pattern, rank) => addSpans(spans, line, pattern, rank, true));
   const span = merged(spans).find((s) => s.from <= at && at < s.to);
   return span && { pattern: span.pattern, from: span.from, to: span.to };
 }
@@ -118,6 +124,11 @@ export function valueStart(match: RegExpMatchArray): number {
  * though the Hugging Face pattern comes first in the list; a finding made for
  * the Hugging Face match takes the PyPI match by this, so the finding and its
  * preview name one credential (#459).
+ *
+ * The marker is the one the shared catalog writes by itself. A span of an
+ * added pattern (`ADDED_PATTERNS`) neither joins two credentials of the shared
+ * catalog under one marker nor renames one, and a match of an added pattern
+ * keeps its own name: a line is named as it was before a pattern was added.
  */
 export function credentialUnderMarker(
   line: string,
@@ -125,9 +136,10 @@ export function credentialUnderMarker(
   match: RegExpMatchArray,
   accept: (match: RegExpMatchArray) => boolean,
 ): { pattern: CredentialPattern; match: RegExpMatchArray } | null {
-  const marker = markerAt(line, valueStart(match));
+  if (!SHARED_PATTERNS.some((p) => p.id === pattern.id)) return null;
+  const marker = markerAt(line, valueStart(match), SHARED_PATTERNS);
   if (!marker || marker.pattern.id === pattern.id) return null;
-  const named = CREDENTIAL_PATTERNS.find((p) => p.id === marker.pattern.id);
+  const named = SHARED_PATTERNS.find((p) => p.id === marker.pattern.id);
   if (!named) return null;
   const flags = named.regex.flags.includes('g') ? named.regex.flags : `${named.regex.flags}g`;
   for (const m of line.matchAll(new RegExp(named.regex.source, flags))) {

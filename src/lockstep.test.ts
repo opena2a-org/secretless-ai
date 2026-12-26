@@ -1,6 +1,7 @@
 /**
- * Lockstep equivalence test: local src/patterns.ts must match
- * @opena2a/credential-patterns byte-for-byte.
+ * Lockstep equivalence test: the shared catalog in local src/patterns.ts
+ * (`SHARED_PATTERNS`) must match @opena2a/credential-patterns byte-for-byte.
+ * The patterns added after it (`ADDED_PATTERNS`) are listed by id below.
  *
  * The package was published in PR 1 by relocating this file. As long as
  * secretless-ai keeps a local CommonJS-compatible copy (the public
@@ -19,7 +20,9 @@
 import { describe, it, expect } from 'vitest';
 
 import {
-  CREDENTIAL_PATTERNS as LOCAL_PATTERNS,
+  SHARED_PATTERNS as LOCAL_PATTERNS,
+  CREDENTIAL_PATTERNS as LOCAL_ALL_PATTERNS,
+  ADDED_PATTERNS as LOCAL_ADDED_PATTERNS,
   CREDENTIAL_PREFIX_QUICK_CHECK as LOCAL_QUICK_CHECK,
   KNOWN_EXAMPLE_KEYS as LOCAL_EXAMPLES,
   PLACEHOLDER_INDICATORS as LOCAL_PLACEHOLDERS,
@@ -65,9 +68,20 @@ describe('lockstep: local src/patterns.ts === @opena2a/credential-patterns', () 
     expect(drift, drift.join('\n')).toEqual([]);
   });
 
-  it('CREDENTIAL_PREFIX_QUICK_CHECK source + flags match', async () => {
+  it('the patterns the scanners run are the shared catalog, unchanged and first, then the added patterns', () => {
+    // The forms of #135 are entries after the shared catalog, not rewrites of
+    // its entries, so the comparison above still covers every shared entry.
+    // When a package release carries them, they move into the shared list.
+    expect(LOCAL_ALL_PATTERNS).toEqual([...LOCAL_PATTERNS, ...LOCAL_ADDED_PATTERNS]);
+    expect(LOCAL_ADDED_PATTERNS.map((p) => p.id)).toEqual([
+      'azure-open', 'slack-open', 'github-user-to-server', 'square-access-token',
+    ]);
+  });
+
+  it('CREDENTIAL_PREFIX_QUICK_CHECK source + flags match, with the prefixes of the added patterns after', async () => {
     const pkg = await loadPkg();
-    expect(LOCAL_QUICK_CHECK.source).toBe(pkg.CREDENTIAL_PREFIX_QUICK_CHECK.source);
+    // azure-open has no literal prefix and slack-open shares `xox` with slack.
+    expect(LOCAL_QUICK_CHECK.source).toBe(`${pkg.CREDENTIAL_PREFIX_QUICK_CHECK.source}|ghu_|EAAA`);
     expect(LOCAL_QUICK_CHECK.flags).toBe(pkg.CREDENTIAL_PREFIX_QUICK_CHECK.flags);
   });
 
