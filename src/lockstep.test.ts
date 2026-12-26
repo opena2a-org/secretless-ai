@@ -1,20 +1,20 @@
 /**
- * Lockstep equivalence test: local src/patterns.ts must match
- * @opena2a/credential-patterns byte-for-byte.
+ * Lockstep equivalence test: what src/patterns.ts exports must match
+ * @opena2a/credential-patterns.
  *
- * The package was published in PR 1 by relocating this file. As long as
- * secretless-ai keeps a local CommonJS-compatible copy (the public
- * `import { CREDENTIAL_PATTERNS } from 'secretless-ai'` API depends on it),
- * any drift between the two catalogs is a bug. This test fires on:
- *  - new patterns added on one side only
- *  - regex source/flags changed on one side only
+ * `CREDENTIAL_PATTERNS` is the package's own list, read at run time
+ * (src/shared-catalog.ts), so its cases here hold by construction and fail
+ * only if the loader hands back something else. The other lists are still
+ * local copies, and for them any drift between the two is a bug. This test
+ * fires on:
+ *  - a catalog that differs from the package's in length, order or any field
  *  - allowlist (KNOWN_EXAMPLE_KEYS / PLACEHOLDER_INDICATORS) drift
  *  - SECRET_FILE_PATTERNS / CONFIG_FILES / SOURCE_FILE_EXTENSIONS / SOURCE_SKIP_DIRS drift
  *  - findRealMatch / isKnownExample behavioral drift on oracle inputs
  *
- * When the package version bumps, intentional changes land here first
- * (re-sync src/patterns.ts), then the package version pin in package.json
- * is bumped. A failing test means: do not ship until the catalogs match.
+ * When the package version bumps, intentional changes to the copied lists
+ * land here first (re-sync src/patterns.ts), then the package version pin in
+ * package.json is bumped. A failing test means: do not ship until they match.
  */
 import { describe, it, expect } from 'vitest';
 

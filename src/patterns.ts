@@ -2,10 +2,20 @@
  * Credential patterns used across all Secretless integrations.
  * Shared between scanner, hooks, and MCP server.
  *
+ * `CREDENTIAL_PATTERNS` is not written here: it is read at run time from the
+ * `@opena2a/credential-patterns` package (src/shared-catalog.ts), so a pattern
+ * corrected there is corrected here by moving the version pin in package.json.
+ * The patterns the package does not hold are in `LOCAL_PATTERNS` below, and
+ * src/no-duplicate-patterns.test.ts fails when one of them repeats a pattern
+ * of the package.
+ *
  * ORDERING RULE: More specific prefixes (e.g. sk-ant-, sk-proj-, sk-or-v1-)
  * MUST precede catch-all patterns (e.g. openai-legacy sk-[a-zA-Z0-9]{48,})
- * because scan.ts and transcript.ts break on first match.
+ * because scan.ts and transcript.ts break on first match. The package keeps
+ * that order and it is used as loaded.
  */
+import { BUNDLE_TOKEN } from './bundle';
+import { sharedPatterns } from './shared-catalog';
 
 export interface CredentialPattern {
   id: string;
@@ -15,97 +25,88 @@ export interface CredentialPattern {
   category?: string;
 }
 
-export const CREDENTIAL_PATTERNS: CredentialPattern[] = [
-  // ── AI/ML (category: ai-ml) ──────────────────────────────────────────
-  { id: 'anthropic', name: 'Anthropic API Key', regex: /sk-ant-api\d{2}-[a-zA-Z0-9_-]{20,}/, envPrefix: 'ANTHROPIC_API_KEY', category: 'ai-ml' },
-  { id: 'openai-proj', name: 'OpenAI Project Key', regex: /sk-proj-[a-zA-Z0-9]{20,}/, envPrefix: 'OPENAI_API_KEY', category: 'ai-ml' },
-  { id: 'openrouter', name: 'OpenRouter API Key', regex: /sk-or-v1-[a-zA-Z0-9]{48,}/, envPrefix: 'OPENROUTER_API_KEY', category: 'ai-ml' },
-  { id: 'openai-legacy', name: 'OpenAI Legacy Key', regex: /sk-[a-zA-Z0-9]{48,}/, envPrefix: 'OPENAI_API_KEY', category: 'ai-ml' },
-  { id: 'groq', name: 'Groq API Key', regex: /gsk_[a-zA-Z0-9]{20,}/, envPrefix: 'GROQ_API_KEY', category: 'ai-ml' },
-  { id: 'replicate', name: 'Replicate API Token', regex: /r8_[a-zA-Z0-9]{20,}/, envPrefix: 'REPLICATE_API_TOKEN', category: 'ai-ml' },
-  { id: 'huggingface', name: 'Hugging Face Token', regex: /hf_[a-zA-Z0-9]{20,}/, envPrefix: 'HUGGING_FACE_HUB_TOKEN', category: 'ai-ml' },
-  { id: 'perplexity', name: 'Perplexity API Key', regex: /pplx-[a-zA-Z0-9]{48,}/, envPrefix: 'PERPLEXITY_API_KEY', category: 'ai-ml' },
-  { id: 'fireworks', name: 'Fireworks AI Key', regex: /fw_[a-zA-Z0-9]{20,}/, envPrefix: 'FIREWORKS_API_KEY', category: 'ai-ml' },
+/** The catalog of `@opena2a/credential-patterns`, in the package's order. */
+export const CREDENTIAL_PATTERNS: CredentialPattern[] = sharedPatterns();
 
-  // ── Cloud Providers (category: cloud) ─────────────────────────────────
-  { id: 'aws-access', name: 'AWS Access Key', regex: /AKIA[0-9A-Z]{16}/, envPrefix: 'AWS_ACCESS_KEY_ID', category: 'cloud' },
-  { id: 'aws-sts', name: 'AWS STS Temporary Key', regex: /ASIA[0-9A-Z]{16}/, envPrefix: 'AWS_ACCESS_KEY_ID', category: 'cloud' },
-  // Name-gated AWS secret access key (lockstep with @opena2a/credential-patterns
-  // 0.1.2): 40-char prefix-less value flagged only when an aws…secret…key /
-  // secret_access_key name precedes it (value in group 1). See the package for
-  // the design rationale (forward capture group, not lookbehind — ReDoS budget).
-  { id: 'aws-secret', name: 'AWS Secret Access Key', regex: /(?:aws.{0,16}(?:secret|private).{0,16}key|secret[_\s.-]?access[_\s.-]?key)["'\s]*[:=]+>?\s*["']?([A-Za-z0-9/+]{40})(?![A-Za-z0-9/+])/i, envPrefix: 'AWS_SECRET_ACCESS_KEY', category: 'cloud' },
-  { id: 'gcp-service-account', name: 'GCP Service Account JSON', regex: /"type"\s*:\s*"service_account"/, envPrefix: 'GOOGLE_APPLICATION_CREDENTIALS', category: 'cloud' },
-  { id: 'digitalocean', name: 'DigitalOcean PAT', regex: /dop_v1_[a-f0-9]{64}/, envPrefix: 'DIGITALOCEAN_TOKEN', category: 'cloud' },
-  { id: 'heroku', name: 'Heroku API Key', regex: /HRKU-[a-zA-Z0-9_-]{30,}/, envPrefix: 'HEROKU_API_KEY', category: 'cloud' },
-  { id: 'fly-io', name: 'Fly.io Token', regex: /fo1_[a-zA-Z0-9_-]{20,}/, envPrefix: 'FLY_API_TOKEN', category: 'cloud' },
-  { id: 'netlify', name: 'Netlify PAT', regex: /nfp_[a-zA-Z0-9]{40,}/, envPrefix: 'NETLIFY_AUTH_TOKEN', category: 'cloud' },
-  { id: 'azure', name: 'Azure Key', regex: /(?:AccountKey|SharedAccessKey|azure[_-]?(?:storage|key|account))\s*[=:]\s*[a-zA-Z0-9+/]{43}=/i, envPrefix: 'AZURE_API_KEY', category: 'cloud' },
-  { id: 'supabase', name: 'Supabase Service Key', regex: /eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.[a-zA-Z0-9_-]{50,}/, envPrefix: 'SUPABASE_SERVICE_ROLE_KEY', category: 'cloud' },
+/** A pattern kept in this repository, with the reason it is not in the package. */
+export interface LocalPattern {
+  id: string;
+  name: string;
+  regex: RegExp;
+  /** Why the pattern is local: one line. */
+  why: string;
+}
 
-  // ── Communication (category: communication) ───────────────────────────
-  { id: 'slack', name: 'Slack Token', regex: /xox[baprs]-[0-9]{10,13}-[0-9]{10,13}-[a-zA-Z0-9]{24}/, envPrefix: 'SLACK_TOKEN', category: 'communication' },
-  { id: 'slack-webhook', name: 'Slack Webhook URL', regex: /hooks\.slack\.com\/services\/T[A-Z0-9]{8,}\/B[A-Z0-9]{8,}\/[a-zA-Z0-9]{24}/, envPrefix: 'SLACK_WEBHOOK_URL', category: 'communication' },
-  { id: 'slack-app', name: 'Slack App Token', regex: /xapp-[0-9]+-[A-Z0-9]+-[0-9]+-[a-z0-9]+/, envPrefix: 'SLACK_APP_TOKEN', category: 'communication' },
-  { id: 'telegram-bot', name: 'Telegram Bot Token', regex: /[0-9]{8,10}:[A-Za-z0-9_-]{35}/, envPrefix: 'TELEGRAM_BOT_TOKEN', category: 'communication' },
-  { id: 'discord-bot', name: 'Discord Bot Token', regex: /[MN][A-Za-z\d]{23,}\.[\w-]{6}\.[\w-]{27,}/, envPrefix: 'DISCORD_BOT_TOKEN', category: 'communication' },
-  { id: 'discord-webhook', name: 'Discord Webhook URL', regex: /discord(?:app)?\.com\/api\/webhooks\/[0-9]+\/[A-Za-z0-9_-]+/, envPrefix: 'DISCORD_WEBHOOK_URL', category: 'communication' },
-  { id: 'twilio', name: 'Twilio API Key', regex: /SK[0-9a-fA-F]{32}/, envPrefix: 'TWILIO_API_KEY', category: 'communication' },
-  { id: 'sendgrid', name: 'SendGrid Key', regex: /SG\.[a-zA-Z0-9_-]{22}\.[a-zA-Z0-9_-]{43}/, envPrefix: 'SENDGRID_API_KEY', category: 'communication' },
+/**
+ * The patterns the shared package does not hold. None is part of
+ * `CREDENTIAL_PATTERNS`: `scan`, `doctor` and `verify` read that list, and each
+ * of these belongs to one command, `scan-history` and `clean-history` for the
+ * `cmd-` ones (HISTORY_COMMAND_PATTERNS) and `clean` for the other two
+ * (TRANSCRIPT_LOCAL_PATTERNS).
+ */
+export const LOCAL_PATTERNS: readonly LocalPattern[] = [
+  {
+    id: 'cmd-bearer',
+    name: 'Bearer token in curl',
+    regex: /curl\s+[^\n]*-H\s*["']Authorization:\s*Bearer\s+\S{20,}/i,
+    why: 'the shape of a shell command, read in shell history only; the package holds credential formats',
+  },
+  {
+    id: 'cmd-api-key',
+    name: 'API key in command',
+    regex: /--api[_-]?key[=\s]+\S{20,}/i,
+    why: 'the shape of a command-line flag, read in shell history only; the package holds credential formats',
+  },
+  {
+    id: 'cmd-export',
+    name: 'Secret in export',
+    regex: /export\s+[A-Z_]*(?:KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL)[A-Z_]*\s*=\s*['"]?\S{20,}/i,
+    why: 'the shape of a shell export statement, read in shell history only; the package holds credential formats',
+  },
+  // `secret set NAME=VALUE` (#413). The value was stored as a secret, so it
+  // has no length floor. Flags before the name are passed over, `--description`
+  // and `--meta` together with their argument, so `--meta app=web` is not read
+  // as NAME=VALUE. A value opening with `$` or a backtick is a substitution:
+  // history holds the reference, not the value. The unquoted flag argument
+  // cannot open with a quote, so a quoted argument matches exactly one
+  // alternative and a line of many quoted arguments is matched in one pass
+  // rather than one per combination.
+  {
+    id: 'cmd-secret-set',
+    name: 'Secret in secret set NAME=VALUE',
+    regex: /(?<![\w-])secret\s+set\s+(?:--(?:description|meta)(?:=|\s+)(?:"[^"\n]*"|'[^'\n]*'|[^\s"']\S*)\s+|--(?!(?:description|meta)(?:[=\s]|$))\S+\s+)*[A-Za-z][\w-]*=(?<value>"(?![$`])[^"\n]+"|'[^'\n]+'|(?![$`"'])\S+)/,
+    why: "matches this tool's own `secret set` command line, which no other tool reads",
+  },
+  {
+    id: 'secretless-bundle',
+    name: 'Secretless Encrypted Bundle',
+    regex: BUNDLE_TOKEN,
+    why: "the format of the bundle this tool's `export` writes, defined in src/bundle.ts",
+  },
+  // The reasoning behind this expression is at SECRET_ASSIGNMENT_PATTERN in
+  // src/transcript.ts, the one place that uses it.
+  {
+    id: 'secret-assignment',
+    name: 'Secret-Named Variable',
+    regex: /(?<![A-Za-z0-9_])[A-Z0-9_]{0,64}(?:SECRET(?:_?KEY)?|PASSWORD|PASSWD|API_?KEY|ACCESS_KEY|PRIVATE_KEY|TOKEN|CREDENTIAL)=["']?(?!\[REDACTED:[a-z0-9-]+\](?![^\s"'`])|process\.env|os\.environ|os\.getenv|import\.meta\.env|Deno\.env)([^\s"'`$<*][^\s"'`]{7,511})/,
+    why: 'keyed on a variable name, not a credential format, and bounded for rewriting a transcript in place',
+  },
+];
 
-  // ── Developer Platforms (category: developer) ─────────────────────────
-  { id: 'github-pat', name: 'GitHub Token', regex: /ghp_[a-zA-Z0-9]{36}/, envPrefix: 'GITHUB_TOKEN', category: 'developer' },
-  { id: 'github-fine', name: 'GitHub Fine-Grained PAT', regex: /github_pat_[a-zA-Z0-9]{22}_[a-zA-Z0-9]{59}/, envPrefix: 'GITHUB_TOKEN', category: 'developer' },
-  { id: 'github-oauth', name: 'GitHub OAuth Token', regex: /gho_[a-zA-Z0-9]{36}/, envPrefix: 'GITHUB_TOKEN', category: 'developer' },
-  { id: 'github-app', name: 'GitHub App Installation Token', regex: /ghs_[a-zA-Z0-9]{36}/, envPrefix: 'GITHUB_TOKEN', category: 'developer' },
-  { id: 'github-refresh', name: 'GitHub Refresh Token', regex: /ghr_[a-zA-Z0-9]{36,}/, envPrefix: 'GITHUB_TOKEN', category: 'developer' },
-  { id: 'gitlab', name: 'GitLab PAT', regex: /glpat-[a-zA-Z0-9_-]{20,}/, envPrefix: 'GITLAB_TOKEN', category: 'developer' },
-  { id: 'gitlab-pipeline', name: 'GitLab Pipeline Trigger', regex: /glptt-[a-f0-9]{40,}/, envPrefix: 'GITLAB_TOKEN', category: 'developer' },
-  { id: 'gitlab-runner', name: 'GitLab Runner Token', regex: /GR1348941[a-zA-Z0-9_-]{20,}/, envPrefix: 'GITLAB_TOKEN', category: 'developer' },
-  { id: 'npm', name: 'npm Access Token', regex: /npm_[a-zA-Z0-9]{36}/, envPrefix: 'NPM_TOKEN', category: 'developer' },
-  { id: 'pypi', name: 'PyPI API Token', regex: /pypi-[A-Za-z0-9_-]{50,}/, envPrefix: 'PYPI_API_TOKEN', category: 'developer' },
-  { id: 'dockerhub', name: 'Docker Hub PAT', regex: /dckr_pat_[a-zA-Z0-9_-]{20,}/, envPrefix: 'DOCKER_TOKEN', category: 'developer' },
-  { id: 'bitbucket', name: 'Bitbucket App Password', regex: /ATBB[a-zA-Z0-9]{32,}/, envPrefix: 'BITBUCKET_TOKEN', category: 'developer' },
+/** The local pattern with this id. Throws for an id that is not in the list. */
+export function localPattern(id: string): LocalPattern {
+  const found = LOCAL_PATTERNS.find((p) => p.id === id);
+  if (!found) throw new Error(`no local pattern has the id ${id}`);
+  return found;
+}
 
-  // ── Payment (category: payment) ───────────────────────────────────────
-  { id: 'stripe-test', name: 'Stripe Test Key', regex: /sk_test_[0-9a-zA-Z]{24,}/, envPrefix: 'STRIPE_SECRET_KEY', category: 'payment' },
-  { id: 'stripe-restricted', name: 'Stripe Restricted Key', regex: /rk_live_[0-9a-zA-Z]{24,}/, envPrefix: 'STRIPE_RESTRICTED_KEY', category: 'payment' },
-  { id: 'stripe', name: 'Stripe Live Key', regex: /sk_live_[0-9a-zA-Z]{24,}/, envPrefix: 'STRIPE_SECRET_KEY', category: 'payment' },
-  { id: 'stripe-webhook', name: 'Stripe Webhook Secret', regex: /whsec_[a-zA-Z0-9]{32,}/, envPrefix: 'STRIPE_WEBHOOK_SECRET', category: 'payment' },
-  { id: 'square', name: 'Square API Key', regex: /sq0[a-z]{3}-[a-zA-Z0-9_-]{22,}/, envPrefix: 'SQUARE_ACCESS_TOKEN', category: 'payment' },
+/** The command-line patterns `scan-history` and `clean-history` add to the catalog. */
+export const HISTORY_COMMAND_PATTERNS: readonly LocalPattern[] = LOCAL_PATTERNS.filter((p) => p.id.startsWith('cmd-'));
 
-  // ── Database (category: database) ─────────────────────────────────────
-  // Connection strings flag only when they embed a secret: a userinfo password
-  // (user:pass@ / :pass@ — and for redis, any single userinfo token, since
-  // pre-ACL Redis has no usernames) or a password=/pwd=/sslpassword= query
-  // param. A credential-free URI (postgresql://localhost/db — the canonical MCP
-  // server layout) is topology, not a credential exposure. Character classes
-  // exclude quotes and commas so a match can never cross a JSON string boundary
-  // on minified content, and every run is length-bounded so a line stuffed with
-  // scheme literals stays linear-time (both adversarially verified).
-  // The user/password classes additionally exclude $ { } | ; so an
-  // env-var-interpolated password (postgres://app:${DB_PASSWORD}@db — the
-  // recommended secure shape) and markdown-table/compound-env lines never read
-  // as literal secrets; hosts keep $ { } (an interpolated HOST next to a real
-  // password must still flag). Redis carves out the literal `default@` — the
-  // standard Redis 6+ ACL username — from its single-token rule.
-  { id: 'mongodb', name: 'MongoDB Connection String', regex: /mongodb(?:\+srv)?:\/\/(?:[^\s:@\/"',${}|;]{0,64}:[^\s@"',${}|;]{1,256}@[^\s"',]{1,512}|[^\s"']{0,512}[?&](?:password|pwd|sslpassword)=[^\s&"'${}]{1,256})/i, envPrefix: 'MONGODB_URI', category: 'database' },
-  { id: 'postgres', name: 'PostgreSQL Connection String', regex: /postgres(?:ql)?:\/\/(?:[^\s:@\/"',${}|;]{0,64}:[^\s@"',${}|;]{1,256}@[^\s"',]{1,512}|[^\s"']{0,512}[?&](?:password|pwd|sslpassword)=[^\s&"'${}]{1,256})/i, envPrefix: 'DATABASE_URL', category: 'database' },
-  { id: 'mysql', name: 'MySQL Connection String', regex: /mysql:\/\/(?:[^\s:@\/"',${}|;]{0,64}:[^\s@"',${}|;]{1,256}@[^\s"',]{1,512}|[^\s"']{0,512}[?&](?:password|pwd|sslpassword)=[^\s&"'${}]{1,256})/i, envPrefix: 'DATABASE_URL', category: 'database' },
-  { id: 'redis', name: 'Redis Connection String', regex: /rediss?:\/\/(?:(?:[^\s:@\/"',${}|;]{0,64}:)?(?!default@)[^\s@"',${}|;]{1,256}@[^\s"',]{1,512}|[^\s"']{0,512}[?&](?:password|pwd|sslpassword)=[^\s&"'${}]{1,256})/i, envPrefix: 'REDIS_URL', category: 'database' },
-
-  // ── Auth & Crypto (category: auth) ────────────────────────────────────
-  { id: 'google', name: 'Google API Key', regex: /AIza[0-9A-Za-z_-]{35}/, envPrefix: 'GOOGLE_API_KEY', category: 'auth' },
-  { id: 'google-oauth', name: 'Google OAuth Access Token', regex: /ya29\.[a-zA-Z0-9_-]{50,}/, envPrefix: 'GOOGLE_ACCESS_TOKEN', category: 'auth' },
-  { id: 'pem-private-key', name: 'PEM Private Key', regex: /-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----/, envPrefix: 'PRIVATE_KEY', category: 'auth' },
-  { id: 'firebase-fcm', name: 'Firebase FCM Server Key', regex: /AAAA[a-zA-Z0-9_-]{7}:[a-zA-Z0-9_-]{140,}/, envPrefix: 'FIREBASE_SERVER_KEY', category: 'auth' },
-
-  // ── Monitoring (category: monitoring) ──────────────────────────────────
-  { id: 'newrelic', name: 'New Relic API Key', regex: /NRAK-[A-Z0-9]{27}/, envPrefix: 'NEW_RELIC_API_KEY', category: 'monitoring' },
-  { id: 'newrelic-insight', name: 'New Relic Insights Key', regex: /NRIQ-[A-Z0-9]{27,}/, envPrefix: 'NEW_RELIC_API_KEY', category: 'monitoring' },
-  { id: 'sentry', name: 'Sentry Auth Token', regex: /sntrys_[a-zA-Z0-9]{40,}/, envPrefix: 'SENTRY_AUTH_TOKEN', category: 'monitoring' },
-  { id: 'grafana', name: 'Grafana Cloud API Key', regex: /glc_[a-zA-Z0-9_+/]{32,}=*/, envPrefix: 'GRAFANA_API_KEY', category: 'monitoring' },
-  { id: 'linear', name: 'Linear API Key', regex: /lin_api_[a-zA-Z0-9]{40,}/, envPrefix: 'LINEAR_API_KEY', category: 'monitoring' },
+/** The patterns `clean` adds to the catalog, the bundle first. */
+export const TRANSCRIPT_LOCAL_PATTERNS: readonly LocalPattern[] = [
+  localPattern('secretless-bundle'),
+  localPattern('secret-assignment'),
 ];
 
 /**
