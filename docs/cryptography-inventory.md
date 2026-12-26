@@ -16,8 +16,8 @@ about any standard or regulation.
 
 - **Where**: the file and line of the call, and the function it sits in.
 - **Operation** and **Algorithm and parameters**: read from the call. A value in backticks is an
-  expression the code computes at run time. "From the key" means the call names no algorithm and
-  the key decides it. For a call into a dependency, the algorithm is the one the type
+  expression the code computes at run time. `algorithmFrom=the key` means the call names no
+  algorithm and the key decides it. For a call into a dependency, the algorithm is the one the type
   declarations of the dependency name; the dependency's own code is not read.
 - **Protects**: what the result is used for.
 - **Kind**: `classical only`, `post-quantum`, or `hybrid` when a classical and a post-quantum
