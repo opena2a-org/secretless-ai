@@ -704,9 +704,37 @@ export function findRealMatch(
   globalRegex.lastIndex = 0;
   for (const m of line.matchAll(globalRegex)) {
     if (opts?.includeExamples || !isKnownExample(line, m)) return m;
-    opts?.onSuppressed?.();
+    if (opts?.onSuppressed && !isPlaceholderOfEarlierPattern(line, pattern, m)) opts.onSuppressed();
   }
   return null;
+}
+
+/**
+ * Whether `match`, a known example an added pattern (`ADDED_PATTERNS`) matched
+ * on `line`, is a value an earlier pattern already matched as a known example:
+ * a 44-character Azure key or a two-group Slack token is matched by its
+ * fixed-length shared entry and by the open entry added after it, and is one
+ * value. The count of hidden values is printed as a number of values, so such
+ * a match is not counted a second time. Both counters ask here: `findRealMatch`
+ * for the scanners that run the patterns one by one, and `lineMatches`.
+ *
+ * False for a pattern of the shared catalog, whose matches are counted as they
+ * were before a pattern was added: an entry added after the catalog changes no
+ * count the catalog makes. A match is the same value as an earlier one when
+ * the two share a character of the line.
+ */
+function isPlaceholderOfEarlierPattern(line: string, pattern: CredentialPattern, match: RegExpMatchArray): boolean {
+  const added = ADDED_PATTERNS.findIndex((p) => p.id === pattern.id);
+  if (added === -1) return false;
+  const span = matchSpan(match);
+  for (const earlier of [...SHARED_PATTERNS, ...ADDED_PATTERNS.slice(0, added)]) {
+    const flags = earlier.regex.flags.includes('g') ? earlier.regex.flags : `${earlier.regex.flags}g`;
+    for (const m of line.matchAll(new RegExp(earlier.regex.source, flags))) {
+      const other = matchSpan(m);
+      if (other.from < span.to && span.from < other.to && isKnownExample(line, m)) return true;
+    }
+  }
+  return false;
 }
 
 /** A credential a finding on a line is made for: the pattern it names, and its match. */
@@ -737,8 +765,12 @@ interface LineCredential {
  * Google API key is two findings (#471). It used to be one, for the pattern
  * first in list order, and the other credential was not reported.
  *
- * A known example is passed to `onSuppressed` once for each pattern that
- * matches it, unless a credential found on the line covers it.
+ * A known example is passed to `onSuppressed` once for each pattern of the
+ * shared catalog that matches it, as before, unless a credential found on the
+ * line covers it. One an added pattern matches is passed once more only when
+ * no earlier pattern matched it as a known example
+ * (`isPlaceholderOfEarlierPattern`): a placeholder the fixed-length `azure` or
+ * `slack` entry and its open entry both match is one hidden value.
  */
 function lineMatches(
   line: string,
@@ -776,7 +808,7 @@ function lineMatches(
     for (const match of line.matchAll(new RegExp(pattern.regex.source, flags))) {
       const span = matchSpan(match);
       if (!accept(match)) {
-        suppressed.push(span);
+        if (!isPlaceholderOfEarlierPattern(line, pattern, match)) suppressed.push(span);
         continue;
       }
       if (found.some((f) => f.span.from <= span.from && span.from < f.span.to)) continue;

@@ -110,10 +110,17 @@ function matchesSomewhere(re: RegExp, text: string): boolean {
   return false;
 }
 
-/** The catalog patterns that a non-placeholder value in `text` matches. */
+/**
+ * The catalog patterns that a non-placeholder value in `text` matches, one for
+ * each name: the entries added after the shared catalog carry the name of the
+ * shared entry whose longer form they match (`azure-open` is an Azure Key,
+ * `slack-open` a Slack Token), and a value both match is one value under one
+ * name, listed for the entry that comes first.
+ */
 export function matchedPatterns(text: string): MatchedPattern[] {
   const out: MatchedPattern[] = [];
   for (const p of GLOBAL_PATTERNS) {
+    if (out.some((listed) => listed.name === p.name)) continue;
     if (matchesSomewhere(p.regex, text)) out.push({ id: p.id, name: p.name, envPrefix: p.envPrefix });
   }
   return out;
