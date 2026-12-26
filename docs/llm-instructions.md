@@ -43,7 +43,7 @@ Removing the package (`npm uninstall -g secretless-ai`, or `brew uninstall secre
 ## Requirements and switches
 
 - Node.js 20.19.0 or later: the `engines` field of `package.json` requires `>=20.19.0`.
-- `OPENA2A_TELEMETRY=off` before a command turns anonymous usage telemetry off for that run, for example `OPENA2A_TELEMETRY=off npx secretless-ai scan`. `npx secretless-ai telemetry status` shows the current state; [use-cases/telemetry-off.md](use-cases/telemetry-off.md) has every switch (`DO_NOT_TRACK`, `telemetry off`, CI) and the status line each one prints.
+- `OPENA2A_TELEMETRY=off` before a command turns usage telemetry off for that run, for example `OPENA2A_TELEMETRY=off npx secretless-ai scan`. `npx secretless-ai telemetry status` shows the current state; [use-cases/telemetry-off.md](use-cases/telemetry-off.md) has every switch (`DO_NOT_TRACK`, `telemetry off`, CI) and the status line each one prints.
 
 ## Where things are in this repository
 

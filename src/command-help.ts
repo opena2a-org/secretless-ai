@@ -533,10 +533,10 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
     flags: { '--pattern': ['<glob>', 'Append a glob pattern rather than a path'] },
   },
   telemetry: {
-    summary: 'Show or change anonymous usage telemetry.',
+    summary: 'Show or change usage telemetry.',
     usage: ['[on|off|status]'],
     notes: [
-      'on       Send anonymous usage events',
+      'on       Send usage events, each with the per-machine install ID',
       'off      Send nothing',
       'status   Show the current setting (the default with no action), and the',
       '         one action that would change it',

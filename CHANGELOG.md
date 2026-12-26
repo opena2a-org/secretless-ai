@@ -34,6 +34,21 @@ through a worker thread, about 30 ms slower per start. The suite starts the
 CLI on a Node told to refuse, and the prompt check stops a prompt holding a
 credential there as anywhere else.
 
+**The telemetry wording says what an event holds, and drops a word the install
+ID contradicts.** The README listed "a stable per-machine `install_id`" among
+the fields of an event and, in the same sentence, described the usage data
+with a word that says its runs cannot be linked. The same ID on every run from
+one machine links those runs to each other. The word is gone from the README,
+`docs/glossary.md`, `docs/llm-instructions.md`,
+`docs/use-cases/telemetry-off.md`, the general help and `telemetry --help`,
+whose `on` line now reads `Send usage events, each with the per-machine
+install ID`. `docs/use-cases/remove-from-machine.md` calls the stored
+`installId` per-machine. Where the README said "no IPs" it now says an event
+holds no IP address field and that, like any request, it reaches the Registry
+from your network address. No event field, default, switch or request changed.
+The README's word budget in `src/readme-budget.test.ts` is 905, where it was
+896, for that sentence. `src/readme-value-claims.test.ts` covers the wording.
+
 **`doctor` no longer tells a bash user to move an export line from
 `~/.bashrc` to `~/.bashrc`.** With bash, `~/.bashrc` is the profile `doctor`
 recommends and also the one it reports, so for a key exported there the fix

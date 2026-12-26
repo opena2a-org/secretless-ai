@@ -145,7 +145,7 @@ async function main(): Promise<number> {
     }
   }
 
-  // Tier-1 anonymous usage telemetry — default ON; opt-out via OPENA2A_TELEMETRY=off
+  // Tier-1 usage telemetry — default ON; opt-out via OPENA2A_TELEMETRY=off
   // or `secretless-ai telemetry off`. See README §Telemetry. Disclosure surfaces:
   // README, --version line, telemetry subcommand, opena2a.org/telemetry.
   const tele = await import('@opena2a/telemetry');
