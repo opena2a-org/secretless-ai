@@ -22,6 +22,8 @@ import * as path from 'path';
 import { startDaemon, type DaemonOptions } from './daemon';
 import type { BrokerServer } from './server';
 import { parseProxyTarget } from './proxy';
+import { verifyAuditLog } from './audit';
+import { MAX_FIELD_LIST_ANSWER_BYTES, STAND_IN } from './answer-fields';
 import type { Atx } from '@opena2a/atx-verify' with { 'resolution-mode': 'import' };
 
 // @opena2a/atx-verify is ESM-only and this file compiles as CommonJS, so its values load
@@ -175,6 +177,10 @@ describe('the proxy route /g/<grant>/<path> on a broker started by startDaemon',
   let tokenRequests: number;
   let apiCalls: ApiCall[];
   let server: BrokerServer | undefined;
+  /** When set, the grant file also holds `grant://orders-listed`: the same binding, with this field list. */
+  let listedFields: string[] | undefined;
+  /** Answers the API gives by path, set by a test, ahead of its fixed ones. */
+  let apiAnswers: Map<string, { status: number; headers: Record<string, string>; body: string }>;
 
   const socketPath = () => path.join(dir, 'broker.sock');
   const auditFile = () => path.join(dir, 'audit.log');
@@ -194,6 +200,13 @@ describe('the proxy route /g/<grant>/<path> on a broker started by startDaemon',
 
   function writeGrantFile(): string {
     const file = path.join(dir, 'grants.json');
+    const resolve = {
+      mode: 'exchange',
+      providerId: 'orders-idp',
+      scope: 'orders.read',
+      audience: api.origin,
+      ttlSeconds: 300,
+    };
     fs.writeFileSync(file, JSON.stringify({
       version: 1,
       trust: {
@@ -212,14 +225,14 @@ describe('the proxy route /g/<grant>/<path> on a broker started by startDaemon',
         {
           grant: 'grant://orders-db',
           match: { trustClass: 'orders:read', minTrustLevel: 3, oasbLevel: '>=L2' },
-          resolve: {
-            mode: 'exchange',
-            providerId: 'orders-idp',
-            scope: 'orders.read',
-            audience: api.origin,
-            ttlSeconds: 300,
-          },
+          resolve,
         },
+        ...(listedFields === undefined ? [] : [{
+          grant: 'grant://orders-listed',
+          match: { trustClass: 'orders:read', minTrustLevel: 3, oasbLevel: '>=L2' },
+          resolve,
+          fields: listedFields,
+        }]),
       ],
     }, null, 2));
     return file;
@@ -272,6 +285,8 @@ describe('the proxy route /g/<grant>/<path> on a broker started by startDaemon',
     tokenRequests = 0;
     apiCalls = [];
     server = undefined;
+    listedFields = undefined;
+    apiAnswers = new Map();
 
     idp = await listen((req, _body, res) => {
       if (req.method !== 'POST' || req.url !== '/oauth2/v1/token') {
@@ -284,7 +299,11 @@ describe('the proxy route /g/<grant>/<path> on a broker started by startDaemon',
     api = await listen((req, body, res) => {
       apiCalls.push({ method: req.method ?? '', url: req.url ?? '', headers: req.headers, body });
       const pathname = (req.url ?? '').split('?')[0];
-      if (pathname === '/plain') {
+      const set = apiAnswers.get(pathname);
+      if (set) {
+        res.writeHead(set.status, set.headers);
+        res.end(set.body);
+      } else if (pathname === '/plain') {
         res.writeHead(200, { 'Content-Type': 'text/plain', 'X-Downstream-Trace': 'trace-1', 'Set-Cookie': 'sid=1' });
         res.end('plain text answer');
       } else if (pathname === '/missing') {
@@ -807,6 +826,282 @@ describe('the proxy route /g/<grant>/<path> on a broker started by startDaemon',
       expect(Object.keys(headers).sort()).toEqual([
         'accept', 'authorization', 'connection', 'content-length', 'content-type', 'host',
       ]);
+    });
+  });
+
+  describe('g: a grant that lists the fields an agent may read', () => {
+    /** A value made for this test, so finding it anywhere is finding this answer. */
+    const fresh = () => `v-${crypto.randomBytes(12).toString('hex')}`;
+
+    interface Listed {
+      text: string;
+      answer: { items: Array<Record<string, any>>; next: unknown };
+      /** Every value of the answer that the field list does not name, as text. */
+      unlisted: string[];
+    }
+
+    /** The API's answer at /orders-list: two orders with one customer, and values no path names. */
+    function serveOrders(): Listed {
+      const [name, email, note, trace] = [fresh(), `${fresh()}@example.test`, fresh(), fresh()];
+      const total = 100_000 + crypto.randomInt(900_000) + 0.25;
+      const answer = {
+        items: [
+          { id: 101, status: 'open', customer: { name, email }, total, note, vip: true },
+          { id: 102, status: 'paid', customer: { name, email }, total: total + 1, note: null, vip: false },
+        ],
+        next: null,
+      };
+      // Not the compact form JSON.stringify writes, so an answer passed on untouched would differ
+      // from one the broker parsed and wrote again.
+      const text = JSON.stringify(answer, null, 2);
+      apiAnswers.set('/orders-list', {
+        status: 200,
+        // The API also says an unlisted value in a header of its own.
+        headers: { 'Content-Type': 'application/json', 'X-Customer': name, 'X-Trace': trace },
+        body: text,
+      });
+      return { text, answer, unlisted: [name, email, note, trace, String(total), String(total + 1)] };
+    }
+
+    const FIELDS = ['items[].id', 'items[].status'];
+
+    function grantRecords(): Array<Record<string, unknown>> {
+      return readAudit(auditFile()).filter((e) => e.eventType === 'grant');
+    }
+
+    it('returns the answer\'s structure with real values only at the listed paths', async () => {
+      listedFields = FIELDS;
+      const { answer } = serveOrders();
+      await startProxy();
+
+      const res = await proxied('GET', '/g/orders-listed/orders-list?customer=c-1');
+
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toBe('application/json');
+      const items = res.json.items as Array<Record<string, any>>;
+      expect(items.map((i) => [i.id, i.status])).toEqual([[101, 'open'], [102, 'paid']]);
+      // The same members, in the same order, at every level.
+      expect(Object.keys(res.json)).toEqual(Object.keys(answer));
+      expect(items.map((i) => Object.keys(i))).toEqual(answer.items.map((i) => Object.keys(i)));
+      expect(Object.keys(items[0].customer)).toEqual(['name', 'email']);
+      // Every other value is a stand-in that names its type.
+      expect(items[0].customer.name).toMatch(/^stand-in:string:[0-9a-f]{32}$/);
+      expect(items[0].total).toMatch(/^stand-in:number:[0-9a-f]{32}$/);
+      expect(items[0].vip).toMatch(/^stand-in:boolean:[0-9a-f]{32}$/);
+      expect(items[1].note).toMatch(/^stand-in:null:[0-9a-f]{32}$/);
+      expect(res.json.next).toMatch(/^stand-in:null:[0-9a-f]{32}$/);
+      // The same value has the same stand-in within the answer; different values differ.
+      expect(items[0].customer.name === items[1].customer.name, 'one customer, two stand-ins').toBe(true);
+      expect(items[0].customer.email === items[1].customer.email, 'one address, two stand-ins').toBe(true);
+      expect(items[0].total === items[1].total, 'two totals, one stand-in').toBe(false);
+      expect(items[1].note === res.json.next, 'two nulls, two stand-ins').toBe(true);
+
+      // The API was called as under any grant, with the scoped credential.
+      expect(apiCalls.map((c) => `${c.method} ${c.url}`)).toEqual(['GET /orders-list?customer=c-1']);
+      expect(receivedScoped(apiCalls[0]), 'the API did not receive the scoped credential').toBe(true);
+    });
+
+    it('gives the same value a different stand-in in the next answer', async () => {
+      listedFields = FIELDS;
+      serveOrders();
+      await startProxy();
+
+      const first = await proxied('GET', '/g/orders-listed/orders-list');
+      const second = await proxied('GET', '/g/orders-listed/orders-list');
+
+      const standIns = (res: Answer): string[] => res.text.match(/stand-in:[a-z]+:[0-9a-f]{32}/g) ?? [];
+      expect(standIns(first)).toHaveLength(11);
+      expect(standIns(second)).toHaveLength(11);
+      expect(standIns(first).filter((token) => standIns(second).includes(token))).toEqual([]);
+    });
+
+    it('sends an unlisted value nowhere in the body or the headers the agent receives', async () => {
+      listedFields = FIELDS;
+      const { unlisted } = serveOrders();
+      await startProxy();
+
+      const viaProxy = await proxied('GET', '/g/orders-listed/orders-list');
+      // The same grant asked for through /grant is read under the same list.
+      const viaGrant = await request(
+        { socketPath: socketPath() }, 'POST', '/grant',
+        { Authorization: `Bearer ${brokerToken()}`, 'Content-Type': 'application/json' },
+        JSON.stringify({
+          agentId: AGENT_ID,
+          atx: signedAtx(issuerKey),
+          grant: 'grant://orders-listed',
+          operation: { method: 'GET', path: '/orders-list' },
+        }),
+      );
+
+      expect(viaProxy.status).toBe(200);
+      expect(viaGrant.status).toBe(200);
+      expect(viaGrant.json.result.body.items.map((i: any) => i.id)).toEqual([101, 102]);
+      for (const res of [viaProxy, viaGrant]) {
+        const received = res.text + JSON.stringify(res.headers);
+        for (const value of unlisted) {
+          expect(received.includes(value), 'an unlisted value reached the agent').toBe(false);
+        }
+        expect(res.headers['x-customer']).toBeUndefined();
+      }
+    });
+
+    it('records how many values were replaced, and no replaced value or stand-in', async () => {
+      listedFields = FIELDS;
+      const { unlisted } = serveOrders();
+      await startProxy();
+
+      const res = await proxied('GET', '/g/orders-listed/orders-list');
+
+      const records = grantRecords();
+      expect(records).toHaveLength(1);
+      expect(records[0]).toMatchObject({
+        credentialName: 'grant://orders-listed',
+        policyId: 'grant://orders-listed',
+        result: 'allowed',
+        reason: 'resolved-exchange',
+        // Two names, two addresses, two totals, two notes, two flags, and next.
+        replacedValues: 11,
+      });
+      const log = fs.readFileSync(auditFile(), 'utf-8');
+      for (const value of unlisted) {
+        expect(log.includes(value), 'a replaced value is in the audit log').toBe(false);
+      }
+      for (const token of res.text.match(/stand-in:[a-z]+:[0-9a-f]{32}/g) ?? []) {
+        expect(log.includes(token), 'a stand-in is in the audit log').toBe(false);
+      }
+      // The record with the count is signed and chained like every other.
+      expect(verifyAuditLog(auditFile(), fs.readFileSync(`${auditFile()}.pub`, 'utf-8'))).toMatchObject({ valid: true });
+    });
+
+    it('refuses an answer that is not JSON with a code of its own, and passes none of it on', async () => {
+      listedFields = FIELDS;
+      const [inText, inString, inHeader] = [fresh(), fresh(), fresh()];
+      apiAnswers.set('/report', {
+        status: 200,
+        headers: { 'Content-Type': 'text/csv', 'X-Report': inHeader },
+        body: `id,customer\n101,${inText}\n`,
+      });
+      // A bare JSON string is JSON, and the worker hands it on as it hands on text.
+      apiAnswers.set('/string', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(inString),
+      });
+      // JSON cut short, as a dropped connection leaves it.
+      apiAnswers.set('/cut', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+        body: `{"items":[{"id":101,"customer":"${inText}"`,
+      });
+      await startProxy();
+
+      for (const urlPath of ['/report', '/string', '/cut']) {
+        const res = await proxied('GET', `/g/orders-listed${urlPath}`);
+        expect(res.status, urlPath).toBe(403);
+        expect(res.json, urlPath).toEqual({ error: 'denied' });
+        const received = res.text + JSON.stringify(res.headers);
+        for (const value of [inText, inString, inHeader]) {
+          expect(received.includes(value), `${urlPath}: part of the refused answer reached the agent`).toBe(false);
+        }
+      }
+
+      // The call reached the API each time: the refusal is of the answer, and the record says so.
+      expect(apiCalls.map((c) => c.url)).toEqual(['/report', '/string', '/cut']);
+      const records = grantRecords();
+      expect(records.map((r) => [r.result, r.reason, r.policyId])).toEqual([
+        ['denied', 'answer-unreadable', 'grant://orders-listed'],
+        ['denied', 'answer-unreadable', 'grant://orders-listed'],
+        ['denied', 'answer-unreadable', 'grant://orders-listed'],
+      ]);
+      expect(records.some((r) => 'replacedValues' in r)).toBe(false);
+      const log = fs.readFileSync(auditFile(), 'utf-8');
+      for (const value of [inText, inString, inHeader]) {
+        expect(log.includes(value), 'part of the refused answer is in the audit log').toBe(false);
+      }
+    });
+
+    it('refuses a JSON answer past the size bound, and reads the same answer under a grant with no list', async () => {
+      listedFields = FIELDS;
+      const marker = fresh();
+      const big = JSON.stringify({ items: [{ id: 101, status: 'open', note: marker }], pad: 'x'.repeat(MAX_FIELD_LIST_ANSWER_BYTES) });
+      apiAnswers.set('/big', { status: 200, headers: { 'Content-Type': 'application/json' }, body: big });
+      await startProxy();
+
+      const listed = await proxied('GET', '/g/orders-listed/big');
+      expect(listed.status).toBe(403);
+      expect(listed.json).toEqual({ error: 'denied' });
+      expect(listed.text.includes(marker), 'part of the refused answer reached the agent').toBe(false);
+      expect(grantRecords().map((r) => r.reason)).toEqual(['answer-unreadable']);
+
+      const plain = await proxied('GET', '/g/orders-db/big');
+      expect(plain.status).toBe(200);
+      expect(plain.text === big, 'a grant with no list did not return the answer whole').toBe(true);
+    });
+
+    it('reads the API\'s error answer under the list too, and passes a status with no body', async () => {
+      listedFields = ['error'];
+      const detail = fresh();
+      apiAnswers.set('/gone', {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ error: 'no such order', detail }),
+      });
+      await startProxy();
+
+      const gone = await proxied('GET', '/g/orders-listed/gone');
+      expect(gone.status).toBe(404);
+      expect(gone.json.error).toBe('no such order');
+      expect(STAND_IN.test(gone.json.detail)).toBe(true);
+      expect(gone.text.includes(detail), 'an unlisted value reached the agent').toBe(false);
+
+      const empty = await proxied('DELETE', '/g/orders-listed/empty');
+      expect(empty.status).toBe(204);
+      expect(empty.text).toBe('');
+      expect(grantRecords().map((r) => [r.reason, r.replacedValues])).toEqual([
+        ['resolved-exchange', 1],
+        ['resolved-exchange', 0],
+      ]);
+    });
+
+    it('a grant with no list answers byte for byte as before, on a broker that also holds one with a list', async () => {
+      // The broker of sections a to f: no binding lists fields.
+      const { text } = serveOrders();
+      const compact = JSON.stringify(JSON.parse(text));
+      await startProxy();
+      const before = {
+        json: await proxied('GET', '/g/orders-db/orders-list'),
+        plain: await proxied('GET', '/g/orders-db/plain'),
+        missing: await proxied('GET', '/g/orders-db/missing'),
+        empty: await proxied('DELETE', '/g/orders-db/empty'),
+      };
+      await server!.stop();
+      server = undefined;
+
+      // The same grant, beside one that lists fields.
+      listedFields = FIELDS;
+      await startProxy({ pidFile: path.join(dir, 'broker-2.pid') });
+      const after = {
+        json: await proxied('GET', '/g/orders-db/orders-list'),
+        plain: await proxied('GET', '/g/orders-db/plain'),
+        missing: await proxied('GET', '/g/orders-db/missing'),
+        empty: await proxied('DELETE', '/g/orders-db/empty'),
+      };
+
+      // What the route answered before a grant could list fields: the API's JSON written compactly.
+      expect(before.json.text === compact, 'the answer is not the API\'s own').toBe(true);
+      expect(before.plain.text).toBe('plain text answer');
+      const dateless = (headers: http.IncomingHttpHeaders) => ({ ...headers, date: undefined });
+      for (const name of ['json', 'plain', 'missing', 'empty'] as const) {
+        expect(after[name].status, name).toBe(before[name].status);
+        expect(after[name].text === before[name].text, `${name}: the body changed`).toBe(true);
+        expect(dateless(after[name].headers), name).toEqual(dateless(before[name].headers));
+      }
+      expect(after.json.text.includes('stand-in:'), 'a grant with no list was given stand-ins').toBe(false);
+      // Its record carries no count: nothing was read under a list.
+      const records = grantRecords();
+      expect(records).toHaveLength(8);
+      expect(records.some((r) => 'replacedValues' in r)).toBe(false);
+      expect(Object.keys(records[4])).toEqual(Object.keys(records[0]));
     });
   });
 });

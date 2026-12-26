@@ -10,7 +10,8 @@
  *   4. resolves a scoped credential via the selected CPI provider (§5), and holds the life it
  *      reports to the binding's TTL,
  *   5. runs the operation in an ephemeral worker and returns ONLY the result (§6.5),
- *   6. audits every step to the signed, hash-chained audit log (§6.7; see audit.ts).
+ *   6. under a binding that lists fields, replaces every value of the answer no path names,
+ *   7. audits every step to the signed, hash-chained audit log (§6.7; see audit.ts).
  *
  * Every failure yields the SAME opaque typed denial (§6.6): the agent learns nothing
  * about policy internals or backend topology. The audit record names the check that
@@ -20,6 +21,11 @@
  * forwards: it draws a fresh 32-byte salt, hands it to the caller with the operation, and
  * writes only SHA-256(salt || JCS(operation)) to the record. The resource keeps the salt beside
  * the operation in its own record, so whoever holds both can open the commitment.
+ *
+ * When the matched binding lists the fields an agent may read, the downstream's answer is read
+ * here, before it is returned to either route: a value no listed path names leaves as a stand-in,
+ * and an answer that cannot be read field by field is denied whole (see ./answer-fields). The
+ * record carries how many values were replaced, never one of them.
  */
 
 import * as crypto from 'crypto';
@@ -48,6 +54,7 @@ import { GRANT_AUDIT_REASONS, type CodedAuditEntry, type GrantAuditReason } from
 import { DID, unparsed } from './parsed-form';
 import { TokenExchangeRefusedError } from './cpi/http-transport';
 import { parseGrantRef } from '../grant';
+import { filterAnswer } from './answer-fields';
 
 export interface GrantResolverDeps {
   verifier: AtxVerifier;
@@ -175,6 +182,8 @@ export class GrantResolver {
     let recordedGrant = unparsed(input.grant);
     let cgtJti: string | undefined;
     let committed: string | undefined;
+    // How many values of the answer were replaced, once an answer was read under a field list.
+    let replacedValues: number | undefined;
     // The grant of the binding the policy matched, once it has matched: a step after the match
     // that throws is recorded against the binding it ran under.
     let matchedGrant = '';
@@ -191,6 +200,7 @@ export class GrantResolver {
       };
       if (cgtJti !== undefined) entry.cgtJti = cgtJti;
       if (committed !== undefined) entry.operationCommitment = committed;
+      if (replacedValues !== undefined) entry.replacedValues = replacedValues;
       this.deps.audit?.log(entry);
     };
 
@@ -328,7 +338,21 @@ export class GrantResolver {
         salt?.fill(0);
       }
 
-      // 6. Audit success. Note: no token, no credential, no backend secret, no salt is logged.
+      // 6. Under a binding that lists fields, only the listed values cross back.
+      //
+      // The result is rebuilt from the status and the filtered body, so a member a caller added
+      // to its result does not travel beside them. An answer the filter refuses throws, and is
+      // recorded below as `answer-unreadable`: the operation ran, and none of its answer is
+      // returned.
+      if (binding.fields !== undefined) {
+        failure = 'answer-unreadable';
+        if (!Number.isInteger(result.status)) throw new Error('the answer carries no status');
+        const filtered = filterAnswer(result.body, binding.fields);
+        result = { status: result.status, body: filtered.body };
+        replacedValues = filtered.replaced;
+      }
+
+      // 7. Audit success. Note: no token, no credential, no backend secret, no salt is logged.
       audit('allowed', RESOLVED[binding.resolve.mode], binding.grant);
       return { ok: true, result };
     } catch (err) {

@@ -129,6 +129,10 @@ export const GRANT_AUDIT_REASONS = [
   'operation-not-canonical',
   // The operation was handed to the downstream caller, and the call failed.
   'downstream-error',
+  // The binding lists the fields an agent may read, and the downstream's answer could not be read
+  // field by field: it was not JSON, or not JSON within the broker's bounds. The operation ran;
+  // nothing of its answer was returned.
+  'answer-unreadable',
   // The operation ran, by the CPI mode that resolved its credential.
   'resolved-retrieve',
   'resolved-assume',
@@ -250,6 +254,13 @@ export interface AuditEntry {
    * before the operation is forwarded.
    */
   operationCommitment?: string;
+  /**
+   * How many values of the downstream's answer were replaced by a stand-in before the answer was
+   * returned, under a binding that lists the fields an agent may read. A count only: no replaced
+   * value, no stand-in and no member name is written. Absent when the binding lists no fields,
+   * and on any denial.
+   */
+  replacedValues?: number;
 }
 
 /** An audit entry as a writer hands it to `AuditLogger.log`: its reason is a code. */

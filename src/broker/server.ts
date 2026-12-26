@@ -683,7 +683,9 @@ export class BrokerServer {
    *
    * Nothing the agent sends in a header is forwarded: the downstream caller builds its own
    * headers, and the scoped token is added there, inside the worker. Nothing the downstream
-   * sends in a header is passed back: the answer is its status and body.
+   * sends in a header is passed back: the answer is its status and body. Under a binding that
+   * lists fields, that body is the one the resolver returns, with a stand-in for every value the
+   * list does not name.
    */
   private async handleProxy(
     req: http.IncomingMessage,

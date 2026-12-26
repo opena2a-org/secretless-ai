@@ -289,6 +289,21 @@ describe('loadGrantConfig', () => {
       expect(message).toContain('duplicate binding');
     });
 
+    it('may list the fields an agent may read, and GrantPolicy holds the list as the file wrote it', async () => {
+      const content = validContent();
+      content.bindings[0].fields = ['items[].id', 'items[].status'];
+      const loaded = await loadGrantConfig(write(content));
+      expect(loaded.policy.bindingsFor('orders-idp')[0].fields).toEqual(['items[].id', 'items[].status']);
+    });
+
+    it('are accepted or refused by GrantPolicy: a field list it cannot read is refused, and so is a misspelled one', async () => {
+      expect(await refusal((c) => { c.bindings[0].fields = ['items[*].id']; }))
+        .toContain('Grant binding "grant://orders-db": fields[0] is "items[*].id", which is not a path this build reads');
+      expect(await refusal((c) => { c.bindings[0].fields = []; })).toContain('fields is an empty list');
+      expect(await refusal((c) => { c.bindings[0].feilds = ['id']; }))
+        .toContain('Grant binding "grant://orders-db": unknown field "feilds" (did you mean "fields"?)');
+    });
+
     it('must be an array', async () => {
       const message = await refusal((c) => { c.bindings = { 'grant://orders-db': c.bindings[0] }; });
       expect(message).toContain('bindings must be an array of grant bindings, not an object');

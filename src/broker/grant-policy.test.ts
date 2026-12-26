@@ -966,3 +966,59 @@ describe('GrantPolicy.bindingsFor: the bindings of one provider, as copies', () 
     expect(policy.configures('grant://changed')).toBe(false);
   });
 });
+
+describe('GrantPolicy: fields, the paths of the answer an agent may read', () => {
+  it('loads a list of paths as written, frozen, and leaves a binding without one as it was', () => {
+    const policy = new GrantPolicy([
+      binding({ fields: ['items[].id', 'items[].status'] }),
+      binding({ grant: 'grant://orders-archive' }),
+    ]);
+    const listed = policy.evaluate('orders-db', CTX).binding!;
+    expect(listed.fields).toEqual(['items[].id', 'items[].status']);
+    expect(Object.isFrozen(listed.fields)).toBe(true);
+
+    const plain = policy.evaluate('orders-archive', CTX).binding!;
+    expect(Object.keys(plain)).toEqual(['grant', 'match', 'resolve']);
+    expect('fields' in plain).toBe(false);
+  });
+
+  it('refuses every shape that is not a list of paths, and reads none of them as no list', () => {
+    for (const fields of [null, 'items[].id', { 0: 'id' }, 7, true]) {
+      expect(loadError([binding({ fields })])).toMatch(/fields must be an array of paths/);
+    }
+    expect(loadError([binding({ fields: [] })])).toMatch(/fields is an empty list/);
+    expect(loadError([{ ...binding(), fields: new Array(2) }])).toMatch(/fields\[0\] is undefined, which is not a path/);
+    expect(loadError([binding({ fields: ['id', 7] })])).toMatch(/fields\[1\] is a number, which is not a path/);
+    expect(loadError([binding({ fields: ['id', ''] })])).toMatch(/fields\[1\] is "", which is not a path/);
+    expect(loadError([binding({ fields: ['items[].*'] })])).toMatch(/fields\[0\] is "items\[\]\.\*", which is not a path this build reads: a path has no wildcard/);
+    expect(loadError([binding({ fields: ['items[0].id'] })])).toMatch(/fields\[0\] is "items\[0\]\.id", which is not a path/);
+    expect(loadError([binding({ fields: ['id', 'id'] })])).toMatch(/fields lists "id" twice/);
+    expect(loadError([binding({ fields: Array.from({ length: 257 }, (_, i) => `f${i}`) })])).toMatch(/at most 256/);
+  });
+
+  it('refuses a misspelling of fields as an unknown field, at the binding and inside resolve', () => {
+    expect(loadError([binding({ field: ['id'] })])).toMatch(/unknown field "field" \(did you mean "fields"\?\)/);
+    expect(loadError([withResolve({ fields: ['id'] })])).toMatch(/resolve: unknown field "fields"/);
+    expect(loadError([withMatch({ fields: ['id'] })])).toMatch(/match: unknown field "fields"/);
+  });
+
+  it('reads fields once, and a list changed after loading changes nothing', () => {
+    let reads = 0;
+    const source = ['id'];
+    const b = {
+      ...binding(),
+      get fields() {
+        reads += 1;
+        return reads > 1 ? undefined : source;
+      },
+    };
+    const policy = new GrantPolicy([b]);
+    expect(reads).toBe(1);
+    source.push('customer.name');
+    expect(policy.evaluate('orders-db', CTX).binding!.fields).toEqual(['id']);
+
+    const [copy] = policy.bindingsFor('orders-idp');
+    (copy.fields as string[]).push('total');
+    expect(policy.bindingsFor('orders-idp')[0].fields).toEqual(['id']);
+  });
+});

@@ -8,7 +8,8 @@
  *              against, and the agents whose credentials are revoked
  *   assertion  the identity the broker signs its own assertions under
  *   providers  the identity providers a grant can be resolved through
- *   bindings   which grant maps to which resource, and what an agent must present for it
+ *   bindings   which grant maps to which resource, what an agent must present for it, and,
+ *              when the binding lists `fields`, which fields of the answer the agent may read
  *
  * WHAT THIS LOADER DECIDES, AND WHAT IT DOES NOT. `bindings` is handed to
  * `new GrantPolicy(...)` exactly as parsed. That constructor is the one place a binding is
