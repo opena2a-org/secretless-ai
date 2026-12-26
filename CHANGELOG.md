@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+**`scan` reports four credential formats that used to scan clean
+([#135](https://github.com/opena2a-org/secretless-ai/issues/135)).** A
+512-bit Azure Storage account key (88 characters ending in `==`), a Slack
+token with three numeric groups (`xoxp-` user tokens) or a secret longer
+than 24 characters, a GitHub App user access token (`ghu_`) and a Square
+`EAAA` access token matched no pattern, so a file holding one was read and
+reported clean with exit 0. Each is now a finding in `scan`, the pre-commit
+hook, `verify`, `clean`, `scan-history` and the Claude Code output check,
+with a length that is a floor and not a pinned number: Azure 43 key
+characters or more and one or two `=`, Slack 24 secret characters or more,
+`ghu_` and 36 or more, `EAAA` and 60 or more. A Square token is matched
+where it stands alone, with no base64 character directly before or after
+it, so image data and integrity hashes are not reported. The new forms are
+patterns of their own (`azure-open`, `slack-open`, `github-user-to-server`,
+`square-access-token` in `--json`), run after the 57 shared with
+`@opena2a/credential-patterns`, which are unchanged: a 44-character Azure
+key and a two-group Slack token are reported as `azure` and `slack` as
+before, and a longer match that is set aside as a placeholder, or that runs
+into the next key on the line, hides no key those patterns report. A test
+scans each form at its minimum length, one over, well over and one under,
+and another compares the findings on lines of glued keys with the findings
+of the 57 patterns alone. New Relic `NRAK` keys are left as they were.
+
 **`doctor` no longer tells a bash user to move an export line from
 `~/.bashrc` to `~/.bashrc`.** With bash, `~/.bashrc` is the profile `doctor`
 recommends and also the one it reports, so for a key exported there the fix
