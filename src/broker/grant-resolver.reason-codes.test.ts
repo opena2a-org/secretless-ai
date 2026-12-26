@@ -287,6 +287,14 @@ const ENDINGS: Array<[string, () => Scenario, string]> = [
     () => ({ caller: { deliversSalt: true, call: async () => fails() } }),
     'downstream-error',
   ],
+  [
+    'an answer that is not JSON, under a binding that lists fields',
+    () => ({
+      policy: new GrantPolicy([{ ...bindingDoc(), fields: ['paymentId'] }]),
+      caller: { deliversSalt: true, call: async () => ({ status: 200, body: 'not JSON' }) },
+    }),
+    'answer-unreadable',
+  ],
   ['an operation resolved in Exchange mode', () => ({}), 'resolved-exchange'],
   [
     'an operation resolved in Retrieve mode',

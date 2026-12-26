@@ -15,7 +15,7 @@ A grant is a logical resource an agent may ask for, written `grant://<name>`. Th
 
 ## Binding
 
-One entry of the grant file's `bindings` list: a grant name plus two parts. `match` is what the agent's verified credential must carry (`trustClass`, `minTrustLevel`, `oasbLevel`). `resolve` is how the broker gets the token: `mode`, `providerId`, `scope`, `audience` and `ttlSeconds`. `ttlSeconds` is a whole number from 1 to 43200 (12 hours). A grant with no binding is denied, and a grant named by two bindings is refused at load. Seen in [Add a provider and its binding to the grant file](broker-connect.md).
+One entry of the grant file's `bindings` list: a grant name plus two parts. `match` is what the agent's verified credential must carry (`trustClass`, `minTrustLevel`, `oasbLevel`). `resolve` is how the broker gets the token: `mode`, `providerId`, `scope`, `audience` and `ttlSeconds`. `ttlSeconds` is a whole number from 1 to 43200 (12 hours). An optional third part, `fields`, lists the fields of the JSON answer the agent may read; every other value reaches the agent as a stand-in ([Let the agent read only some fields](broker-proxy.md#let-the-agent-read-only-some-fields)). A grant with no binding is denied, and a grant named by two bindings is refused at load. Seen in [Add a provider and its binding to the grant file](broker-connect.md).
 
 ## Exchange provider
 

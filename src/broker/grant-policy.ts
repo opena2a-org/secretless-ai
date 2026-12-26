@@ -33,6 +33,7 @@ import { MAX_GRANT_TTL_SECONDS, type CpiMode, type ResourceBinding } from './cpi
 import type { GrantPolicyDenial } from './types';
 import { isGrantRef } from '../grant';
 import { nearestMatch } from '../near-miss';
+import { fieldPathFault } from './answer-fields';
 
 export interface GrantMatch {
   /**
@@ -79,6 +80,13 @@ export interface GrantBinding {
   grant: string;
   match: GrantMatch;
   resolve: ResourceBinding;
+  /**
+   * The fields of the downstream's JSON answer the agent may read, as paths (`items[].id`). With
+   * a list, every value no path names reaches the agent as a stand-in, and an answer that is not
+   * JSON is refused (see ./answer-fields). Absent: the answer is returned as the downstream gave
+   * it.
+   */
+  fields?: readonly string[];
 }
 
 export interface GrantEvaluation {
@@ -119,8 +127,11 @@ const OASB_RANK: ReadonlyMap<string, number> = new Map([
   ['L3', 3],
 ]);
 
-/** The three keys a grant binding may carry, mirroring `GrantBinding`. */
-const KNOWN_BINDING_KEYS = new Set(['grant', 'match', 'resolve']);
+/** The four keys a grant binding may carry, mirroring `GrantBinding`. */
+const KNOWN_BINDING_KEYS = new Set(['grant', 'match', 'resolve', 'fields']);
+
+/** The most paths a binding's `fields` may list. */
+const MAX_FIELD_PATHS = 256;
 
 /**
  * The five predicate names of the `match` grammar, mirroring `GrantMatch`.
@@ -217,13 +228,18 @@ export class GrantPolicy {
 
   /**
    * Copies of the bindings that resolve through `providerId` (`resolve.providerId`), in the
-   * order they were loaded. Each is a new object with its own `match` and `resolve`, so a
-   * caller that changes one changes nothing this class decides on.
+   * order they were loaded. Each is a new object with its own `match`, `resolve` and `fields`,
+   * so a caller that changes one changes nothing this class decides on.
    */
   bindingsFor(providerId: string): GrantBinding[] {
     return this.bindings
       .filter((b) => b.resolve.providerId === providerId)
-      .map((b) => ({ grant: b.grant, match: { ...b.match }, resolve: { ...b.resolve } }));
+      .map((b) => ({
+        grant: b.grant,
+        match: { ...b.match },
+        resolve: { ...b.resolve },
+        ...(b.fields === undefined ? {} : { fields: [...b.fields] }),
+      }));
   }
 
   /**
@@ -507,6 +523,7 @@ function validateGrantBinding(raw: unknown, seen: Set<string>): GrantBinding {
 
   const match = validateGrantMatch(label, b.match as Record<string, unknown>);
   const resolve = validateResourceBinding(label, b.resolve as Record<string, unknown>);
+  const fields = validateFields(label, b.fields); // Read once. See the note on minTrustLevel.
 
   // Reconstructed, not spread: a shallow copy would leave `match` and `resolve` as the caller's
   // own objects, so deleting a predicate from one after loading would widen a live policy with
@@ -519,7 +536,61 @@ function validateGrantBinding(raw: unknown, seen: Set<string>): GrantBinding {
   // and buys nothing against a determined in-process caller, so this is a footgun guard rather
   // than a security boundary — but the footgun is on the return value of a published method,
   // costs one call to remove, and `GrantEvaluation.binding` gives a consumer no hint it is live.
-  return Object.freeze({ grant, match: Object.freeze(match), resolve: Object.freeze(resolve) });
+  //
+  // `fields` is set only when the binding carries it, so a binding without a list is the object
+  // it was before the member existed.
+  return Object.freeze({
+    grant,
+    match: Object.freeze(match),
+    resolve: Object.freeze(resolve),
+    ...(fields === undefined ? {} : { fields }),
+  });
+}
+
+/**
+ * Validate a binding's `fields`, the paths of the answer an agent may read, and return a frozen
+ * copy of them. Undefined when the binding carries none.
+ *
+ * Every shape but a list of well-formed paths is refused, and none is read as "no list": a list
+ * that failed to load would return the downstream's whole answer under a binding its operator
+ * wrote to withhold most of it.
+ */
+function validateFields(label: string, raw: unknown): readonly string[] | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw)) {
+    throw new Error(
+      `${label}: fields must be an array of paths into the answer, such as ["items[].id"], not ` +
+      `${describe(raw)}. Omit fields to return the answer as the downstream gave it.`,
+    );
+  }
+  // Spread first, so a hole is read as `undefined` and refused below. See the constructor.
+  const paths = [...(raw as unknown[])];
+  if (paths.length === 0) {
+    throw new Error(
+      `${label}: fields is an empty list. It reads two ways, "no field may be read" and "no ` +
+      `list", and this build does not choose between them. Omit fields to return the answer as ` +
+      `the downstream gave it, or name the fields the agent may read.`,
+    );
+  }
+  if (paths.length > MAX_FIELD_PATHS) {
+    throw new Error(`${label}: fields lists ${paths.length} paths; it may list at most ${MAX_FIELD_PATHS}.`);
+  }
+  const seen = new Set<string>();
+  paths.forEach((path, index) => {
+    const fault = fieldPathFault(path);
+    if (fault !== undefined) {
+      throw new Error(
+        `${label}: fields[${index}] is ${describe(path)}, which is not a path this build reads: ` +
+        `${fault}. A path it cannot read is refused rather than ignored, because the operator ` +
+        `who wrote it expects the field it was meant to name to be readable, or withheld.`,
+      );
+    }
+    if (seen.has(path as string)) {
+      throw new Error(`${label}: fields lists ${describe(path)} twice. List each path once.`);
+    }
+    seen.add(path as string);
+  });
+  return Object.freeze(paths as string[]);
 }
 
 function validateGrantMatch(label: string, m: Record<string, unknown>): GrantMatch {

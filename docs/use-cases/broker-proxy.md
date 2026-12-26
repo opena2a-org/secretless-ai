@@ -17,6 +17,8 @@ Every output block below was produced by running the built CLI from a source bui
 
 The agent credential file in that run held `{"agentId":"orders-reader"}`, which is not a signed credential. So the broker refused every proxied call, and the success case (step 6) was not captured. It is described in words, from the code.
 
+One section is from a second run, [Let the agent read only some fields](#let-the-agent-read-only-some-fields). That run had a signed test credential and local stand-ins for the identity provider and the API, so its calls were served. The section says how it was made.
+
 ## Steps
 
 ### 1. Build from source
@@ -192,6 +194,117 @@ node dist/cli.js broker stop
 
 ```
 
+## Let the agent read only some fields
+
+A grant reaches a whole API answer. A binding can also say which fields of that answer the agent may read. Add `fields` to the binding, beside `match` and `resolve`: a list of paths into the API's JSON answer.
+
+```json
+{
+  "grant": "grant://orders-status",
+  "match": { "trustClass": "orders:read", "minTrustLevel": 3, "oasbLevel": ">=L2" },
+  "resolve": {
+    "mode": "exchange",
+    "providerId": "stand-in",
+    "scope": "orders.read",
+    "audience": "http://127.0.0.1:<the stand-in API's port>",
+    "ttlSeconds": 300
+  },
+  "fields": ["items[].id", "items[].status"]
+}
+```
+
+Under this binding the agent receives the answer's structure, with a real value only where a path names one. Every other value comes back as a stand-in. The broker replaces the values before it answers, so a value the binding does not name never reaches the agent.
+
+### The run this section shows
+
+The output below is from the built CLI on one machine, with a temporary home folder and no real credential or account:
+
+- The token endpoint was the stand-in that `broker try` uses. It answered from `src/broker/stand-in/answers/exchange.json`, a documented example of a token exchange answer, with a random value made for the run where a token would be.
+- The API was a local server on loopback. It accepted that value and no other, answered `GET /orders` with the JSON shown below, and answered `GET /orders.csv` with CSV text.
+- The agent credential was signed with a test issuer key made for the run.
+- The grant file held two bindings to that API: `grant://orders-db` with no `fields`, and `grant://orders-status` as above.
+
+A short script started the two stand-ins and wrote the files, with the helpers that `dist/broker/try.js` exports. The broker was `node dist/cli.js broker start`, as in step 5. It listened on a free port chosen at run time, which the commands below write as `19421`. In the audit lines, the timestamp, the token id and the signature fields were replaced with `...` by the command shown.
+
+### A call under a grant with no field list
+
+```bash
+curl -s -H "Authorization: Bearer $ORDERS_API_TOKEN" "http://127.0.0.1:19421/g/orders-db/orders?customer=c-123"
+```
+
+```
+{"items":[{"id":1,"status":"shipped","customer":"c-123","email":"ada@example.com","total":42},{"id":2,"status":"open","customer":"c-123","email":"ada@example.com","total":17}],"next":null}
+```
+
+This is the API's whole answer, as the route has always returned it.
+
+### The same call under the grant that lists fields
+
+```bash
+curl -s -H "Authorization: Bearer $ORDERS_API_TOKEN" "http://127.0.0.1:19421/g/orders-status/orders?customer=c-123"
+```
+
+```
+{"items":[{"id":1,"status":"shipped","customer":"stand-in:string:c5519af1a3285774760c51b4acb71267","email":"stand-in:string:27abb02993f6b8fe16a88121a1b5be27","total":"stand-in:number:b55b9a3792a522a197744ed775cd4255"},{"id":2,"status":"open","customer":"stand-in:string:c5519af1a3285774760c51b4acb71267","email":"stand-in:string:27abb02993f6b8fe16a88121a1b5be27","total":"stand-in:number:eb47ae9463f1156d975a9fcec18e3e22"}],"next":"stand-in:null:bc79a8b5e6b128bcfc6313326dc5d112"}
+```
+
+`id` and `status` hold their real values. The two orders belong to one customer, and the two `customer` stand-ins are the same, so the agent can still tell that. The two totals differ and so do their stand-ins.
+
+The same call again, a moment later:
+
+```
+{"items":[{"id":1,"status":"shipped","customer":"stand-in:string:10b2916b4670363e0d0f3bcaf1d7bdef","email":"stand-in:string:fed3559e00774b68940dcd8eb42f042c","total":"stand-in:number:ed4f4deae69f063732fd40044975f3c4"},{"id":2,"status":"open","customer":"stand-in:string:10b2916b4670363e0d0f3bcaf1d7bdef","email":"stand-in:string:fed3559e00774b68940dcd8eb42f042c","total":"stand-in:number:ada477db9d5000b963a4c380a5eb6c2f"}],"next":"stand-in:null:1a5b5247c251ef7bc94d882586c91c8c"}
+```
+
+Every stand-in is different from the first answer's. A stand-in cannot be carried from one answer to the next to follow a customer.
+
+### An answer that is not JSON
+
+```bash
+curl -s -H "Authorization: Bearer $ORDERS_API_TOKEN" "http://127.0.0.1:19421/g/orders-status/orders.csv"
+```
+
+```
+{"error":"denied"}
+```
+
+The HTTP status was 403. The broker cannot read CSV field by field, so under a grant that lists fields it returns none of it. Under `orders-db`, the grant with no list, the same call returned the CSV text with status 200.
+
+### What the audit log holds
+
+```bash
+grep '"eventType":"grant"' ~/.secretless-ai/broker-audit.log | sed -E 's/"timestamp":"[^"]*"/"timestamp":"..."/; s/"prevHash":"[^"]*"/"prevHash":"..."/; s/"sig":"[^"]*"/"sig":"..."/; s/"cgtJti":"[^"]*"/"cgtJti":"..."/'
+```
+
+```
+{"timestamp":"...","eventType":"grant","agentId":"did:opena2a:agent:example/orders-reader","credentialName":"grant://orders-status","policyId":"grant://orders-status","result":"allowed","reason":"resolved-exchange","latencyMs":8,"cgtJti":"...","replacedValues":7,"prevHash":"...","sig":"..."}
+{"timestamp":"...","eventType":"grant","agentId":"did:opena2a:agent:example/orders-reader","credentialName":"grant://orders-status","policyId":"grant://orders-status","result":"allowed","reason":"resolved-exchange","latencyMs":2,"cgtJti":"...","replacedValues":7,"prevHash":"...","sig":"..."}
+{"timestamp":"...","eventType":"grant","agentId":"did:opena2a:agent:example/orders-reader","credentialName":"grant://orders-db","policyId":"grant://orders-db","result":"allowed","reason":"resolved-exchange","latencyMs":2,"cgtJti":"...","prevHash":"...","sig":"..."}
+{"timestamp":"...","eventType":"grant","agentId":"did:opena2a:agent:example/orders-reader","credentialName":"grant://orders-status","policyId":"grant://orders-status","result":"denied","reason":"answer-unreadable","latencyMs":2,"cgtJti":"...","prevHash":"...","sig":"..."}
+{"timestamp":"...","eventType":"grant","agentId":"did:opena2a:agent:example/orders-reader","credentialName":"grant://orders-db","policyId":"grant://orders-db","result":"allowed","reason":"resolved-exchange","latencyMs":2,"cgtJti":"...","prevHash":"...","sig":"..."}
+```
+
+The lines are in the order the run made its calls: the two calls under `orders-status`, the call under `orders-db`, then `/orders.csv` under each grant. `replacedValues` is how many values the broker replaced in that answer: here 7, two customers, two addresses, two totals and `next`. The record holds the count and nothing else of the answer: no replaced value, no stand-in and no member name. A record under a grant with no list has no `replacedValues`. The refused answer is recorded as `answer-unreadable`, a code no other refusal uses.
+
+### How a path and a stand-in are read
+
+| You write | It names |
+|-----------|----------|
+| `total` | The value of the member `total` of the answer |
+| `customer.name` | The value of `name` inside the object `customer` |
+| `items[].id` | The value of `id` in each element of the array `items` |
+| `tags[]` | Each element of the array `tags` |
+| `[].id` | The value of `id` in each element, when the answer itself is an array |
+
+- A path names values, not whole objects. It keeps a string, a number, `true`, `false` or `null` found exactly there. An object or an array at a listed path is not released whole: list a path for each value inside it. So a member the API adds later is a stand-in until you list it.
+- There is no wildcard. A path with `*`, or any text that is not a path, stops the start with a message that names the binding and the path. So does an empty list, a path listed twice, and a misspelling of `fields`.
+- A stand-in is `stand-in:<type>:<32 hex characters>`. The type is `string`, `number`, `boolean` or `null`, and it is all the stand-in says about the value. Its length is the same for every value.
+- Member names are part of the structure and are not replaced. An API that keeps data in member names, such as a map keyed by email address, shows those names to the agent.
+- The list holds for every status. An error body the API answers with is read under the same paths, and the status comes back as it is. An answer with no body, such as a 204, comes back with no body.
+- Refused as `answer-unreadable`, with `403 {"error":"denied"}`: text, HTML, CSV, JSON that is cut short, an answer that is one bare JSON string, an answer of more than 1 MiB, and one nested more than 128 levels deep. The API has already run the call by then. The refusal is of its answer.
+- `/grant` reads the same list. An agent that asks for `grant://orders-status` there gets the same stand-ins.
+- A binding with no `fields` is served as before: the whole answer, and no `replacedValues` in its record.
+
 ## What the broker does with a call
 
 How a call to `http://127.0.0.1:19421/g/<grant>/<path>` becomes the request the API receives:
@@ -208,7 +321,7 @@ How a call to `http://127.0.0.1:19421/g/<grant>/<path>` becomes the request the 
 
 What the broker adds: the request's headers are built by the broker. They are `Authorization` with the scoped token from the identity provider (`<token type> <token>`, as the provider issued it), `Accept: application/json`, and `Content-Type: application/json` with `Content-Length` when there is a body.
 
-What comes back: the API's status and body, with none of the API's headers. A body the broker could read as JSON comes back as `application/json`, any other as `text/plain`. Streamed and binary responses are not supported. A 403 the API itself answers comes back with the API's body.
+What comes back: the API's status and body, with none of the API's headers. A body the broker could read as JSON comes back as `application/json`, any other as `text/plain`. Streamed and binary responses are not supported. A 403 the API itself answers comes back with the API's body. Under a binding with `fields`, the body is the API's JSON with stand-ins for every value the list does not name ([Let the agent read only some fields](#let-the-agent-read-only-some-fields)).
 
 The credential file is read again on every call, so a renewed credential written to the same path is used without a restart.
 
@@ -217,7 +330,7 @@ The credential file is read again on every call, so a renewed credential written
 | Status and body | When | Captured |
 |-----------------|------|----------|
 | `401 {"error":"Unauthorized"}` | No broker token, or a wrong one | Yes, with no token |
-| `403 {"error":"denied"}` | The grant file does not name the grant, the credential does not verify, the binding's `match` fails, the path would leave the `audience`, or the identity provider refuses the exchange. The reason is in the audit log | Yes, for a grant the file names and for one it does not, both with an unsigned credential |
+| `403 {"error":"denied"}` | The grant file does not name the grant, the credential does not verify, the binding's `match` fails, the path would leave the `audience`, the identity provider refuses the exchange, or the binding lists `fields` and the API's answer is not JSON the broker can read. The reason is in the audit log | Yes, for a grant the file names and for one it does not, both with an unsigned credential, and for a CSV answer under a binding with `fields` |
 | `404 {"error":"Not found"}` | The broker was started without `--agent-atx` or without a grant file | Yes, without a grant file |
 | `405 {"error":"Method not allowed"}`, with an `Allow` header | Any method but the five above | Yes, for `OPTIONS` |
 | `400` with the reason | A query parameter given twice, a body that is not JSON, or a body that repeats a member | Yes, for a repeated parameter and a repeated member |

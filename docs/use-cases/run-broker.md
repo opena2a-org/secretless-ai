@@ -313,7 +313,7 @@ To see why a lookup fails, run `npx secretless-ai scope check <NAME>` with the b
 | `trust` | The ATX issuers whose agent credentials the broker accepts (`trustedIssuers`), their Ed25519 public keys (`publicKeys`), and the agents whose credentials are revoked (`crl.entries`, each `{"agentId": "...", "reason": "..."}`). When more than one issuer is listed, each key needs a `keyId` of the form `<issuer DID>#<name>`, so one issuer's key cannot sign as another. |
 | `assertion` | The identity the broker signs under. `issuer` is the `iss` claim and `keyId` the `kid` of every assertion it sends to an identity provider. Optional `keyFile` moves the signing key; a relative path is resolved against the grant file's directory. |
 | `providers` | Identity providers by id. Each is an OAuth token endpoint that accepts an RFC 8693 token exchange with the broker's assertion as the subject token. `exchange` is the only mode with a provider in this version, and the endpoint must be `https` (`http` is accepted for a loopback address). |
-| `bindings` | One entry per grant. `match` is what the agent's verified credential must carry; `resolve` names the provider, the scope and lifetime of the token, and the `audience` the operation is sent to. A grant with no binding is denied. |
+| `bindings` | One entry per grant. `match` is what the agent's verified credential must carry; `resolve` names the provider, the scope and lifetime of the token, and the `audience` the operation is sent to. Optional `fields` lists the fields of the JSON answer the agent may read, as paths such as `items[].id`. A grant with no binding is denied. |
 
 A provider under `providers` names its token endpoint in one of two ways, and can authenticate the broker as a client:
 
@@ -409,6 +409,7 @@ Things to know:
   - `provider-refused-scope`: `invalid_scope` or `invalid_target`. The endpoint does not grant the binding's `scope` or `audience` to this client.
   - `provider-refused`: any other code, or none.
   A token endpoint that cannot be reached, or that answers with no token, is recorded as `provider-error`.
+- A binding with `fields` returns the downstream's JSON answer with a real value only at the listed paths. Every other value is replaced by a stand-in of the form `stand-in:<type>:<32 hex characters>`, the same for equal values within one answer and different in the next. The `grant` event holds `replacedValues`, the number of values replaced, and none of the values. An answer that is not JSON, or is JSON of more than 1 MiB, is denied and recorded as `answer-unreadable`: the operation ran, and none of its answer is returned. A binding without `fields` returns the answer as before. Paths, stand-ins and the output of a run: [Let the agent read only some fields](broker-proxy.md#let-the-agent-read-only-some-fields).
 - `broker status` does not report grants. The two start lines above are where the loaded counts appear.
 
 ## Check a provider against the real system
@@ -653,6 +654,7 @@ What is not forwarded:
 - **Request headers.** No header the agent sends reaches the API, `Authorization`, `Cookie` and `X-Api-Key` included. The broker builds the request's headers itself: `Authorization` with the scoped token, `Accept: application/json`, and `Content-Type: application/json` when there is a body.
 - **Bodies that are not JSON.** A form, a file upload or plain text is refused with a 415 and not sent.
 - **Response headers.** The answer carries the API's status and body and none of its headers. A body the broker could read as JSON comes back as `application/json`, and any other as `text/plain`. Streamed and binary responses are not supported.
+- **Values a binding's `fields` does not name.** When the binding lists `fields`, every other value of the API's JSON answer is replaced by a stand-in before the answer is returned, and an answer that is not JSON is denied ([Let the agent read only some fields](broker-proxy.md#let-the-agent-read-only-some-fields)).
 
 Things to know:
 
