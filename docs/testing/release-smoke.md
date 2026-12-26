@@ -555,8 +555,9 @@ $SL secret list   # confirm no SMOKE_* names remain
 
 ## When this checklist isn't enough
 
-- Diff touches `src/patterns.ts` or bumps `@opena2a/credential-patterns`:
-  re-run the lockstep tests and re-verify the pattern count claimed in
+- Diff touches `src/patterns.ts`, `src/shared-catalog.ts` or bumps
+  `@opena2a/credential-patterns`: re-run `src/no-duplicate-patterns.test.ts`,
+  `src/shared-catalog.test.ts` and the lockstep tests, and re-verify the pattern count claimed in
   docs/how-it-works.md ("N credential patterns from @opena2a/credential-patterns@x.y.z").
 - Diff touches `src/broker/` or `src/grant/`: exercise the broker
   round-trip manually (`broker start` → grant flow → `broker stop`). The

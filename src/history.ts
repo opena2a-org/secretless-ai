@@ -9,7 +9,7 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as os from 'os';
-import { CREDENTIAL_PATTERNS, type CredentialPattern } from './patterns';
+import { CREDENTIAL_PATTERNS, HISTORY_COMMAND_PATTERNS, type CredentialPattern } from './patterns';
 import { maskCredentials, credentialUnderMarker } from './line-mask';
 
 export interface HistoryFinding {
@@ -104,25 +104,11 @@ export const HISTORY_LINES_NOT_READ = {
   tooLong: `longer than ${MAX_LINE_LENGTH} characters`,
 } as const;
 
-/** Additional command-line patterns for history context. */
-const COMMAND_PATTERNS: Array<{ id: string; name: string; regex: RegExp }> = [
-  { id: 'cmd-bearer', name: 'Bearer token in curl', regex: /curl\s+[^\n]*-H\s*["']Authorization:\s*Bearer\s+\S{20,}/i },
-  { id: 'cmd-api-key', name: 'API key in command', regex: /--api[_-]?key[=\s]+\S{20,}/i },
-  { id: 'cmd-export', name: 'Secret in export', regex: /export\s+[A-Z_]*(?:KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL)[A-Z_]*\s*=\s*['"]?\S{20,}/i },
-  // `secret set NAME=VALUE` (#413). The value was stored as a secret, so it
-  // has no length floor. Flags before the name are passed over, `--description`
-  // and `--meta` together with their argument, so `--meta app=web` is not read
-  // as NAME=VALUE. A value opening with `$` or a backtick is a substitution:
-  // history holds the reference, not the value. The unquoted flag argument
-  // cannot open with a quote, so a quoted argument matches exactly one
-  // alternative and a line of many quoted arguments is matched in one pass
-  // rather than one per combination.
-  {
-    id: 'cmd-secret-set',
-    name: 'Secret in secret set NAME=VALUE',
-    regex: /(?<![\w-])secret\s+set\s+(?:--(?:description|meta)(?:=|\s+)(?:"[^"\n]*"|'[^'\n]*'|[^\s"']\S*)\s+|--(?!(?:description|meta)(?:[=\s]|$))\S+\s+)*[A-Za-z][\w-]*=(?<value>"(?![$`])[^"\n]+"|'[^'\n]+'|(?![$`"'])\S+)/,
-  },
-];
+/**
+ * Additional command-line patterns for history context. They are local
+ * patterns, listed with the reason for each in `LOCAL_PATTERNS` (patterns.ts).
+ */
+const COMMAND_PATTERNS: ReadonlyArray<{ id: string; name: string; regex: RegExp }> = HISTORY_COMMAND_PATTERNS;
 
 /**
  * Get the display path with ~ substitution for the home directory.

@@ -55,7 +55,7 @@ Scanning and patterns:
 - [src/scan.ts](src/scan.ts): scans a project's files for hardcoded credentials.
 - [src/scan-staged.ts](src/scan-staged.ts): scans staged files for the pre-commit hook that [src/git-hook.ts](src/git-hook.ts) installs.
 - [src/history.ts](src/history.ts) and [src/transcript.ts](src/transcript.ts): scan and redact shell history and saved transcripts.
-- [src/patterns.ts](src/patterns.ts): the credential patterns, more specific prefixes first. [src/lockstep.test.ts](src/lockstep.test.ts) fails when they differ from the installed `@opena2a/credential-patterns` package.
+- [src/patterns.ts](src/patterns.ts): the credential patterns, more specific prefixes first. They are read from the installed `@opena2a/credential-patterns` package when the tool starts ([src/shared-catalog.ts](src/shared-catalog.ts)); the file writes out only the patterns that package does not hold, each with the reason. [src/no-duplicate-patterns.test.ts](src/no-duplicate-patterns.test.ts) fails when one of those repeats a pattern of the package.
 - [src/secretlessignore.ts](src/secretlessignore.ts): the paths a scan skips.
 
 Init and the guard hook:
