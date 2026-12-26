@@ -87,7 +87,12 @@ ${banner}${description}
   MCP Protection:
     ${CLI} protect-mcp [--backend TYPE]  Encrypt MCP server secrets
     ${CLI} mcp-status     Show MCP protection status
+    ${CLI} mcp-status --history  Show which server was handed which secrets, by name
+    ${CLI} mcp-pin <server>  Pin a server to its program as it is now
     ${CLI} mcp-unprotect  Restore original MCP configs
+
+  Supply Chain:
+    ${CLI} inventory      List the skills and instruction files assistants load, with hashes (--json)
 
   Backend Management:
     ${CLI} backend             Show current backend status

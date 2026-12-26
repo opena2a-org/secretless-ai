@@ -9,6 +9,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
+import { assistants } from '../assistants';
+import type { AssistantId, FileScope } from '../assistants';
 import { listedName } from '../secret-value';
 
 // ---------------------------------------------------------------------------
@@ -20,10 +22,10 @@ import { listedName } from '../secret-value';
  * which client writes a bare mcp.json is not established, so it is named by
  * its path alone, as `scan` names it.
  */
-export type McpClient = 'claude-desktop' | 'cursor' | 'claude-code' | 'vscode' | 'windsurf' | 'unknown';
+export type McpClient = AssistantId;
 
 /** 'home': a per-user client config. 'project': a config in the project directory. */
-export type McpConfigScope = 'home' | 'project';
+export type McpConfigScope = FileScope;
 
 export interface McpServerEntry {
   name: string;
@@ -97,41 +99,31 @@ export interface McpConfigLocation {
   projectMaps?: boolean;
 }
 
-/** The Claude Code project-scope config: the one project-level config protect-mcp rewrites. */
-const CLAUDE_CODE_PROJECT_CONFIG = '.mcp.json';
+/** The project-level configs protect-mcp rewrites, by their path from the project directory: Claude Code's .mcp.json. */
+const REWRITTEN_PROJECT_CONFIGS = new Set<string>();
 
 /**
- * Every place a client config is looked for, home first, in the order they
- * are read. `mcp-status` and `protect-mcp` print this list when they find no
- * config, so a path added here is a path they name.
+ * Every place a client config is looked for, from the assistant table
+ * (assistants.ts): home first, then the project-level configs protect-mcp
+ * rewrites, then the others, each in the table's order. `mcp-status` and
+ * `protect-mcp` print this list when they find no config, so a path added to
+ * the table is a path they name. The project-level files are usually
+ * committed, so plaintext env values in them leak beyond one machine.
  */
-const MCP_CONFIG_LOCATIONS: readonly McpConfigLocation[] = [
-  // Claude Desktop: search both macOS and Linux paths on all platforms.
-  // The check is just existsSync (harmless miss), and searching both enables
-  // cross-platform testing via homeOverride.
-  {
-    client: 'claude-desktop',
-    scope: 'home',
-    relativePath: path.join('Library', 'Application Support', 'Claude', 'claude_desktop_config.json'),
-  },
-  { client: 'claude-desktop', scope: 'home', relativePath: path.join('.config', 'Claude', 'claude_desktop_config.json') },
-  { client: 'cursor', scope: 'home', relativePath: path.join('.cursor', 'mcp.json') },
-  // Claude Code keeps its user-scope MCP servers at the top level of
-  // ~/.claude.json and its local-scope servers under `projects`, keyed by the
-  // project's path. Its two settings files are read as well.
-  { client: 'claude-code', scope: 'home', relativePath: '.claude.json', projectMaps: true },
-  { client: 'claude-code', scope: 'home', relativePath: path.join('.claude', 'settings.json') },
-  { client: 'claude-code', scope: 'home', relativePath: path.join('.claude', 'settings.local.json') },
-  { client: 'vscode', scope: 'home', relativePath: path.join('.vscode', 'mcp.json') },
-  { client: 'windsurf', scope: 'home', relativePath: path.join('.windsurf', 'mcp.json') },
-  // Project level: the MCP configs `scan` reads in a project. These files are
-  // usually committed, so plaintext env values in them leak beyond one machine.
-  { client: 'claude-code', scope: 'project', relativePath: CLAUDE_CODE_PROJECT_CONFIG },
-  { client: 'cursor', scope: 'project', relativePath: path.join('.cursor', 'mcp.json') },
-  { client: 'vscode', scope: 'project', relativePath: path.join('.vscode', 'mcp.json') },
-  { client: 'windsurf', scope: 'project', relativePath: path.join('.windsurf', 'mcp.json') },
-  { client: 'unknown', scope: 'project', relativePath: 'mcp.json' },
-];
+const MCP_CONFIG_LOCATIONS: readonly McpConfigLocation[] = (() => {
+  const all = assistants().flatMap(({ id, mcpConfigs }) => mcpConfigs.map((config) => ({
+    rank: config.scope === 'home' ? 0 : config.rewritten ? 1 : 2,
+    rewritten: config.rewritten === true,
+    location: {
+      client: id,
+      scope: config.scope,
+      relativePath: path.join(...config.path.split('/')),
+      ...(config.projectMaps ? { projectMaps: true } : {}),
+    } satisfies McpConfigLocation,
+  })));
+  for (const { rewritten, location } of all) if (rewritten) REWRITTEN_PROJECT_CONFIGS.add(location.relativePath);
+  return all.sort((a, b) => a.rank - b.rank).map(({ location }) => location);
+})();
 
 /** Every place a client config is looked for, home first, in the order they are read. */
 export function mcpConfigLocations(): readonly McpConfigLocation[] {
@@ -145,7 +137,7 @@ export function mcpConfigLocations(): readonly McpConfigLocation[] {
  * other project-level configs as they are and names them.
  */
 export function rewrittenByProtectMcp(config: { projectPath?: string }): boolean {
-  return config.projectPath === undefined || config.projectPath === CLAUDE_CODE_PROJECT_CONFIG;
+  return config.projectPath === undefined || REWRITTEN_PROJECT_CONFIGS.has(config.projectPath);
 }
 
 /**

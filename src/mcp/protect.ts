@@ -8,12 +8,14 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { checkLaunchPlace, discoverMcpConfigsDetailed, rewrittenByProtectMcp, serverMapKey } from './discover';
+import { checkLaunchPlace, discoverMcpConfigsDetailed, errorCode, rewrittenByProtectMcp, serverMapKey } from './discover';
 import type { McpConfigDiscovery, McpConfigFile, McpServerEntry, UncheckedMcpServer, UnparsedMcpConfig } from './discover';
 import { classifyEnvLiterals } from './env-secrets';
 import { BindingWriteRefusedError, McpVault, boundEntryName, commandDigest, expectBinding, isBindingId, isPerMachineStore, mcpNameProblem, newBindingId, ownsBinding } from './vault';
 import type { McpBinding } from './vault';
 import { BindingHomeIdError, ensureBindingHomeId, readBindingHomeId } from './binding-home-id';
+import { PinsFileError, pinEntry, programLines } from './pins';
+import type { PinnedCommand, PinnedEntry } from './pins';
 import { moveConfigBackup, readConfigBackup, rewriteServerMaps, type ServerMapSecrets } from './rewrite';
 import { compareVersions, isVersion, packageVersionAbove, readWrapperVersion } from './wrapper-version';
 import { screenMcpEnvVars } from '../nanomind';
@@ -260,6 +262,21 @@ export interface RepointedMcpServer extends McpServerMapLocation {
   server: string;
 }
 
+/**
+ * What a run did about the pin of a server that runs through the wrapper and
+ * is bound (see pins.ts). `pinned`: pinned this run. `changed`: its program is
+ * not the pinned one, and the pin was left. `unpinnable`: its command leaves
+ * the program open. A server whose pin still holds is not listed.
+ */
+export interface PinnedMcpServer extends McpServerMapLocation {
+  client: string;
+  /** Server name as written in the config */
+  server: string;
+  pin: 'pinned' | 'changed' | 'unpinnable';
+  /** The program pinned, what changed, or the reason it cannot be pinned: a line each. */
+  lines: string[];
+}
+
 /** A project-level config protect-mcp leaves as it is (see rewrittenByProtectMcp). */
 export interface ProjectLevelMcpConfig {
   client: string;
@@ -310,6 +327,10 @@ export interface ProtectResult {
    * checked or protected. `mcp-status` lists their servers.
    */
   projectLevel: ProjectLevelMcpConfig[];
+  /** What this run did about each bound server's pin (see PinnedMcpServer). */
+  pins: PinnedMcpServer[];
+  /** Why no server was pinned: the pins file could not be read or written. */
+  pinError?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -344,6 +365,9 @@ export interface ProtectResult {
  * through the wrapper is bound in place when the pair's secrets are shown to
  * be its own (see bindWrapped), returned in `bound` or `rebound`, and
  * otherwise in `unbound` or `copies`, with why.
+ *
+ * Last, each bound server with no pin is pinned to the program its command
+ * names (see pinServers).
  *
  * @param options - Configuration for the protection run.
  * @returns Summary of what was scanned and protected.
@@ -560,6 +584,7 @@ export async function protectMcp(options: ProtectOptions): Promise<ProtectResult
     copyFiles: [],
     repointed: [],
     projectLevel,
+    pins: [],
   };
   // The pairs whose binding this run replaced, or tried to: once per pair in a run.
   const replacedPairs = new Set<string>();
@@ -798,7 +823,58 @@ export async function protectMcp(options: ProtectOptions): Promise<ProtectResult
     if ([...checked].some((file) => sameFile(file, config.filePath))) config.checkedForCopy = true;
   }
 
+  // 4. Pin what the configs, as they now are, start.
+  try {
+    pinServers(paths.dataDir, discoverMcpConfigsDetailed(options.homeDir, options.projectDir).configs, result);
+  } catch (err) {
+    result.pinError = err instanceof PinsFileError
+      ? err.message
+      : `the pinned programs could not be written in ${listedName(paths.dataDir)} (${errorCode(err)})`;
+  }
+
   return result;
+}
+
+/**
+ * Pin each server in a config this run rewrites that runs through the wrapper
+ * and that this run did not leave unbound or name as a copy. A pin that is
+ * there and differs stays, so running protect-mcp again never accepts a
+ * changed program: `mcp-pin` does. A server bound again because its command
+ * changed has its pin moved to what the new command names (see pinEntry).
+ */
+function pinServers(dataDir: string, configs: McpConfigFile[], result: ProtectResult): void {
+  const at = (entry: McpServerMapLocation & { server: string }) => JSON.stringify([entry.filePath, entry.projectKey ?? null, entry.server]);
+  const left = new Set([...result.unbound, ...result.copies].map(at));
+  const rebound = new Set(result.rebound.map(at));
+  for (const config of configs.filter(rewrittenByProtectMcp)) {
+    for (const server of config.servers) {
+      const command = pinnedCommand(config, server);
+      const location = { client: config.client, ...mapLocation(config), server: server.name };
+      if (command === undefined || left.has(at(location))) continue;
+      const check = pinEntry(dataDir, pinnedEntry(config, server), command, rebound.has(at(location)) ? 'new-command' : 'never');
+      if (check.written) result.pins.push({ ...location, pin: 'pinned', lines: programLines(check.program) });
+      else if (check.pin === 'changed') result.pins.push({ ...location, pin: 'changed', lines: check.differences });
+      else if (check.pin === 'unpinnable') result.pins.push({ ...location, pin: 'unpinnable', lines: [check.why] });
+    }
+  }
+}
+
+/** The entry a pin is stored under: the one the server's binding names. */
+export function pinnedEntry(config: McpConfigFile, server: McpServerEntry): PinnedEntry {
+  return { file: config.filePath, ...(config.projectKey === undefined ? {} : { projectKey: config.projectKey }), server: server.name };
+}
+
+/** The command a wrapped server's wrapper starts, as the wrapper will see it, or undefined where it starts none. */
+export function pinnedCommand(config: McpConfigFile, server: McpServerEntry): PinnedCommand | undefined {
+  if (!server.alreadyProtected) return undefined;
+  const { child } = readWrapperArgv(server.args);
+  if (child === undefined) return undefined;
+  const project = config.projectKey ?? (config.projectPath === undefined ? undefined : path.dirname(path.resolve(config.filePath)));
+  return {
+    ...child,
+    env: { ...process.env, ...server.env },
+    ...(project !== undefined && path.isAbsolute(project) ? { baseDir: project } : {}),
+  };
 }
 
 /**

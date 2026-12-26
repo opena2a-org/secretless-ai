@@ -4,7 +4,7 @@
  * secretless-mcp — Lightweight MCP server wrapper.
  *
  * Decrypts secrets from the Secretless vault, injects them as env vars,
- * and spawns the real MCP server. Designed to add <10ms overhead.
+ * and spawns the real MCP server.
  *
  * A server is started only from the config entry `protect-mcp` bound the
  * pair's secrets to, with the command that entry had when it was bound: the
@@ -12,7 +12,10 @@
  * the pair holds the id and the command's digest (see checkLaunch). A
  * project-level binding starts only in its project's directory or below it,
  * and no binding starts while another project-level config visible from the
- * start directory holds its id (see checkLaunchPlace).
+ * start directory holds its id (see checkLaunchPlace). A server pinned to a
+ * program starts only while that program is the pinned one (see pins.ts).
+ * Before each start one line is appended to a file on this machine: which
+ * server was handed which secrets, by name (see history.ts).
  *
  * Usage:
  *   secretless-mcp --server <name> --client <client> --binding <id> [--vault-dir <path>] [--vault-key <key>] -- <command> [args...]
@@ -32,6 +35,9 @@ import { readWrapperVersion } from "./mcp/wrapper-version";
 import { printedCommand } from "./printed-command";
 import type { McpPlaceVerdict } from "./mcp/discover";
 import { checkStart } from "./mcp/start-check";
+import type { McpStartVerdict } from "./mcp/start-check";
+import { PinsFileError, secretlessHome } from "./mcp/pins";
+import { recordHandOver } from "./mcp/history";
 import { listedName } from "./secret-value";
 import { escapeForDisplay } from "./display-safe";
 
@@ -279,6 +285,49 @@ function placeRefusal(
   }
 }
 
+/** Print what changed in a pinned program, then how to look and pin it again, and exit 1 with nothing started. */
+function refuseChanged(differences: readonly string[], client: string, server: string): never {
+  const entry = `client "${listedName(client)}", server "${listedName(server)}"`;
+  process.stderr.write(
+    `secretless-mcp: The program of ${entry} is not the one it is pinned to, so no secret was read. The server was not started.\n`,
+  );
+  for (const line of differences) process.stderr.write(`secretless-mcp:   ${line}\n`);
+  process.stderr.write(
+    `secretless-mcp: Look at what changed. If you expect it, run '${cliCommand(`mcp-pin ${client}/${server}`)}' to pin the program as it is now.\n`,
+  );
+  process.exit(1);
+}
+
+/**
+ * Append the line for this start. A line that could not be written stops the
+ * start, so no server is handed a secret without one.
+ */
+function recordStart(start: Extract<McpStartVerdict, { starts: true }>): void {
+  const { binding, pin, secrets } = start;
+  const { executable, files, packages } = pin.program;
+  try {
+    recordHandOver(secretlessHome(), {
+      schema: 1,
+      time: new Date().toISOString(),
+      config: binding.file,
+      ...(binding.projectKey === undefined ? {} : { project: binding.projectKey }),
+      client: binding.client,
+      server: binding.server,
+      secrets: Object.keys(secrets).sort(),
+      program: [...(executable ? [executable] : []), ...files.filter((file) => file.path !== executable?.path)],
+      packages,
+      pin: pin.pin,
+      ...(pin.pin === "unpinnable" ? { unpinnable: pin.why } : {}),
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    process.stderr.write(
+      `secretless-mcp: The record of this start could not be written in ${listedName(secretlessHome())} (${escapeForDisplay(msg)}), so no secret was handed over. The server was not started.\n`,
+    );
+    process.exit(1);
+  }
+}
+
 /**
  * The client/server pairs the store holds secrets for, sorted, each as
  * listedName writes it, or null when they could not be listed. Names only,
@@ -372,6 +421,7 @@ async function main(): Promise<void> {
 
   // Load secrets from vault
   let secrets: Record<string, string> = {};
+  let started: Extract<McpStartVerdict, { starts: true }> | undefined;
   let vault: McpVault;
   try {
     vault = new McpVault({
@@ -386,8 +436,8 @@ async function main(): Promise<void> {
     // protect-mcp wrote, and a changed command does not match the digest.
     // Then where it was started: a project-level binding only in its
     // project's directory or below it, and no other project-level config
-    // visible from that directory holds its id. checkStart runs these
-    // checks in this order, and mcp-status runs the same function.
+    // visible from that directory holds its id. Then its program, against
+    // the pin. checkStart runs these checks in this order, and mcp-status runs the same function.
     const start = await checkStart(vault, {
       client: args.client,
       server: args.server,
@@ -400,9 +450,22 @@ async function main(): Promise<void> {
       return;
     }
     if ("place" in start) refusePlace(start.place, args.client, args.server, start.binding.scope);
+    if ("changed" in start) refuseChanged(start.changed.differences, start.binding.client, start.binding.server);
     // An empty pair reaches the refusal below with no secrets.
-    if (start.starts) secrets = start.secrets;
+    if (start.starts) {
+      secrets = start.secrets;
+      started = start;
+    }
   } catch (err) {
+    if (err instanceof PinsFileError) {
+      process.stderr.write(
+        `secretless-mcp: ${err.message}, so whether the program changed is not known. The server was not started.\n`,
+      );
+      process.stderr.write(
+        `secretless-mcp: Look at that file. To pin every server again, remove it and run '${cliCommand("protect-mcp")}'.\n`,
+      );
+      process.exit(1);
+    }
     const msg = err instanceof Error ? err.message : String(err);
     process.stderr.write(
       `secretless-mcp: Failed to load secrets for ${listedName([args.client, args.server].join("/"))}: ${escapeForDisplay(msg)}\n`,
@@ -421,7 +484,7 @@ async function main(): Promise<void> {
   // config still reads as protected, so refuse, as for an empty name, and say
   // which pairs do exist (names only, never values). The backend is named as
   // built: `local` with no key is the OS keychain while no backend is configured.
-  if (Object.keys(secrets).length === 0) {
+  if (started === undefined || Object.keys(secrets).length === 0) {
     const store = vault.backendName;
     process.stderr.write(
       `secretless-mcp: No secrets are stored for client "${listedName(args.client)}", server "${listedName(args.server)}" in the ${store} backend. The server was not started.\n`,
@@ -442,6 +505,8 @@ async function main(): Promise<void> {
     );
     process.exit(1);
   }
+
+  recordStart(started);
 
   // Merge secrets into env (secrets override existing env vars)
   const childEnv = { ...process.env, ...secrets };
