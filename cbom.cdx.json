@@ -1,0 +1,5704 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "bom-ref": "pkg:npm/secretless-ai@0.23.1",
+      "name": "secretless-ai",
+      "version": "0.23.1",
+      "purl": "pkg:npm/secretless-ai@0.23.1"
+    }
+  },
+  "components": [
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/aws-sigv4.ts:42:10",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/aws-sigv4.ts",
+            "line": 42,
+            "offset": 10,
+            "symbol": "sha256Hex",
+            "additionalContext": "createHash"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "hash"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the body and canonical form of a signed AWS request"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `AWS4-HMAC-SHA256` name in the Authorization header of the request"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/aws-sigv4.ts:46:10",
+      "name": "HMAC-SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "mac",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "tag"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/aws-sigv4.ts",
+            "line": 46,
+            "offset": 10,
+            "symbol": "hmac",
+            "additionalContext": "createHmac"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "mac"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the signature of an AWS request and the signing key derived for it"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `AWS4-HMAC-SHA256` name in the Authorization header of the request"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/backends/cache.ts:69:10",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/backends/cache.ts",
+            "line": 69,
+            "offset": 10,
+            "symbol": "cacheScope",
+            "additionalContext": "createHash"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "hash"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the record of which store and credential a cached secret came from"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the data does not name the algorithm"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/backends/cache.ts:116:20",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/backends/cache.ts",
+            "line": 116,
+            "offset": 20,
+            "symbol": "computeWriterStamp",
+            "additionalContext": "createHash"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "hash"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the stamp that says which installed copy wrote the cache"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the data does not name the algorithm"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/backends/cache.ts:159:16",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/backends/cache.ts",
+            "line": 159,
+            "offset": 16,
+            "symbol": "loadOrCreateCacheSalt",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=16"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the salt of the key of the secret cache"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/backends/cache.ts:207:26",
+      "name": "scrypt",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kdf",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keyderive"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/backends/cache.ts",
+            "line": 207,
+            "offset": 26,
+            "symbol": "CachedBackend.constructor",
+            "additionalContext": "scryptSync"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "derive key"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "keyBytes=32, N=16384, r=8, p=1"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the key of the secret cache file"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the data does not name the algorithm"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/backends/cache.ts:475:16",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/backends/cache.ts",
+            "line": 475,
+            "offset": 16,
+            "symbol": "CachedBackend.encrypt",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=16"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the initialisation vector of the secret cache file"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/backends/cache.ts:476:20",
+      "name": "AES-256-GCM",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "encrypt"
+          ],
+          "parameterSetIdentifier": "256",
+          "mode": "gcm"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/backends/cache.ts",
+            "line": 476,
+            "offset": 20,
+            "symbol": "CachedBackend.encrypt",
+            "additionalContext": "createCipheriv"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "encrypt"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "keyBits=256, mode=GCM"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "cached secrets on disk"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the store file is initialisation vector, tag and ciphertext, with no name"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/backends/cache.ts:486:22",
+      "name": "AES-256-GCM",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "decrypt"
+          ],
+          "parameterSetIdentifier": "256",
+          "mode": "gcm"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/backends/cache.ts",
+            "line": 486,
+            "offset": 22,
+            "symbol": "CachedBackend.decrypt",
+            "additionalContext": "createDecipheriv"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "decrypt"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "keyBits=256, mode=GCM"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "cached secrets on disk"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the store file is initialisation vector, tag and ciphertext, with no name"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/backends/gcp-sm.ts:299:36",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/backends/gcp-sm.ts",
+            "line": 299,
+            "offset": 36,
+            "symbol": "gcpCredentialIdentity",
+            "additionalContext": "createHash"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "hash"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the identity of the Google credential in use, kept in place of its refresh token"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `adc-refresh-token-sha256` tag of the line"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/backends/gcp-sm.ts:359:55",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/backends/gcp-sm.ts",
+            "line": 359,
+            "offset": 55,
+            "symbol": "GCPSecretManagerBackend.describeStore",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=16"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "a value that matches no other store when the project is not known"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/backends/gcp-sm.ts:675:18",
+      "name": "RSA-SHA256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/backends/gcp-sm.ts",
+            "line": 675,
+            "offset": 18,
+            "symbol": "GCPSecretManagerBackend.exchangeJwtForToken",
+            "additionalContext": "createSign"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "sign"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": ""
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the signed token request sent to Google for a service account"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `alg` member of the JWT header (`RS256`)"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/backends/local.ts:95:16",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/backends/local.ts",
+            "line": 95,
+            "offset": 16,
+            "symbol": "loadOrCreateSalt",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=16"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the salt of the key of the local secret store"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/backends/local.ts:106:10",
+      "name": "scrypt",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kdf",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keyderive"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/backends/local.ts",
+            "line": 106,
+            "offset": 10,
+            "symbol": "deriveKey",
+            "additionalContext": "scryptSync"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "derive key"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "keyBytes=32, N=16384, r=8, p=1"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the key of the local secret store file"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the data does not name the algorithm"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/backends/local.ts:114:10",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/backends/local.ts",
+            "line": 114,
+            "offset": 10,
+            "symbol": "deriveLegacyKey",
+            "additionalContext": "createHash"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "hash"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the key of a local secret store written before the salt was added, read once to convert it"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the data does not name the algorithm"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/backends/local.ts:173:26",
+      "name": "AES-256-GCM",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "decrypt"
+          ],
+          "parameterSetIdentifier": "256",
+          "mode": "gcm"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/backends/local.ts",
+            "line": 173,
+            "offset": 26,
+            "symbol": "LocalBackend.migrateIfNeeded",
+            "additionalContext": "createDecipheriv"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "decrypt"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "keyBits=256, mode=GCM"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "stored secrets in a store written before the salt was added"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the store file is initialisation vector, tag and ciphertext, with no name"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/backends/local.ts:357:16",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/backends/local.ts",
+            "line": 357,
+            "offset": 16,
+            "symbol": "LocalBackend.encrypt",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=16"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the initialisation vector of the local secret store file"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/backends/local.ts:358:20",
+      "name": "AES-256-GCM",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "encrypt"
+          ],
+          "parameterSetIdentifier": "256",
+          "mode": "gcm"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/backends/local.ts",
+            "line": 358,
+            "offset": 20,
+            "symbol": "LocalBackend.encrypt",
+            "additionalContext": "createCipheriv"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "encrypt"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "keyBits=256, mode=GCM"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "stored secrets on disk"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the store file is initialisation vector, tag and ciphertext, with no name"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/backends/local.ts:369:22",
+      "name": "AES-256-GCM",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "decrypt"
+          ],
+          "parameterSetIdentifier": "256",
+          "mode": "gcm"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/backends/local.ts",
+            "line": 369,
+            "offset": 22,
+            "symbol": "LocalBackend.decrypt",
+            "additionalContext": "createDecipheriv"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "decrypt"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "keyBits=256, mode=GCM"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "stored secrets on disk"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the store file is initialisation vector, tag and ciphertext, with no name"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/backends/onepassword.ts:119:31",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/backends/onepassword.ts",
+            "line": 119,
+            "offset": 31,
+            "symbol": "OnePasswordBackend.describeStore",
+            "additionalContext": "createHash"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "hash"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the identity of the 1Password service account in use, kept in place of its token"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `service-account-token-sha256` tag of the line"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/backends/profiles.ts:237:12",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/backends/profiles.ts",
+            "line": 237,
+            "offset": 12,
+            "symbol": "sha256",
+            "additionalContext": "createHash"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "hash"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the record of which backend profile file the user trusted"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the data does not name the algorithm"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/backends/vault.ts:98:24",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/backends/vault.ts",
+            "line": 98,
+            "offset": 24,
+            "symbol": "VaultBackend.describeStore",
+            "additionalContext": "createHash"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "hash"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the identity of the HashiCorp Vault token in use, kept in place of the token"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `token-sha256` tag of the line"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/answer-fields.ts:143:15",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/answer-fields.ts",
+            "line": 143,
+            "offset": 15,
+            "symbol": "filterAnswer",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=32"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the key of the stand-ins of one answer"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/answer-fields.ts:159:19",
+      "name": "HMAC-SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "mac",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "tag"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/answer-fields.ts",
+            "line": 159,
+            "offset": 19,
+            "symbol": "standIn",
+            "additionalContext": "createHmac"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "mac"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "a value an agent may not read, replaced by a stand-in in a broker answer"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the key lasts for one answer, so no stand-in is checked later"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/audit.ts:67:10",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/audit.ts",
+            "line": 67,
+            "offset": 10,
+            "symbol": "sha256Hex",
+            "additionalContext": "createHash"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "hash"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the chain of the broker audit log: each record holds the hash of the line before it"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the data does not name the algorithm"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/audit.ts:117:11",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "other",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "other"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/audit.ts",
+            "line": 117,
+            "offset": 11,
+            "symbol": "parseSigningKey",
+            "additionalContext": "createPrivateKey"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "read key"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "algorithmFrom=the key; the call names none"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the signing key of the broker audit log"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the PEM key file, which names the key type"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/audit.ts:136:37",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "other",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keygen"
+          ],
+          "curve": "Ed25519"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/audit.ts",
+            "line": 136,
+            "offset": 37,
+            "symbol": "loadOrCreateSigningKey",
+            "additionalContext": "generateKeyPairSync"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "generate key"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "curve=Ed25519"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the signing key of the broker audit log"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the PEM key file, which names the key type"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/audit.ts:165:43",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "other",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "other"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/audit.ts",
+            "line": 165,
+            "offset": 43,
+            "symbol": "verifyAuditLog",
+            "additionalContext": "createPublicKey"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "read key"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "algorithmFrom=the key; the call names none"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the public key an audit log is verified with"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the PEM key file, which names the key type"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/audit.ts:227:10",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "verify"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/audit.ts",
+            "line": 227,
+            "offset": 10,
+            "symbol": "verifyAuditLog",
+            "additionalContext": "verify"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "verify"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "algorithmFrom=the key; the call names none"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "a record of the broker audit log"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the `sig` member of a record does not name the algorithm"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/audit.ts:271:17",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/audit.ts",
+            "line": 271,
+            "offset": 17,
+            "symbol": "AuditLogger.log",
+            "additionalContext": "sign"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "sign"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "algorithmFrom=the key; the call names none"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "a record of the broker audit log"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the `sig` member of a record does not name the algorithm"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/audit.ts:338:12",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "other",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "other"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/audit.ts",
+            "line": 338,
+            "offset": 12,
+            "symbol": "AuditLogger.publicKeyPem",
+            "additionalContext": "createPublicKey"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "read key"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "algorithmFrom=the key; the call names none"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the public key an audit log is verified with"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the PEM key file, which names the key type"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/audit.ts:346:37",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "other",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "other"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/audit.ts",
+            "line": 346,
+            "offset": 37,
+            "symbol": "AuditLogger.verify",
+            "additionalContext": "createPublicKey"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "read key"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "algorithmFrom=the key; the call names none"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the public key an audit log is verified with"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the PEM key file, which names the key type"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/connect.ts:174:45",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/connect.ts",
+            "line": 174,
+            "offset": 45,
+            "symbol": "runConnect",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=8"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the name of a temporary file, so two writers do not share one"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/cpi/assertion.ts:68:26",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "other",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keygen"
+          ],
+          "curve": "Ed25519"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/cpi/assertion.ts",
+            "line": 68,
+            "offset": 26,
+            "symbol": "generateBrokerSigningKey",
+            "additionalContext": "generateKeyPairSync"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "generate key"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "curve=Ed25519"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the key the broker signs assertions with"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `alg` member of the published JWK"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/cpi/assertion.ts:123:17",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/cpi/assertion.ts",
+            "line": 123,
+            "offset": 17,
+            "symbol": "mintBrokerAssertion",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=16"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the `jti` of an assertion, so a token is used once"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/cpi/assertion.ts:129:21",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/cpi/assertion.ts",
+            "line": 129,
+            "offset": 21,
+            "symbol": "mintBrokerAssertion",
+            "additionalContext": "sign"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "sign"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "algorithmFrom=the key; the call names none"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "a broker assertion sent to a token endpoint"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `alg` member of the JWS header"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/cpi/assertion.ts:154:17",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/cpi/assertion.ts",
+            "line": 154,
+            "offset": 17,
+            "symbol": "mintClientAssertion",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=16"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the `jti` of an assertion, so a token is used once"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/cpi/assertion.ts:179:21",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/cpi/assertion.ts",
+            "line": 179,
+            "offset": 21,
+            "symbol": "mintClientAssertion",
+            "additionalContext": "sign"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "sign"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "algorithmFrom=the key; the call names none"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "a client assertion that authenticates the broker to a token endpoint"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `alg` member of the JWS header"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/cpi/assertion.ts:262:15",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "other",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "other"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/cpi/assertion.ts",
+            "line": 262,
+            "offset": 15,
+            "symbol": "brokerPublicJwk",
+            "additionalContext": "createPublicKey"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "read key"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "algorithmFrom=the key; the call names none"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the public key of the broker, published for those who verify its assertions"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `alg` member of the published JWK"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/cpi/assertion.ts:293:22",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/cpi/assertion.ts",
+            "line": 293,
+            "offset": 22,
+            "symbol": "generateBrokerPqcSigningKey",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=32"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the seed of the ML-DSA-65 key the broker signs assertions with"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/cpi/assertion.ts:295:36",
+      "name": "ML-DSA-65",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keygen"
+          ],
+          "parameterSetIdentifier": "ML-DSA-65"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/cpi/assertion.ts",
+            "line": 295,
+            "offset": 36,
+            "symbol": "generateBrokerPqcSigningKey",
+            "additionalContext": "mlDsa65().keygen"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "generate key"
+        },
+        {
+          "name": "secretless:source",
+          "value": "@noble/post-quantum"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "parameterSet=ML-DSA-65"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the ML-DSA-65 key the broker signs assertions with"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "post-quantum"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `alg` member of the published JWK"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/cpi/assertion.ts:313:5",
+      "name": "ML-DSA-65",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign"
+          ],
+          "parameterSetIdentifier": "ML-DSA-65"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/cpi/assertion.ts",
+            "line": 313,
+            "offset": 5,
+            "symbol": "signMlDsa65",
+            "additionalContext": "mlDsa65().sign"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "sign"
+        },
+        {
+          "name": "secretless:source",
+          "value": "@noble/post-quantum"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "parameterSet=ML-DSA-65"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "a broker assertion sent to a token endpoint, alone or beside an Ed25519 signature"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "post-quantum"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `alg` member of the JWS header"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/cpi/assertion.ts:327:17",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/cpi/assertion.ts",
+            "line": 327,
+            "offset": 17,
+            "symbol": "mintBrokerAssertionMlDsa65",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=16"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the `jti` of an assertion, so a token is used once"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/cpi/assertion.ts:357:17",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/cpi/assertion.ts",
+            "line": 357,
+            "offset": 17,
+            "symbol": "mintHybridBrokerAssertion",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=16"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the `jti` of an assertion, so a token is used once"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/cpi/assertion.ts:377:11",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/cpi/assertion.ts",
+            "line": 377,
+            "offset": 11,
+            "symbol": "mintHybridBrokerAssertion",
+            "additionalContext": "sign"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "sign"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "algorithmFrom=the key; the call names none"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "a broker assertion that carries an Ed25519 and an ML-DSA-65 signature over the same claims"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "hybrid"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `alg` member of each protected header"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/cpi/exchange.ts:99:20",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/cpi/exchange.ts",
+            "line": 99,
+            "offset": 20,
+            "symbol": "ExchangeProvider.resolve",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=16"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the `jti` of an assertion, so a token is used once"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/grant-config.ts:368:5",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "other",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "other"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/grant-config.ts",
+            "line": 368,
+            "offset": 5,
+            "symbol": "isEd25519PublicKey",
+            "additionalContext": "createPublicKey"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "read key"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "algorithmFrom=the key; the call names none"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the check that a trusted issuer key in the grant file is a usable key"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `algorithm` member of the key in the grant file"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/grant-config.ts:601:28",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "other",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keygen"
+          ],
+          "curve": "Ed25519"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/grant-config.ts",
+            "line": 601,
+            "offset": 28,
+            "symbol": "loadOrCreateAssertionKey",
+            "additionalContext": "generateKeyPairSync"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "generate key"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "curve=Ed25519"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the key the broker signs assertions with, kept in a file"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the PEM key file, which names the key type"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/grant-config.ts:631:18",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "other",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "other"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/grant-config.ts",
+            "line": 631,
+            "offset": 18,
+            "symbol": "loadOrCreateAssertionKey",
+            "additionalContext": "createPrivateKey"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "read key"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "algorithmFrom=the key; the call names none"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the key the broker signs assertions with, kept in a file"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the PEM key file, which names the key type"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/grant-resolver.ts:169:10",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/grant-resolver.ts",
+            "line": 169,
+            "offset": 10,
+            "symbol": "operationCommitment",
+            "additionalContext": "createHash"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "hash"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the commitment to an operation that a grant record in the audit log carries"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the `operationCommitment` member of a record does not name the algorithm"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/grant-resolver.ts:217:28",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "verify"
+          ],
+          "curve": "Ed25519"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/grant-resolver.ts",
+            "line": 217,
+            "offset": 28,
+            "symbol": "GrantResolver.resolve",
+            "additionalContext": "this.deps.verifier.verify"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "verify"
+        },
+        {
+          "name": "secretless:source",
+          "value": "@opena2a/atx-verify"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "curve=Ed25519, note=an ML-DSA-65 signature is recorded as present and not verified here"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the credential of an agent (ATX) before a grant is given"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `algorithm` member of the ATX signature"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/grant-resolver.ts:323:16",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/grant-resolver.ts",
+            "line": 323,
+            "offset": 16,
+            "symbol": "GrantResolver.resolve",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=32"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the salt of an operation commitment"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/issuer.ts:249:18",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "other",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "other"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/issuer.ts",
+            "line": 249,
+            "offset": 18,
+            "symbol": "currentPublicJwk",
+            "additionalContext": "createPrivateKey"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "read key"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "algorithmFrom=the key; the call names none"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the key the broker signs assertions with, read to publish its public half"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the PEM key file, which names the key type"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/server.ts:231:22",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/server.ts",
+            "line": 231,
+            "offset": 22,
+            "symbol": "BrokerServer.start",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=32"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the bearer token a caller of the broker must present"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/server.ts:440:12",
+      "name": "constant-time comparison",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "other",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "other"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/server.ts",
+            "line": 440,
+            "offset": 12,
+            "symbol": "BrokerServer.verifyAuth",
+            "additionalContext": "timingSafeEqual"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "compare"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": ""
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the bearer token a caller of the broker presents"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "a comparison produces no data"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/try.ts:94:37",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "other",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keygen"
+          ],
+          "curve": "Ed25519"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/try.ts",
+            "line": 94,
+            "offset": 37,
+            "symbol": "makeIssuerKey",
+            "additionalContext": "generateKeyPairSync"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "generate key"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "curve=Ed25519"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the stand-in issuer key of one `broker try` run"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `algorithm` member of the ATX signature"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/try.ts:124:15",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/try.ts",
+            "line": 124,
+            "offset": 15,
+            "symbol": "signedAtx",
+            "additionalContext": "sign"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "sign"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "algorithmFrom=the key; the call names none"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the stand-in agent credential of one `broker try` run"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `algorithm` member of the ATX signature"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/broker/try.ts:370:9",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/broker/try.ts",
+            "line": 370,
+            "offset": 9,
+            "symbol": "runTry",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=32"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the stand-in access token of one `broker try` run"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/bundle.ts:109:10",
+      "name": "scrypt",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kdf",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keyderive"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/bundle.ts",
+            "line": 109,
+            "offset": 10,
+            "symbol": "deriveKey",
+            "additionalContext": "scrypt through scryptAsync, made with promisify"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "derive key"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "keyBytes=32, N=`kdf.n`, r=`kdf.r`, p=`kdf.p`"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the key of an export bundle, derived from the passphrase"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `kdf`, `n`, `r` and `p` members of the bundle header"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/bundle.ts:123:16",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/bundle.ts",
+            "line": 123,
+            "offset": 16,
+            "symbol": "sealBundle",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=16"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the salt and the initialisation vector of an export bundle"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/bundle.ts:124:14",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/bundle.ts",
+            "line": 124,
+            "offset": 14,
+            "symbol": "sealBundle",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=12"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the salt and the initialisation vector of an export bundle"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/bundle.ts:138:20",
+      "name": "AES-256-GCM",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "encrypt"
+          ],
+          "parameterSetIdentifier": "256",
+          "mode": "gcm"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/bundle.ts",
+            "line": 138,
+            "offset": 20,
+            "symbol": "sealBundle",
+            "additionalContext": "createCipheriv"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "encrypt"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "keyBits=256, mode=GCM, authTagLength=16"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the secrets in an export bundle"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `cipher` member of the bundle header"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/bundle.ts:208:22",
+      "name": "AES-256-GCM",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "decrypt"
+          ],
+          "parameterSetIdentifier": "256",
+          "mode": "gcm"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/bundle.ts",
+            "line": 208,
+            "offset": 22,
+            "symbol": "openBundle",
+            "additionalContext": "createDecipheriv"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "decrypt"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "keyBits=256, mode=GCM, authTagLength=16"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the secrets in an export bundle"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `cipher` member of the bundle header"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/init.ts:320:54",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/init.ts",
+            "line": 320,
+            "offset": 54,
+            "symbol": "keepReplacedHook",
+            "additionalContext": "createHash"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "hash"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the record of a hook file that init replaced, so the copy kept can be matched to it"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `sha256` member of the record"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/mcp/binding-home-id.ts:134:14",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/mcp/binding-home-id.ts",
+            "line": 134,
+            "offset": 14,
+            "symbol": "ensureBindingHomeId",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=16"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the identifier of this home directory in MCP bindings"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/mcp/rewrite.ts:93:16",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/mcp/rewrite.ts",
+            "line": 93,
+            "offset": 16,
+            "symbol": "loadOrCreateBackupSalt",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=16"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the salt of the key of MCP configuration backups"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/mcp/rewrite.ts:102:10",
+      "name": "scrypt",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kdf",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keyderive"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/mcp/rewrite.ts",
+            "line": 102,
+            "offset": 10,
+            "symbol": "deriveBackupKey",
+            "additionalContext": "scryptSync"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "derive key"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "keyBytes=32, N=16384, r=8, p=1"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the key of MCP configuration backups"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the data does not name the algorithm"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/mcp/rewrite.ts:112:10",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/mcp/rewrite.ts",
+            "line": 112,
+            "offset": 10,
+            "symbol": "deriveLegacyBackupKey",
+            "additionalContext": "createHash"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "hash"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the key of an MCP configuration backup written before the salt was added"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the data does not name the algorithm"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/mcp/rewrite.ts:116:14",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/mcp/rewrite.ts",
+            "line": 116,
+            "offset": 14,
+            "symbol": "encryptBackup",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=16"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the initialisation vector of an MCP configuration backup"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/mcp/rewrite.ts:117:18",
+      "name": "AES-256-GCM",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "encrypt"
+          ],
+          "parameterSetIdentifier": "256",
+          "mode": "gcm"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/mcp/rewrite.ts",
+            "line": 117,
+            "offset": 18,
+            "symbol": "encryptBackup",
+            "additionalContext": "createCipheriv"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "encrypt"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "keyBits=256, mode=GCM"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the backup of an MCP configuration that held secrets"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the backup file is initialisation vector, tag and ciphertext, with no name"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/mcp/rewrite.ts:127:20",
+      "name": "AES-256-GCM",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "decrypt"
+          ],
+          "parameterSetIdentifier": "256",
+          "mode": "gcm"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/mcp/rewrite.ts",
+            "line": 127,
+            "offset": 20,
+            "symbol": "decryptBackup",
+            "additionalContext": "createDecipheriv"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "decrypt"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "keyBits=256, mode=GCM"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the backup of an MCP configuration that held secrets"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the backup file is initialisation vector, tag and ciphertext, with no name"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/mcp/rewrite.ts:137:16",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/mcp/rewrite.ts",
+            "line": 137,
+            "offset": 16,
+            "symbol": "backupFilename",
+            "additionalContext": "createHash"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "hash"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the file name of the backup of one MCP configuration"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the file name is the bare digest"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/mcp/vault.ts:80:10",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/mcp/vault.ts",
+            "line": 80,
+            "offset": 10,
+            "symbol": "newBindingId",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=16"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the identifier that ties a stored secret to one MCP server entry"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/mcp/vault.ts:89:20",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/mcp/vault.ts",
+            "line": 89,
+            "offset": 20,
+            "symbol": "commandDigest",
+            "additionalContext": "createHash"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "hash"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the record of the command an MCP secret is bound to"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `sha256:` prefix of the value"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/mcp/vault.ts:168:42",
+      "name": "constant-time comparison",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "other",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "other"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/mcp/vault.ts",
+            "line": 168,
+            "offset": 42,
+            "symbol": "sameBindingId",
+            "additionalContext": "timingSafeEqual"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "compare"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": ""
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the binding identifier an MCP server presents"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "a comparison produces no data"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/scope/aws.ts:117:23",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/scope/aws.ts",
+            "line": 117,
+            "offset": 23,
+            "symbol": "signV4",
+            "additionalContext": "createHash"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "hash"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the body and canonical form of a signed AWS request"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `AWS4-HMAC-SHA256` name in the Authorization header of the request"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/scope/aws.ts:136:5",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/scope/aws.ts",
+            "line": 136,
+            "offset": 5,
+            "symbol": "signV4",
+            "additionalContext": "createHash"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "hash"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the body and canonical form of a signed AWS request"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `AWS4-HMAC-SHA256` name in the Authorization header of the request"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/scope/aws.ts:699:10",
+      "name": "HMAC-SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "mac",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "tag"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/scope/aws.ts",
+            "line": 699,
+            "offset": 10,
+            "symbol": "hmacSha256",
+            "additionalContext": "createHmac"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "mac"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the signing key derived for an AWS request"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `AWS4-HMAC-SHA256` name in the Authorization header of the request"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/scope/aws.ts:703:10",
+      "name": "HMAC-SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "mac",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "tag"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/scope/aws.ts",
+            "line": 703,
+            "offset": 10,
+            "symbol": "hmacSha256Hex",
+            "additionalContext": "createHmac"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "mac"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the signature of an AWS request"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `AWS4-HMAC-SHA256` name in the Authorization header of the request"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/scope/gcp.ts:132:16",
+      "name": "RSA-SHA256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/scope/gcp.ts",
+            "line": 132,
+            "offset": 16,
+            "symbol": "createSignedJwt",
+            "additionalContext": "createSign"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "sign"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": ""
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the signed token request sent to Google for a service account"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `alg` member of the JWT header (`RS256`)"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/session/session-state.ts:27:10",
+      "name": "HMAC-SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "mac",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "tag"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/session/session-state.ts",
+            "line": 27,
+            "offset": 10,
+            "symbol": "computeHmac",
+            "additionalContext": "createHmac"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "mac"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the session file that says the user authenticated, against edits"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the `hmac` member of the session file does not name the algorithm"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/session/session-state.ts:100:55",
+      "name": "constant-time comparison",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "other",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "other"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/session/session-state.ts",
+            "line": 100,
+            "offset": 55,
+            "symbol": "readSessionState",
+            "additionalContext": "timingSafeEqual"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "compare"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": ""
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the session file that says the user authenticated"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "a comparison produces no data"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/session/touchid.ts:70:27",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/session/touchid.ts",
+            "line": 70,
+            "offset": 27,
+            "symbol": "SWIFT_SOURCE_HASH",
+            "additionalContext": "createHash"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "hash"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the record of which source the Touch ID helper was built from"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the recorded value is the bare digest"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/telemetry-gate.ts:220:49",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/telemetry-gate.ts",
+            "line": 220,
+            "offset": 49,
+            "symbol": "writeTelemetrySetting",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=6"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the name of a temporary file, so two writers do not share one"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/transcript.ts:496:18",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/transcript.ts",
+            "line": 496,
+            "offset": 18,
+            "symbol": "atomicWrite",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=8"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the name of a temporary file, so two writers do not share one"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/vault-core.ts:237:10",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keygen"
+          ],
+          "curve": "Ed25519"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/vault-core.ts",
+            "line": 237,
+            "offset": 10,
+            "symbol": "getOrCreateAgent",
+            "additionalContext": "identity.createIdentity"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "generate key"
+        },
+        {
+          "name": "secretless:source",
+          "value": "@opena2a/aim-core"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "curve=Ed25519"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the identity key of the agent, which the identity vault is locked with"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the stored format is written by @opena2a/aim-core; this code chooses no algorithm and names none"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/vault-core.ts:387:3",
+      "name": "X25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keyderive"
+          ],
+          "curve": "X25519"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/vault-core.ts",
+            "line": 387,
+            "offset": 3,
+            "symbol": "getVaultStore",
+            "additionalContext": "store.unlock"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "derive key"
+        },
+        {
+          "name": "secretless:source",
+          "value": "@opena2a/aim-core"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "curve=X25519, from=the Ed25519 identity key"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the key of the identity vault, derived from the identity key of the agent"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the stored format is written by @opena2a/aim-core; this code chooses no algorithm and names none"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/vault-core.ts:423:13",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keygen"
+          ],
+          "curve": "Ed25519"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/vault-core.ts",
+            "line": 423,
+            "offset": 13,
+            "symbol": "vaultInit",
+            "additionalContext": "identity.createIdentity"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "generate key"
+        },
+        {
+          "name": "secretless:source",
+          "value": "@opena2a/aim-core"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "curve=Ed25519"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the identity key of the agent, which the identity vault is locked with"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the stored format is written by @opena2a/aim-core; this code chooses no algorithm and names none"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/vault-core.ts:436:3",
+      "name": "X25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keyderive"
+          ],
+          "curve": "X25519"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/vault-core.ts",
+            "line": 436,
+            "offset": 3,
+            "symbol": "vaultInit",
+            "additionalContext": "store.init"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "derive key"
+        },
+        {
+          "name": "secretless:source",
+          "value": "@opena2a/aim-core"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "curve=X25519, from=the Ed25519 identity key"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the key of the identity vault, derived from the identity key of the agent"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the stored format is written by @opena2a/aim-core; this code chooses no algorithm and names none"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/vault-core.ts:512:3",
+      "name": "XSalsa20-Poly1305",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "encrypt"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/vault-core.ts",
+            "line": 512,
+            "offset": 3,
+            "symbol": "vaultRegister",
+            "additionalContext": "store.storeCredential"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "encrypt"
+        },
+        {
+          "name": "secretless:source",
+          "value": "@opena2a/aim-core"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": ""
+        },
+        {
+          "name": "secretless:protects",
+          "value": "a credential stored in the identity vault"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the stored format is written by @opena2a/aim-core; this code chooses no algorithm and names none"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/vault-core.ts:604:3",
+      "name": "XSalsa20-Poly1305",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "encrypt"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/vault-core.ts",
+            "line": 604,
+            "offset": 3,
+            "symbol": "vaultRotate",
+            "additionalContext": "store.rotateCredential"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "encrypt"
+        },
+        {
+          "name": "secretless:source",
+          "value": "@opena2a/aim-core"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": ""
+        },
+        {
+          "name": "secretless:protects",
+          "value": "a credential stored in the identity vault"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the stored format is written by @opena2a/aim-core; this code chooses no algorithm and names none"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/vault-core.ts:759:19",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign"
+          ],
+          "curve": "Ed25519"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/vault-core.ts",
+            "line": 759,
+            "offset": 19,
+            "symbol": "vaultExec",
+            "additionalContext": "vault.createResolutionRequest"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "sign"
+        },
+        {
+          "name": "secretless:source",
+          "value": "@opena2a/aim-core"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "curve=Ed25519"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the request for a credential that `vault exec` makes"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the request is made and checked in the same process"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/vault-core.ts:767:18",
+      "name": "Ed25519, XSalsa20-Poly1305",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "other",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "verify",
+            "decrypt"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/vault-core.ts",
+            "line": 767,
+            "offset": 18,
+            "symbol": "vaultExec",
+            "additionalContext": "vault.resolveWithPolicy"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "verify, decrypt"
+        },
+        {
+          "name": "secretless:source",
+          "value": "@opena2a/aim-core"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": ""
+        },
+        {
+          "name": "secretless:protects",
+          "value": "a credential stored in the identity vault, and the request for it"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the stored format is written by @opena2a/aim-core; this code chooses no algorithm and names none"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/vault-core.ts:921:5",
+      "name": "X25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keyderive"
+          ],
+          "curve": "X25519"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/vault-core.ts",
+            "line": 921,
+            "offset": 5,
+            "symbol": "vaultTest",
+            "additionalContext": "store.unlock"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "derive key"
+        },
+        {
+          "name": "secretless:source",
+          "value": "@opena2a/aim-core"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "curve=X25519, from=the Ed25519 identity key"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the key of the identity vault, derived from the identity key of the agent"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the stored format is written by @opena2a/aim-core; this code chooses no algorithm and names none"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/vault-core.ts:925:23",
+      "name": "XSalsa20-Poly1305",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "decrypt"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/vault-core.ts",
+            "line": 925,
+            "offset": 23,
+            "symbol": "vaultTest",
+            "additionalContext": "store.resolveCredential"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "decrypt"
+        },
+        {
+          "name": "secretless:source",
+          "value": "@opena2a/aim-core"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": ""
+        },
+        {
+          "name": "secretless:protects",
+          "value": "a credential stored in the identity vault"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the stored format is written by @opena2a/aim-core; this code chooses no algorithm and names none"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/vault-core.ts:1043:5",
+      "name": "XSalsa20-Poly1305",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "encrypt"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/vault-core.ts",
+            "line": 1043,
+            "offset": 5,
+            "symbol": "vaultMigrate",
+            "additionalContext": "store.storeCredential"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "encrypt"
+        },
+        {
+          "name": "secretless:source",
+          "value": "@opena2a/aim-core"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": ""
+        },
+        {
+          "name": "secretless:protects",
+          "value": "a credential stored in the identity vault"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the stored format is written by @opena2a/aim-core; this code chooses no algorithm and names none"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/vault-core.ts:1167:5",
+      "name": "XSalsa20-Poly1305",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "encrypt"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/vault-core.ts",
+            "line": 1167,
+            "offset": 5,
+            "symbol": "migrateFromEnvFile",
+            "additionalContext": "store.storeCredential"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "encrypt"
+        },
+        {
+          "name": "secretless:source",
+          "value": "@opena2a/aim-core"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": ""
+        },
+        {
+          "name": "secretless:protects",
+          "value": "a credential stored in the identity vault"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "the stored format is written by @opena2a/aim-core; this code chooses no algorithm and names none"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "no"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "pkg:npm/secretless-ai@0.23.1",
+      "dependsOn": [
+        "crypto:src/aws-sigv4.ts:42:10",
+        "crypto:src/aws-sigv4.ts:46:10",
+        "crypto:src/backends/cache.ts:69:10",
+        "crypto:src/backends/cache.ts:116:20",
+        "crypto:src/backends/cache.ts:159:16",
+        "crypto:src/backends/cache.ts:207:26",
+        "crypto:src/backends/cache.ts:475:16",
+        "crypto:src/backends/cache.ts:476:20",
+        "crypto:src/backends/cache.ts:486:22",
+        "crypto:src/backends/gcp-sm.ts:299:36",
+        "crypto:src/backends/gcp-sm.ts:359:55",
+        "crypto:src/backends/gcp-sm.ts:675:18",
+        "crypto:src/backends/local.ts:95:16",
+        "crypto:src/backends/local.ts:106:10",
+        "crypto:src/backends/local.ts:114:10",
+        "crypto:src/backends/local.ts:173:26",
+        "crypto:src/backends/local.ts:357:16",
+        "crypto:src/backends/local.ts:358:20",
+        "crypto:src/backends/local.ts:369:22",
+        "crypto:src/backends/onepassword.ts:119:31",
+        "crypto:src/backends/profiles.ts:237:12",
+        "crypto:src/backends/vault.ts:98:24",
+        "crypto:src/broker/answer-fields.ts:143:15",
+        "crypto:src/broker/answer-fields.ts:159:19",
+        "crypto:src/broker/audit.ts:67:10",
+        "crypto:src/broker/audit.ts:117:11",
+        "crypto:src/broker/audit.ts:136:37",
+        "crypto:src/broker/audit.ts:165:43",
+        "crypto:src/broker/audit.ts:227:10",
+        "crypto:src/broker/audit.ts:271:17",
+        "crypto:src/broker/audit.ts:338:12",
+        "crypto:src/broker/audit.ts:346:37",
+        "crypto:src/broker/connect.ts:174:45",
+        "crypto:src/broker/cpi/assertion.ts:68:26",
+        "crypto:src/broker/cpi/assertion.ts:123:17",
+        "crypto:src/broker/cpi/assertion.ts:129:21",
+        "crypto:src/broker/cpi/assertion.ts:154:17",
+        "crypto:src/broker/cpi/assertion.ts:179:21",
+        "crypto:src/broker/cpi/assertion.ts:262:15",
+        "crypto:src/broker/cpi/assertion.ts:293:22",
+        "crypto:src/broker/cpi/assertion.ts:295:36",
+        "crypto:src/broker/cpi/assertion.ts:313:5",
+        "crypto:src/broker/cpi/assertion.ts:327:17",
+        "crypto:src/broker/cpi/assertion.ts:357:17",
+        "crypto:src/broker/cpi/assertion.ts:377:11",
+        "crypto:src/broker/cpi/exchange.ts:99:20",
+        "crypto:src/broker/grant-config.ts:368:5",
+        "crypto:src/broker/grant-config.ts:601:28",
+        "crypto:src/broker/grant-config.ts:631:18",
+        "crypto:src/broker/grant-resolver.ts:169:10",
+        "crypto:src/broker/grant-resolver.ts:217:28",
+        "crypto:src/broker/grant-resolver.ts:323:16",
+        "crypto:src/broker/issuer.ts:249:18",
+        "crypto:src/broker/server.ts:231:22",
+        "crypto:src/broker/server.ts:440:12",
+        "crypto:src/broker/try.ts:94:37",
+        "crypto:src/broker/try.ts:124:15",
+        "crypto:src/broker/try.ts:370:9",
+        "crypto:src/bundle.ts:109:10",
+        "crypto:src/bundle.ts:123:16",
+        "crypto:src/bundle.ts:124:14",
+        "crypto:src/bundle.ts:138:20",
+        "crypto:src/bundle.ts:208:22",
+        "crypto:src/init.ts:320:54",
+        "crypto:src/mcp/binding-home-id.ts:134:14",
+        "crypto:src/mcp/rewrite.ts:93:16",
+        "crypto:src/mcp/rewrite.ts:102:10",
+        "crypto:src/mcp/rewrite.ts:112:10",
+        "crypto:src/mcp/rewrite.ts:116:14",
+        "crypto:src/mcp/rewrite.ts:117:18",
+        "crypto:src/mcp/rewrite.ts:127:20",
+        "crypto:src/mcp/rewrite.ts:137:16",
+        "crypto:src/mcp/vault.ts:80:10",
+        "crypto:src/mcp/vault.ts:89:20",
+        "crypto:src/mcp/vault.ts:168:42",
+        "crypto:src/scope/aws.ts:117:23",
+        "crypto:src/scope/aws.ts:136:5",
+        "crypto:src/scope/aws.ts:699:10",
+        "crypto:src/scope/aws.ts:703:10",
+        "crypto:src/scope/gcp.ts:132:16",
+        "crypto:src/session/session-state.ts:27:10",
+        "crypto:src/session/session-state.ts:100:55",
+        "crypto:src/session/touchid.ts:70:27",
+        "crypto:src/telemetry-gate.ts:220:49",
+        "crypto:src/transcript.ts:496:18",
+        "crypto:src/vault-core.ts:237:10",
+        "crypto:src/vault-core.ts:387:3",
+        "crypto:src/vault-core.ts:423:13",
+        "crypto:src/vault-core.ts:436:3",
+        "crypto:src/vault-core.ts:512:3",
+        "crypto:src/vault-core.ts:604:3",
+        "crypto:src/vault-core.ts:759:19",
+        "crypto:src/vault-core.ts:767:18",
+        "crypto:src/vault-core.ts:921:5",
+        "crypto:src/vault-core.ts:925:23",
+        "crypto:src/vault-core.ts:1043:5",
+        "crypto:src/vault-core.ts:1167:5"
+      ]
+    }
+  ]
+}
