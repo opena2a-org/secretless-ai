@@ -253,6 +253,31 @@ describe('Square access token stands alone', () => {
   });
 });
 
+describe('the added patterns stay linear on a line built against them', () => {
+  it('each runs over a long line of repeated prefixes or one long run in well under a second', () => {
+    const lines = [
+      `${AZURE_NAME}=`.repeat(700),
+      `${AZURE_NAME}=${body(8000, 1)}`,
+      `${AZURE_NAME}=${`${body(42, 1)}${AZURE_NAME}`.repeat(150)}`,
+      `${BOT}-`.repeat(1600),
+      `${botToken(24)}${body(8000, 2)}`,
+      `${`${USER}-${digits(10, 1)}-${digits(10, 2)}-${digits(10, 3)}-${body(23, 3)}`}`.repeat(120),
+      GHU.repeat(2000),
+      `${GHU}${'gh'.repeat(4000)}`,
+      `${SQUARE}${body(8000, 4)}+`,
+      SQUARE.repeat(2000),
+    ];
+    for (const pattern of ADDED_PATTERNS) {
+      for (const line of lines) {
+        const started = performance.now();
+        Array.from(line.matchAll(new RegExp(pattern.regex.source, `${pattern.regex.flags}g`)));
+        const elapsed = performance.now() - started;
+        expect(elapsed, `${pattern.id} took ${elapsed}ms on a ${line.length}-character line`).toBeLessThan(500);
+      }
+    }
+  });
+});
+
 describe('the added patterns take nothing away from the shared catalog (#135)', () => {
   it('the fixed-length azure and slack entries are the ones the shared catalog had', () => {
     const source = (id: string) => SHARED_PATTERNS.find((p) => p.id === id)!.regex.source;
@@ -282,22 +307,57 @@ describe('the added patterns take nothing away from the shared catalog (#135)', 
   const botAfterThreeGroupRun = slackTail(body(20, 8));
   const botAfterThreeGroupPlaceholder = slackTail(`${body(8, 8)}${['pla', 'ceholder'].join('')}x`);
 
-  it('the open Azure form does take the placeholder run and the second key name in one match', () => {
+  it('the open Azure form stops before a second key name, and matches the key after it from its own name', () => {
     const open = ADDED_PATTERNS.find((p) => p.id === 'azure-open')!;
+    const run = azureAfterPlaceholderRun.slice(0, -realAzure.length);
+    expect(open.regex.test(run)).toBe(false);
     const match = open.regex.exec(azureAfterPlaceholderRun)!;
-    expect(match.index).toBe(0);
-    expect(match[0].endsWith(`${AZURE_NAME}=`)).toBe(true);
-    expect(findRealMatch(azureAfterPlaceholderRun, open)).toBeNull();
+    expect(match.index).toBe(run.length);
+    expect(match[0]).toBe(realAzure);
   });
 
-  it('the open Slack form does take the prefix of the bot token into the three-group match', () => {
+  it('the open Slack form stops before the prefix of a next token, and matches that token from its own start', () => {
     const open = ADDED_PATTERNS.find((p) => p.id === 'slack-open')!;
     for (const line of [botAfterThreeGroupRun, botAfterThreeGroupPlaceholder]) {
       const match = open.regex.exec(line)!;
-      expect(match.index).toBe(0);
-      expect(match[0].endsWith(BOT)).toBe(true);
-      expect(line.slice(match.index + match[0].length)).toBe(realBot.slice(BOT.length));
+      expect(match.index).toBe(line.length - realBot.length);
+      expect(match[0]).toBe(realBot);
     }
+  });
+
+  it('a key of a new form directly after a run holding a placeholder word is reported too', () => {
+    const storageKey = azureKey(86, '==', 41);
+    const user = userToken(32, 47);
+    const ghu = ghuToken(36, 53);
+    const word = ['exam', 'ple'].join('');
+    const lines = [
+      `${AZURE_NAME}=${body(30, 2)}${word}${body(30, 6)}${storageKey}`,
+      `${USER}-${digits(10, 1)}-${digits(10, 2)}-${digits(10, 3)}-${body(8, 8)}${word}${body(12, 4)}${user}`,
+      `${GHU}${body(20, 2)}${word}${body(20, 6)}${ghu}`,
+    ].map(quoted);
+    expect(foundBy(scan, matchedValueOf, lines)).toEqual([
+      { line: 1, patternId: 'azure-open', value: storageKey },
+      { line: 2, patternId: 'slack-open', value: user },
+      { line: 3, patternId: 'github-user-to-server', value: ghu },
+    ]);
+  });
+
+  it('a match of an added pattern that runs on into a credential of the shared catalog is a finding beside it', () => {
+    // The user token's secret reads on through `ghp`, as far as the `_`.
+    const user = userToken(32, 47);
+    const line = `${user}${realGhp}`;
+    expect(foundBy(scan, matchedValueOf, [quoted(line)])).toEqual([
+      { line: 1, patternId: 'slack-open', value: `${user}${GHP.slice(0, -1)}` },
+      { line: 1, patternId: 'github-pat', value: realGhp },
+    ]);
+  });
+
+  it('a bot token with a longer secret is one finding, under slack as before', () => {
+    const bot = botToken(26, 43);
+    expect(foundBy(scan, matchedValueOf, [quoted(bot)])).toEqual([
+      { line: 1, patternId: 'slack', value: bot.slice(0, -2) },
+    ]);
+    expect(maskCredentials(quoted(bot)).includes(bot.slice(-6))).toBe(false);
   });
 
   it('a real Azure key directly after AccountKey= and a run holding a placeholder word is reported', () => {
@@ -316,6 +376,7 @@ describe('the added patterns take nothing away from the shared catalog (#135)', 
   // catalog reports: glued before it, glued after it, spanning from one
   // credential to the next, and beside it.
   const hf = `${HF}${body(24, 37)}`;
+  const accessKeyId = `${['AK', 'IA'].join('')}${body(16, 3, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789')}`;
   const GLUED: string[] = [
     azureAfterPlaceholderRun,
     botAfterThreeGroupRun,
@@ -323,6 +384,14 @@ describe('the added patterns take nothing away from the shared catalog (#135)', 
     // A token whose open body takes the key name, then the placeholder run,
     // then the real key: the open Azure match overlaps both credentials.
     `${hf}${azureAfterPlaceholderRun}`,
+    // An added match between two credentials of the shared catalog: the first
+    // reads on into its prefix, and it reads on into the prefix of the second.
+    `${hf}${userToken(32, 47)}${HF}${body(24, 59)}`,
+    `${hf}${ghuToken(40, 61)}${HF}${body(24, 59)}`,
+    // The same with a key the Azure run takes whole: the token in front reads
+    // on into the key name, and the access key id is inside the Azure match.
+    `${hf}${AZURE_NAME}=${body(60, 4)}${accessKeyId}==`,
+    `${AZURE_NAME}=${body(60, 4)}${accessKeyId}==`,
     `${realGhp} ${azureAfterPlaceholderRun}`,
     // The open forms swallow the credential that follows them.
     `${ghuToken(36)}${realGhp}`,

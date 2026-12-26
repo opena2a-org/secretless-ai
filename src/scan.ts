@@ -721,10 +721,9 @@ interface LineCredential {
  *
  * The shared catalog (`SHARED_PATTERNS`) is run first and by itself, as
  * described below. `ADDED_PATTERNS` are run after it: a real match of one is a
- * finding of its own unless it overlaps a credential already found, so adding
+ * finding of its own unless it starts inside a credential already found, so adding
  * a pattern there never removes or renames a finding of the shared catalog.
  *
-
  * The preview (`maskCredentials`) writes one marker over a credential that two
  * patterns match parts of, named for the pattern whose span starts first: a
  * PyPI token whose body holds a Hugging Face token shape is one PyPI marker,
@@ -766,9 +765,12 @@ function lineMatches(
       found.push({ ...chosen, span });
     }
   }
-  // Then the added patterns. Each match is judged by itself and is a finding
-  // where it lies clear of every credential already found, so one that is set
-  // aside, or that runs into a credential found above, takes nothing away.
+  // Then the added patterns. Each match is judged by itself, so one that is
+  // set aside takes nothing away. A real match that starts inside a credential
+  // found above is that credential, or part of it: a bot token with a longer
+  // secret is the `slack` finding made for its first 24 characters. A real
+  // match that starts clear of them is a finding of its own, also when it runs
+  // on into the start of one, which stays the finding it was.
   for (const pattern of ADDED_PATTERNS) {
     const flags = pattern.regex.flags.includes('g') ? pattern.regex.flags : `${pattern.regex.flags}g`;
     for (const match of line.matchAll(new RegExp(pattern.regex.source, flags))) {
@@ -777,7 +779,7 @@ function lineMatches(
         suppressed.push(span);
         continue;
       }
-      if (found.some((f) => overlaps(f.span, span))) continue;
+      if (found.some((f) => f.span.from <= span.from && span.from < f.span.to)) continue;
       found.push({ pattern, match, span });
     }
   }
