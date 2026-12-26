@@ -20,7 +20,9 @@ patterns of their own (`azure-open`, `slack-open`, `github-user-to-server`,
 `@opena2a/credential-patterns`, which are unchanged: a 44-character Azure
 key and a two-group Slack token are reported as `azure` and `slack` as
 before, and a longer match that is set aside as a placeholder, or that runs
-into the next key on the line, hides no key those patterns report. A test
+into the next key on the line, hides no key those patterns report. The open
+run of an Azure, Slack or `ghu_` match stops where a next key starts, so a
+key written directly after placeholder text is matched by itself. A test
 scans each form at its minimum length, one over, well over and one under,
 and another compares the findings on lines of glued keys with the findings
 of the 57 patterns alone. New Relic `NRAK` keys are left as they were.

@@ -127,8 +127,20 @@ export const SHARED_PATTERNS: CredentialPattern[] = [
  * reach these last).
  *
  * The length in each is a floor, not a pinned length, because the vendors say
- * the lengths move.
+ * the lengths move. An open run could read on into the next key written
+ * directly after it, and one match would then cover a placeholder and a real
+ * key together; so each character of a run is taken only where the next key
+ * does not start (`AZURE_KEY_CHAR`, `SLACK_SECRET_CHAR`, `GITHUB_TOKEN_CHAR`),
+ * and the key after it is matched from its own start.
  */
+const AZURE_KEY_NAME = '(?:AccountKey|SharedAccessKey|azure[_-]?(?:storage|key|account))';
+/** A key character that does not start `<key name>=`: the run stops before a second key. */
+const AZURE_KEY_CHAR = `(?:(?!${AZURE_KEY_NAME}\\s*[=:])[a-zA-Z0-9+/])`;
+/** A secret character that does not start the `xox?-` prefix of a next token. */
+const SLACK_SECRET_CHAR = '(?:(?!xox[baprs]-)[a-zA-Z0-9])';
+/** A token character that does not start the `gh?_` prefix of a next token. */
+const GITHUB_TOKEN_CHAR = '(?:(?!gh[pousr]_)[a-zA-Z0-9])';
+
 export const ADDED_PATTERNS: CredentialPattern[] = [
   // Azure Storage account keys are 512-bit
   // (https://learn.microsoft.com/azure/storage/common/storage-account-keys-manage):
@@ -137,18 +149,18 @@ export const ADDED_PATTERNS: CredentialPattern[] = [
   // Hubs SharedAccessKey shape) does not match at all. `{43}` followed by an
   // open run matches exactly what `{43,}` would, and keeps the exact-length
   // quantifier the confidence score reads as a fixed-structure signal.
-  { id: 'azure-open', name: 'Azure Key', regex: /(?:AccountKey|SharedAccessKey|azure[_-]?(?:storage|key|account))\s*[=:]\s*[a-zA-Z0-9+/]{43}[a-zA-Z0-9+/]*={1,2}/i, envPrefix: 'AZURE_API_KEY', category: 'cloud' },
+  { id: 'azure-open', name: 'Azure Key', regex: new RegExp(`${AZURE_KEY_NAME}\\s*[=:]\\s*${AZURE_KEY_CHAR}{43}${AZURE_KEY_CHAR}*={1,2}`, 'i'), envPrefix: 'AZURE_API_KEY', category: 'cloud' },
   // Slack (https://docs.slack.dev/authentication/tokens): the last
   // dash-separated segment is the secret. User tokens issued today carry three
   // numeric groups before it and bot tokens two, so a third is optional; the
   // secret's length has changed before (32 characters for user tokens since
   // August 2016), so 24 is a floor.
-  { id: 'slack-open', name: 'Slack Token', regex: /xox[baprs]-[0-9]{10,13}-[0-9]{10,13}-(?:[0-9]{10,13}-)?[a-zA-Z0-9]{24}[a-zA-Z0-9]*/, envPrefix: 'SLACK_TOKEN', category: 'communication' },
+  { id: 'slack-open', name: 'Slack Token', regex: new RegExp(`xox[baprs]-[0-9]{10,13}-[0-9]{10,13}-(?:[0-9]{10,13}-)?${SLACK_SECRET_CHAR}{24}${SLACK_SECRET_CHAR}*`), envPrefix: 'SLACK_TOKEN', category: 'communication' },
   // GitHub App user access tokens
   // (https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-authentication-to-github#githubs-token-formats).
   // GitHub says to "plan to support tokens up to 255 characters", so 36 is a
   // floor.
-  { id: 'github-user-to-server', name: 'GitHub App User Access Token', regex: /ghu_[a-zA-Z0-9]{36}[a-zA-Z0-9]*/, envPrefix: 'GITHUB_TOKEN', category: 'developer' },
+  { id: 'github-user-to-server', name: 'GitHub App User Access Token', regex: new RegExp(`ghu_${GITHUB_TOKEN_CHAR}{36}${GITHUB_TOKEN_CHAR}*`), envPrefix: 'GITHUB_TOKEN', category: 'developer' },
   // Square access tokens: the example at
   // https://developer.squareup.com/docs/oauth-api/receive-and-manage-tokens
   // begins `EAAA` and is 64 characters; 60 after the prefix is a floor.
