@@ -19,6 +19,7 @@ The pages in this folder, in the order a new user reads them. Each line says wha
 ## How it works
 
 - [How it works](how-it-works.md): what does Secretless do (scan, migrate, gate and broker), and what are its layers, supported tools, storage backends and the things it does not cover?
+- [Cryptography inventory](cryptography-inventory.md): where does the code sign, verify, encrypt, decrypt, hash, derive a key or make random bytes, with which algorithm and parameters, what does each use protect, and does the data it produces name the algorithm?
 
 ## Use cases
 
