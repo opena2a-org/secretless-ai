@@ -25,7 +25,7 @@ import { VaultBackend } from '../backends/vault';
 import { GCPSecretManagerBackend } from '../backends/gcp-sm';
 import { needsRotation, parseExposureTime } from '../secret-exposure';
 import type { NeedsRotation } from '../secret-exposure';
-import type { RotationOutcome } from '../secret-store';
+import type { RotationOutcome, UnreadSecret } from '../secret-store';
 import { fixCommand, NAME_PLACEHOLDER, PLACEHOLDER_NAME } from '../fix-command';
 import type { FixNames } from '../fix-command';
 import { openProfileStore, profileHintLines, profilesHolding } from '../profile-hints';
@@ -644,7 +644,11 @@ export async function runSecret(args: string[], options: RunSecretOptions = {}):
       }
       const store = createStore();
       try {
-        const names = await store.listSecrets();
+        // Names, and the entries the store would not answer for. One entry
+        // that cannot be read no longer hides the others: the names that were
+        // read are listed, the ones that were not are named after them, and
+        // the exit is 1.
+        const { names, unread } = await store.listSecretNames();
         // Descriptions and metadata are read only when asked for, so a plain
         // `secret list` behaves exactly as it did before they existed.
         const annotations = long || json || app !== undefined ? store.listAnnotations() : new Map<string, SecretAnnotation>();
@@ -657,8 +661,20 @@ export async function runSecret(args: string[], options: RunSecretOptions = {}):
             filter: app === undefined ? null : { app },
             count: shown.length,
             secrets: shown.map((n) => annotationJson(n, annotations.get(n))),
+            // Present only when an entry could not be read, so the output of
+            // a listing that read everything is what it was.
+            ...(unread.length > 0 ? { notRead: unread.map((entry) => entry.name) } : {}),
           }, null, 2));
-          return 0;
+          if (unread.length > 0) console.error(unreadEntriesMessage(unread, store.backendName));
+          return unread.length > 0 ? 1 : 0;
+        }
+        if (unread.length > 0) {
+          if (shown.length > 0) {
+            console.log(`\n  ${shown.length} secret(s) read:\n`);
+            for (const n of shown) console.log(`    ${n}`);
+          }
+          console.error(unreadEntriesMessage(unread, store.backendName));
+          return 1;
         }
 
         // Scope disclosure: the store is machine-global (one backend per machine
@@ -915,6 +931,30 @@ export async function runSecret(args: string[], options: RunSecretOptions = {}):
       console.log(`         ${CLI_BARE} secret push NAME[,NAME2] --to <azure-kv|vault|gcp-sm> [--vault <name>] [--as <names>]\n`);
       return 2;
   }
+}
+
+/**
+ * What `secret list` says of the entries the store would not answer for: how
+ * many, each by name, and the store's own reason once. The reason is the
+ * first entry's error with its first line (which names that entry) left out,
+ * so a Keychain refusal reads here as it does from every other command.
+ * Names only: no value is in an entry's error.
+ */
+export function unreadEntriesMessage(unread: readonly UnreadSecret[], backendName: string): string {
+  const count = unread.length;
+  const [, ...reason] = unread[0].error.message.split('\n');
+  while (reason.length > 0 && reason[0] === '') reason.shift();
+  const lines = [
+    '',
+    `  Error: Could not read ${count} ${count === 1 ? 'entry' : 'entries'} from the ${backendName} store:`,
+    '',
+    ...unread.map((entry) => `    ${printable(entry.name)}`),
+    '',
+    `  The store would not answer for ${count === 1 ? 'it' : 'them'}. Every entry it did answer for is listed above.`,
+  ];
+  if (reason.length > 0) lines.push('', ...reason.map((line) => (line === '' || /^\s/.test(line) ? line : `  ${line}`)));
+  lines.push('');
+  return lines.join('\n');
 }
 
 /**

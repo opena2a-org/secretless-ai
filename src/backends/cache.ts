@@ -19,7 +19,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
-import type { SecretBackend, WritableSecretBackend, BackendHealth, ResolveOptions, StoreScopeLine } from './types';
+import type { SecretBackend, WritableSecretBackend, BackendHealth, ResolveOptions, StoreScopeLine, KeyListing } from './types';
 
 const CACHE_FILENAME = '.secret-cache';
 const SALT_FILE = '.salt';
@@ -191,6 +191,9 @@ export class CachedBackend implements WritableSecretBackend {
   ) {
     this.inner = inner;
     this.name = `cached(${inner.name})`;
+    if (typeof inner.listEntryKeys === 'function') {
+      this.listEntryKeys = (prefix) => inner.listEntryKeys!(prefix);
+    }
     this.ttlMs = options?.ttlMs ?? 5 * 60 * 1000; // default 5 minutes
     this.writerStamp = options?.writerStamp ?? WRITER_STAMP;
     this.scope = options?.scope || cacheScope(inner);
@@ -358,6 +361,13 @@ export class CachedBackend implements WritableSecretBackend {
   async healthCheck(): Promise<BackendHealth> {
     return this.inner.healthCheck();
   }
+
+  /**
+   * Names are asked of the store itself, never of the cache: the cache holds
+   * values, and a listing of names needs none. Present only when the store
+   * can list its keys (see the constructor).
+   */
+  listEntryKeys?: (prefix: string) => Promise<KeyListing>;
 
   /** Clear the entire cache. */
   clearCache(): void {

@@ -131,6 +131,28 @@ secretless-ai secret set DEMO_WORD
 
 `secretless-ai backend` prints the backend in use and why it was chosen.
 
+## Over SSH on macOS
+
+A command that reads or writes a stored secret (`secret set`, `secret get`, `secret list`, `secret rm`, `run`, `env`, `verify`, `backend list`) stops with `User interaction is not allowed` and, under it, the line `You are signed in over SSH: macOS does not let a remote shell use the login keychain until it is unlocked in that shell.`
+
+That is the cause. The login keychain is unlocked for the session at the Mac's own screen, and a shell that came in over SSH is a different session: macOS cannot show it the unlock dialog, so it refuses. Secretless reads the remote sign-in from `SSH_CONNECTION`, `SSH_TTY` or `SSH_CLIENT`, which a tmux or screen session started from that shell still carries. Where none of them is set, the first line says the keychain is locked and the rest of the message is the same. The message prints the one command that unlocks the keychain from that same shell:
+
+```bash
+security unlock-keychain ~/Library/Keychains/login.keychain-db
+```
+
+It asks for the Mac's login password. You type it into the terminal and it goes to macOS; Secretless does not ask for it, read it or store it, and never runs this command for you. Then run the same `secretless-ai` command again. When the default keychain is not the login keychain, the message names the path `security default-keychain` returns in place of this one.
+
+`secret list` asks the keychain for names and never for a value. Where one entry cannot be read it lists the others, names the entry it could not read, and exits 1 with the count. `secretless-ai doctor` reports the same case as `signed in over SSH and the login keychain does not answer`, with the same command.
+
+The second way out keeps the keychain out of it:
+
+```bash
+secretless-ai backend set local
+```
+
+After it, new entries go to the AES-256-GCM encrypted file. Entries already in the keychain stay there until `secretless-ai migrate --from keychain --to local`, which has to read them and so needs the keychain unlocked once. It changes where every later secret is stored, so it is not the first step for one refused command.
+
 ## A stored secret is empty in a new terminal
 
 `secret set` leaves your shell profile as it is when the value is piped in, when its question is answered no, or when `--no-shell-hook` is given. With the value piped in, it prints:

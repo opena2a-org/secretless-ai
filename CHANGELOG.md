@@ -2,6 +2,39 @@
 
 ## [Unreleased]
 
+**When the macOS Keychain refuses because the person is signed in over SSH,
+the command says so and gives the one command that unlocks it.** Measured on
+0.23.0 over SSH inside tmux, `secret set` ended with `User interaction is not
+allowed` and advice to "unlock the login keychain", and `secret list` stopped
+at the first entry with `security exit status: 36`; neither named the remote
+sign-in or the command to run. Where `security` answers "User interaction is
+not allowed" (its exit status 36, or that text), the cause now starts with
+`You are signed in over SSH: macOS does not let a remote shell use the login
+keychain until it is unlocked in that shell.` when `SSH_CONNECTION`, `SSH_TTY`
+or `SSH_CLIENT` is set, and with a line about a locked keychain when none is.
+Under it, on a line of its own, is
+`security unlock-keychain ~/Library/Keychains/login.keychain-db`, or the path
+`security default-keychain` returns when that is another keychain, with the
+note that it asks for the Mac's login password, typed into the terminal and
+never read or stored by secretless-ai, and that the same command is then run
+again. `backend set local` stays as the second advice and says what it
+changes: new entries go to the encrypted file, and entries already in the
+Keychain stay there until `migrate`. One function builds the text, and
+`secret set`, `secret get`, `secret list`, `secret rm`, `run`, `env`, `verify`
+and `backend list` all print it. `secret rm` over a refusing Keychain said
+`Secret not found` while the entry stayed stored; it now gives the refusal.
+`secret list` asks the macOS Keychain for each entry's attributes and never
+for a value, and on either keychain backend it goes on past an entry that
+cannot be read: it lists the others, names the ones not read, and exits 1 with
+their count (`--json` adds a `notRead` array in that case only). `doctor`
+reports "signed in over SSH and the login keychain does not answer" with the
+same command; its health value and exit code are unchanged. secretless-ai
+never runs the unlock command and never asks for the password. Which backend
+is chosen, where entries are stored, their names, the exit codes of commands
+that succeed and telemetry are unchanged; no telemetry event carries an error
+class, so no count leaves the machine. `docs/troubleshooting.md` has a section
+"Over SSH on macOS" with the command and why.
+
 **The repository carries an inventory of every cryptographic use in its code.**
 `node scripts/generate-cbom.mjs` reads the source with the TypeScript parser
 and lists every call into the platform crypto module and into a crypto

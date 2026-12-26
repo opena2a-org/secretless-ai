@@ -304,7 +304,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/cache.ts:207:26",
+      "bom-ref": "crypto:src/backends/cache.ts:210:26",
       "name": "scrypt",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -321,7 +321,7 @@
         "occurrences": [
           {
             "location": "src/backends/cache.ts",
-            "line": 207,
+            "line": 210,
             "offset": 26,
             "symbol": "CachedBackend.constructor",
             "additionalContext": "scryptSync"
@@ -361,7 +361,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/cache.ts:475:16",
+      "bom-ref": "crypto:src/backends/cache.ts:485:16",
       "name": "platform random generator",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -378,7 +378,7 @@
         "occurrences": [
           {
             "location": "src/backends/cache.ts",
-            "line": 475,
+            "line": 485,
             "offset": 16,
             "symbol": "CachedBackend.encrypt",
             "additionalContext": "randomBytes"
@@ -418,7 +418,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/cache.ts:476:20",
+      "bom-ref": "crypto:src/backends/cache.ts:486:20",
       "name": "AES-256-GCM",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -437,7 +437,7 @@
         "occurrences": [
           {
             "location": "src/backends/cache.ts",
-            "line": 476,
+            "line": 486,
             "offset": 20,
             "symbol": "CachedBackend.encrypt",
             "additionalContext": "createCipheriv"
@@ -477,7 +477,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/cache.ts:486:22",
+      "bom-ref": "crypto:src/backends/cache.ts:496:22",
       "name": "AES-256-GCM",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -496,7 +496,7 @@
         "occurrences": [
           {
             "location": "src/backends/cache.ts",
-            "line": 486,
+            "line": 496,
             "offset": 22,
             "symbol": "CachedBackend.decrypt",
             "additionalContext": "createDecipheriv"
@@ -5721,10 +5721,10 @@
         "crypto:src/backends/cache.ts:69:10",
         "crypto:src/backends/cache.ts:116:20",
         "crypto:src/backends/cache.ts:159:16",
-        "crypto:src/backends/cache.ts:207:26",
-        "crypto:src/backends/cache.ts:475:16",
-        "crypto:src/backends/cache.ts:476:20",
-        "crypto:src/backends/cache.ts:486:22",
+        "crypto:src/backends/cache.ts:210:26",
+        "crypto:src/backends/cache.ts:485:16",
+        "crypto:src/backends/cache.ts:486:20",
+        "crypto:src/backends/cache.ts:496:22",
         "crypto:src/backends/gcp-sm.ts:299:36",
         "crypto:src/backends/gcp-sm.ts:359:55",
         "crypto:src/backends/gcp-sm.ts:675:18",

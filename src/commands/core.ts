@@ -11,7 +11,7 @@ import { status, protection, USER_SETTINGS_PATH, type HookScript } from '../stat
 import { verify, type VerifyResult } from '../verify';
 import type { TranscriptNotRead } from '../transcript';
 import { toolDisplayName, toolEnforcement, AIDER_IGNORE_FILE, type AITool, type Enforcement } from '../detect';
-import { doctor, quickDiagnosis, fixProfiles, noKeysFinding, type StoreCount } from '../doctor';
+import { doctor, quickDiagnosis, fixProfiles, noKeysFinding, remoteKeychainFinding, type StoreCount } from '../doctor';
 import { SecretStore } from '../secret-store';
 import { describeUnsupportedBackend, notReadLine, UnsupportedBackendError, readConfiguredBackend, resolveBackendType, unsupportedBackend, type SelectableBackendType, type UnsupportedBackend } from '../backends/config';
 import { effectiveBackendName } from '../backends/factory';
@@ -2615,6 +2615,11 @@ export async function runDoctor(autoFix: boolean): Promise<number> {
   // list` would show (#418).
   const store = result.health === 'empty' ? await countStoredSecrets() : undefined;
   const findings = result.findings.map((f) => (f.kind === 'no-keys' ? noKeysFinding(store) : f));
+  // A remote sign-in whose login keychain does not answer is reported with
+  // the command that unlocks it. It is printed with the findings and changes
+  // neither the health value nor the exit code.
+  const remoteKeychain = remoteKeychainFinding();
+  if (remoteKeychain) findings.push(remoteKeychain);
 
   // Platform & shell
   console.log(`  Platform: ${result.platform}`);
