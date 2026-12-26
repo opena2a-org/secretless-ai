@@ -9,7 +9,14 @@
  *   assertion  the identity the broker signs its own assertions under
  *   providers  the identity providers a grant can be resolved through
  *   bindings   which grant maps to which resource, what an agent must present for it, and,
- *              when the binding lists `fields`, which fields of the answer the agent may read
+ *              when the binding lists `fields` or names `labels`, which fields of the answer the
+ *              agent may read
+ *
+ * A fifth section, `labelMaps`, is optional. It names the label maps a binding's `labels` are
+ * read with: for each upstream, a file beside the grant file that gives each field of that
+ * upstream's answer its label (./answer-labels). Each map is read and checked whole here, before
+ * the bindings are, and one that is refused refuses the load: the broker never reads an answer
+ * with part of a map.
  *
  * WHAT THIS LOADER DECIDES, AND WHAT IT DOES NOT. `bindings` is handed to
  * `new GrantPolicy(...)` exactly as parsed. That constructor is the one place a binding is
@@ -42,6 +49,7 @@ import { EXCHANGE_ADAPTERS } from './cpi/adapters';
 import { brokerPublicJwk, type BrokerSigningKey } from './cpi/assertion';
 import type { ProviderRegistry } from './cpi/types';
 import { parseJsonRefusingDuplicates } from './strict-json';
+import { parseLabelMap, type LabelMap } from './answer-labels';
 import { nearestMatch } from '../near-miss';
 
 /** Where the broker keeps its assertion signing key when the grant file names no `keyFile`. */
@@ -65,6 +73,8 @@ export interface GrantConfig {
   tokenEndpoints: ReadonlyMap<string, string>;
   bindingCount: number;
   providerCount: number;
+  /** How many label maps the file's `labelMaps` names. Each was read and checked. */
+  labelMapCount: number;
   /** The private key the broker signs assertions with. Never leaves the broker. */
   assertionKeyFile: string;
   /** The public half as a JWK, for the operator to register with each identity provider. */
@@ -103,7 +113,19 @@ export function publicJwkMembers(jwk: Record<string, unknown>): Record<string, s
   return out;
 }
 
-const ENVELOPE_KEYS = new Set(['version', 'trust', 'assertion', 'providers', 'bindings']);
+const ENVELOPE_KEYS = new Set(['version', 'trust', 'assertion', 'providers', 'bindings', 'labelMaps']);
+
+/** The sections a grant file may leave out. */
+const OPTIONAL_ENVELOPE_KEYS = new Set(['version', 'labelMaps']);
+
+/** The name of an upstream under `labelMaps`: the name its bindings write in `labelMap`. */
+const UPSTREAM_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+
+/** The name of a label map's file: a file beside the grant file, so a name with no directory. */
+const LABEL_MAP_FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
+/** The largest label map file read. */
+const MAX_LABEL_MAP_BYTES = 1024 * 1024;
 const TRUST_KEYS = new Set(['trustedIssuers', 'publicKeys', 'crl']);
 const PUBLIC_KEY_KEYS = new Set(['algorithm', 'publicKeyHex', 'keyId']);
 const CRL_KEYS = new Set(['entries']);
@@ -206,8 +228,11 @@ export async function loadGrantConfig(
         `array is accepted and denies every grant.`,
       );
     }
+    // Every label map is read and checked before a binding is, so a binding names a map that
+    // was accepted whole or the load is refused.
+    const labelMaps = await readLabelMaps(root.labelMaps, path.dirname(path.resolve(file)));
     // The one write path to the bindings. See the file header.
-    const policy = new GrantPolicy(root.bindings);
+    const policy = new GrantPolicy(root.bindings, { labelMaps });
 
     // Only now, with the whole file accepted, is anything written.
     if (readOnly && !fs.existsSync(assertion.keyFile)) {
@@ -245,6 +270,7 @@ export async function loadGrantConfig(
       tokenEndpoints: new Map([...entries].map(([id, entry]) => [id, entry.tokenEndpoint])),
       bindingCount: policy.size,
       providerCount: entries.size,
+      labelMapCount: labelMaps.size,
       assertionKeyFile: assertion.keyFile,
       assertionPublicKeyFile: publicKeyFile,
       assertionKeyCreated: key.created,
@@ -275,7 +301,72 @@ function installationFault(file: string, detail: string): InstallationFault {
 }
 
 function sectionList(): string {
-  return [...ENVELOPE_KEYS].filter((k) => k !== 'version').join(', ');
+  return [...ENVELOPE_KEYS].filter((k) => !OPTIONAL_ENVELOPE_KEYS.has(k)).join(', ');
+}
+
+/**
+ * The `labelMaps` section: for each upstream, the label map in the file it names, read and
+ * checked whole. A file is named beside the grant file, and one that is absent, too large, not
+ * JSON, or holds a pattern or a label this build cannot apply is refused here by name.
+ */
+async function readLabelMaps(raw: unknown, baseDir: string): Promise<Map<string, LabelMap>> {
+  const maps = new Map<string, LabelMap>();
+  if (raw === undefined) return maps;
+  if (!isRecord(raw)) {
+    throw new Error(
+      `labelMaps must be an object mapping an upstream's name to its label map file, e.g. ` +
+      `{ "orders-api": "orders-api.labels.json" }, not ${describe(raw)}. Omit it when no binding ` +
+      `names labels.`,
+    );
+  }
+  for (const [name, fileName] of Object.entries(raw)) {
+    const label = `labelMaps[${JSON.stringify(name)}]`;
+    if (!UPSTREAM_NAME.test(name)) {
+      throw new Error(
+        `${label}: an upstream's name is lowercase letters, digits, ".", "_" and "-", starting ` +
+        `with a letter or a digit, 64 characters at most. A binding writes this name in labelMap.`,
+      );
+    }
+    if (typeof fileName !== 'string' || !LABEL_MAP_FILE_NAME.test(fileName)) {
+      throw new Error(
+        `${label}: must be the name of a file beside the grant file, such as ` +
+        `"orders-api.labels.json", not ${describe(fileName)}. A name with a directory in it is ` +
+        `refused: the map is kept with the grants it is read under.`,
+      );
+    }
+    const mapFile = path.join(baseDir, fileName);
+    let text: string;
+    try {
+      if (fs.statSync(mapFile).size > MAX_LABEL_MAP_BYTES) {
+        throw new Error(`is larger than ${MAX_LABEL_MAP_BYTES} bytes`);
+      }
+      text = fs.readFileSync(mapFile, 'utf-8');
+    } catch (err) {
+      const why = (err as NodeJS.ErrnoException).code === 'ENOENT'
+        ? 'does not exist'
+        : err instanceof Error && err.message.startsWith('is larger') ? err.message : 'cannot be read';
+      throw new Error(
+        `${label}: the label map ${mapFile} ${why}. A map that was named and cannot be read is ` +
+        `not the same as none: every binding that names it would withhold every value.`,
+      );
+    }
+    const parsed = await parseJsonRefusingDuplicates(text);
+    if (!parsed.ok) {
+      if (parsed.reason === 'scanner-unavailable') throw installationFault(mapFile, parsed.detail);
+      throw new Error(
+        parsed.reason === 'duplicate-member'
+          ? `${label}: the label map ${mapFile} has a duplicate member "${parsed.member}". ` +
+            `Remove the duplicate and keep the one you meant.`
+          : `${label}: the label map ${mapFile} is not a single well-formed JSON value.`,
+      );
+    }
+    try {
+      maps.set(name, parseLabelMap(parsed.value));
+    } catch (err) {
+      throw new Error(`${label}: the label map ${mapFile}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return maps;
 }
 
 /** The `trust` section, rebuilt as the anchors the ATX verifier checks against. */

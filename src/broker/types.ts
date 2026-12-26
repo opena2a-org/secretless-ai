@@ -129,9 +129,9 @@ export const GRANT_AUDIT_REASONS = [
   'operation-not-canonical',
   // The operation was handed to the downstream caller, and the call failed.
   'downstream-error',
-  // The binding lists the fields an agent may read, and the downstream's answer could not be read
-  // field by field: it was not JSON, or not JSON within the broker's bounds. The operation ran;
-  // nothing of its answer was returned.
+  // The binding lists the fields an agent may read, or names the labels it may read, and the
+  // downstream's answer could not be read field by field: it was not JSON, or not JSON within the
+  // broker's bounds. The operation ran; nothing of its answer was returned.
   'answer-unreadable',
   // The operation ran, by the CPI mode that resolved its credential.
   'resolved-retrieve',
@@ -261,6 +261,23 @@ export interface AuditEntry {
    * and on any denial.
    */
   replacedValues?: number;
+  /**
+   * The name of the label map the downstream's answer was read with, under a binding that names
+   * the labels an agent may read: the upstream's name under the grant file's `labelMaps`. Absent
+   * when the binding names no labels, and on any denial.
+   */
+  upstream?: string;
+  /**
+   * By label, how many values of that answer were served to the agent and how many were withheld.
+   * Labels are the operator's words from the label map, in the order of their names. Counts only:
+   * no value, no stand-in, no member name and no path is written. Present with `upstream`.
+   */
+  labelCounts?: Record<string, { served: number; withheld: number }>;
+  /**
+   * How many values of that answer no pattern of the label map labels. Each was withheld.
+   * Present with `upstream`.
+   */
+  unlabelled?: number;
 }
 
 /** An audit entry as a writer hands it to `AuditLogger.log`: its reason is a code. */

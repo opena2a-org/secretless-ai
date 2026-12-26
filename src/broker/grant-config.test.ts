@@ -304,6 +304,89 @@ describe('loadGrantConfig', () => {
         .toContain('Grant binding "grant://orders-db": unknown field "feilds" (did you mean "fields"?)');
     });
 
+    describe('that name labels, with a label map beside the grant file', () => {
+      const PATTERNS = [
+        { path: 'items[].id', label: 'public' },
+        { path: 'items[].customer.*', label: 'contact' },
+      ];
+      const writeMap = (content: unknown, name = 'orders-api.labels.json'): void => {
+        fs.writeFileSync(path.join(dir, name), typeof content === 'string' ? content : JSON.stringify(content, null, 2));
+      };
+      /** A grant file whose binding names the label `public` of the map `orders-api`. */
+      const labelled = (c: Record<string, any>): void => {
+        c.labelMaps = { 'orders-api': 'orders-api.labels.json' };
+        c.bindings[0].labels = ['public'];
+        c.bindings[0].labelMap = 'orders-api';
+      };
+
+      it('loads the map the binding names, and GrantPolicy holds it for the grant', async () => {
+        writeMap({ version: 1, patterns: PATTERNS });
+        const content = validContent();
+        labelled(content);
+        const loaded = await loadGrantConfig(write(content));
+        expect(loaded.labelMapCount).toBe(1);
+        expect(loaded.policy.bindingsFor('orders-idp')[0]).toMatchObject({ labels: ['public'], labelMap: 'orders-api' });
+        expect([...loaded.policy.labelMapFor('grant://orders-db')!.labels].sort()).toEqual(['contact', 'public']);
+      });
+
+      it('a file with no labelMaps loads as before, with no map', async () => {
+        const loaded = await loadGrantConfig(write(validContent()));
+        expect(loaded.labelMapCount).toBe(0);
+        expect(loaded.policy.labelMapFor('grant://orders-db')).toBeUndefined();
+      });
+
+      it('refuses a binding that carries labels and a field list together', async () => {
+        writeMap({ patterns: PATTERNS });
+        expect(await refusal((c) => { labelled(c); c.bindings[0].fields = ['items[].id']; }))
+          .toContain('Grant binding "grant://orders-db": carries both fields and labels.');
+      });
+
+      it('checks the map before it is used: one it cannot apply refuses the load, and no key is created', async () => {
+        writeMap({ patterns: [...PATTERNS, { path: 'items[*].total', label: 'amount' }] });
+        const message = await refusal(labelled);
+        expect(message).toContain(`labelMaps["orders-api"]: the label map ${path.join(dir, 'orders-api.labels.json')}: `);
+        expect(message).toContain('patterns[2]: path is "items[*].total", which is not a path this build reads');
+        expect(fs.existsSync(path.join(dir, 'assertion.key'))).toBe(false);
+
+        writeMap({ patterns: [{ path: 'items[].id', label: 'public' }, { path: 'items[].id', label: 'contact' }] });
+        expect(await refusal(labelled)).toContain('the path "items[].id" is written twice');
+
+        writeMap('{ "patterns": [');
+        expect(await refusal(labelled)).toContain('is not a single well-formed JSON value');
+
+        writeMap('{ "patterns": [], "patterns": [] }');
+        expect(await refusal(labelled)).toContain('has a duplicate member "patterns"');
+      });
+
+      it('refuses a map file that is absent, a name with a directory in it, and an upstream name it cannot write', async () => {
+        expect(await refusal(labelled)).toContain(`the label map ${path.join(dir, 'orders-api.labels.json')} does not exist`);
+        for (const name of ['../orders-api.labels.json', 'maps/orders.json', '/etc/hosts', '', '.hidden', 7, null, ['a']]) {
+          expect(await refusal((c) => { labelled(c); c.labelMaps['orders-api'] = name; }), String(name))
+            .toContain('labelMaps["orders-api"]: must be the name of a file beside the grant file');
+        }
+        expect(await refusal((c) => { c.labelMaps = { 'Orders API': 'orders-api.labels.json' }; }))
+          .toContain('labelMaps["Orders API"]: an upstream\'s name is lowercase letters');
+        expect(await refusal((c) => { c.labelMaps = ['orders-api.labels.json']; }))
+          .toContain('labelMaps must be an object mapping an upstream\'s name to its label map file');
+      });
+
+      it('refuses a label the map does not give, and a map the file does not name', async () => {
+        writeMap({ patterns: PATTERNS });
+        expect(await refusal((c) => { labelled(c); c.bindings[0].labels = ['public', 'credential']; }))
+          .toContain('no pattern of the label map "orders-api" gives that label');
+        expect(await refusal((c) => { labelled(c); c.bindings[0].labelMap = 'billing-api'; }))
+          .toContain('labelMap "billing-api" is not a label map that was loaded');
+        expect(await refusal((c) => { c.bindings[0].labels = ['public']; c.bindings[0].labelMap = 'orders-api'; }))
+          .toContain('labelMap "orders-api" is not a label map that was loaded');
+      });
+
+      it('checks a map no binding names too', async () => {
+        writeMap({ patterns: [{ path: 'id', label: 'Public' }] });
+        expect(await refusal((c) => { c.labelMaps = { 'orders-api': 'orders-api.labels.json' }; }))
+          .toContain('label is "Public", which is not a label');
+      });
+    });
+
     it('must be an array', async () => {
       const message = await refusal((c) => { c.bindings = { 'grant://orders-db': c.bindings[0] }; });
       expect(message).toContain('bindings must be an array of grant bindings, not an object');

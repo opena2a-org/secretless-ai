@@ -7,7 +7,9 @@
  * so a proxied call is verified, decided, audited and run in the worker exactly as a grant is.
  * That includes the binding's field list: when the grant names the fields an agent may read, the
  * resolver replaces every other value of the answer before this route sees it (./answer-fields),
- * so the route has no unfiltered answer to send.
+ * so the route has no unfiltered answer to send. A binding that names labels is read the same
+ * way, by the label its map gives each field (./answer-labels), and the resolver writes the
+ * record of that read.
  *
  * This file holds the two parts of that translation that are not HTTP handling: reading the
  * grant and the operation out of the request URL, and reading the agent's credential from the

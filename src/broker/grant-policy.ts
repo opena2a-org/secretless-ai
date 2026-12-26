@@ -34,6 +34,7 @@ import type { GrantPolicyDenial } from './types';
 import { isGrantRef } from '../grant';
 import { nearestMatch } from '../near-miss';
 import { fieldPathFault } from './answer-fields';
+import { labelFault, type LabelMap } from './answer-labels';
 
 export interface GrantMatch {
   /**
@@ -87,6 +88,27 @@ export interface GrantBinding {
    * it.
    */
   fields?: readonly string[];
+  /**
+   * The labels of data the agent may read, in place of `fields`: a value of the answer is served
+   * when the label map named by `labelMap` gives it one of these labels, and reaches the agent as
+   * a stand-in otherwise. A value the map gives no label is withheld under every binding (see
+   * ./answer-labels). A binding carries `fields` or `labels`, never both.
+   */
+  labels?: readonly string[];
+  /** The label map the answer is read with: its name under `labelMaps`. Set with `labels`. */
+  labelMap?: string;
+  /**
+   * What a stand-in holds for a withheld value that has a label: `label`, the label alone, or
+   * `token`, the label and a keyed token that is the same for equal values within one answer.
+   * Absent: `label`.
+   */
+  standIn?: 'label' | 'token';
+}
+
+/** What a policy is loaded with besides its bindings. */
+export interface GrantPolicyOptions {
+  /** The label maps a binding may name in `labelMap`, by name. */
+  labelMaps?: ReadonlyMap<string, LabelMap>;
 }
 
 export interface GrantEvaluation {
@@ -127,11 +149,14 @@ const OASB_RANK: ReadonlyMap<string, number> = new Map([
   ['L3', 3],
 ]);
 
-/** The four keys a grant binding may carry, mirroring `GrantBinding`. */
-const KNOWN_BINDING_KEYS = new Set(['grant', 'match', 'resolve', 'fields']);
+/** The seven keys a grant binding may carry, mirroring `GrantBinding`. */
+const KNOWN_BINDING_KEYS = new Set(['grant', 'match', 'resolve', 'fields', 'labels', 'labelMap', 'standIn']);
 
 /** The most paths a binding's `fields` may list. */
 const MAX_FIELD_PATHS = 256;
+
+/** The most labels a binding's `labels` may name. */
+const MAX_BINDING_LABELS = 64;
 
 /**
  * The five predicate names of the `match` grammar, mirroring `GrantMatch`.
@@ -186,6 +211,7 @@ export { MAX_GRANT_TTL_SECONDS };
 
 export class GrantPolicy {
   private readonly bindings: readonly GrantBinding[];
+  private readonly labelMaps: ReadonlyMap<string, LabelMap>;
 
   /**
    * Load grant bindings. Every binding is validated here and REFUSED if this build cannot
@@ -200,7 +226,11 @@ export class GrantPolicy {
    * Each binding is RECONSTRUCTED rather than stored by reference, so a caller that mutates its
    * own object after this returns cannot alter a loaded policy from outside the class.
    */
-  constructor(bindings: readonly unknown[] = []) {
+  constructor(bindings: readonly unknown[] = [], options: GrantPolicyOptions = {}) {
+    // A copy, so a map added to the caller's own after this returns is not one a binding was
+    // checked against.
+    const labelMaps = new Map(options.labelMaps ?? []);
+    this.labelMaps = labelMaps;
     const seen = new Set<string>();
     // Spread first. `Array.prototype.map` SKIPS holes in a sparse array while `find` does not,
     // so `new Array(3)` — or a trailing elision — produced a policy whose `size` counted three
@@ -210,7 +240,7 @@ export class GrantPolicy {
     // and an appended binding never passes `validateGrantBinding` — so an unrankable floor could
     // reach `evaluate()`, where `parseOasbFloor` returns undefined and `1 < undefined` is false:
     // the exact fail-open this class exists to close, re-entered through the back of the array.
-    this.bindings = Object.freeze([...bindings].map((b) => validateGrantBinding(b, seen)));
+    this.bindings = Object.freeze([...bindings].map((b) => validateGrantBinding(b, seen, labelMaps)));
   }
 
   get size(): number {
@@ -228,8 +258,8 @@ export class GrantPolicy {
 
   /**
    * Copies of the bindings that resolve through `providerId` (`resolve.providerId`), in the
-   * order they were loaded. Each is a new object with its own `match`, `resolve` and `fields`,
-   * so a caller that changes one changes nothing this class decides on.
+   * order they were loaded. Each is a new object with its own `match`, `resolve`, `fields` and
+   * `labels`, so a caller that changes one changes nothing this class decides on.
    */
   bindingsFor(providerId: string): GrantBinding[] {
     return this.bindings
@@ -239,7 +269,18 @@ export class GrantPolicy {
         match: { ...b.match },
         resolve: { ...b.resolve },
         ...(b.fields === undefined ? {} : { fields: [...b.fields] }),
+        ...(b.labels === undefined ? {} : { labels: [...b.labels], labelMap: b.labelMap }),
+        ...(b.standIn === undefined ? {} : { standIn: b.standIn }),
       }));
+  }
+
+  /**
+   * The label map the answer of `grant` is read with: the one its binding names in `labelMap`.
+   * Undefined when no binding governs the grant, or its binding names no labels.
+   */
+  labelMapFor(grant: string): LabelMap | undefined {
+    const name = this.bindings.find((b) => b.grant === grant)?.labelMap;
+    return name === undefined ? undefined : this.labelMaps.get(name);
   }
 
   /**
@@ -481,7 +522,11 @@ function checkKeys(
  * `evaluate()` resolves a grant by `find`, so the FIRST binding for a name wins and every later
  * one is silently dead — including a stricter one written to replace it.
  */
-function validateGrantBinding(raw: unknown, seen: Set<string>): GrantBinding {
+function validateGrantBinding(
+  raw: unknown,
+  seen: Set<string>,
+  labelMaps: ReadonlyMap<string, LabelMap>,
+): GrantBinding {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('Grant binding must be an object');
   }
@@ -524,6 +569,7 @@ function validateGrantBinding(raw: unknown, seen: Set<string>): GrantBinding {
   const match = validateGrantMatch(label, b.match as Record<string, unknown>);
   const resolve = validateResourceBinding(label, b.resolve as Record<string, unknown>);
   const fields = validateFields(label, b.fields); // Read once. See the note on minTrustLevel.
+  const byLabel = validateLabels(label, b, fields !== undefined, labelMaps);
 
   // Reconstructed, not spread: a shallow copy would leave `match` and `resolve` as the caller's
   // own objects, so deleting a predicate from one after loading would widen a live policy with
@@ -537,14 +583,116 @@ function validateGrantBinding(raw: unknown, seen: Set<string>): GrantBinding {
   // than a security boundary — but the footgun is on the return value of a published method,
   // costs one call to remove, and `GrantEvaluation.binding` gives a consumer no hint it is live.
   //
-  // `fields` is set only when the binding carries it, so a binding without a list is the object
-  // it was before the member existed.
+  // `fields` and the three members of a binding by label are set only when the binding carries
+  // them, so a binding without them is the object it was before the members existed.
   return Object.freeze({
     grant,
     match: Object.freeze(match),
     resolve: Object.freeze(resolve),
     ...(fields === undefined ? {} : { fields }),
+    ...(byLabel ?? {}),
   });
+}
+
+/**
+ * Validate the members of a binding that reads by label: `labels`, `labelMap` and `standIn`.
+ * Undefined when the binding carries none of them.
+ *
+ * `labels` beside `fields` is refused, and so is every shape that is not a list of labels the
+ * named map gives: a binding whose labels failed to load would return the downstream's whole
+ * answer under a binding its operator wrote to withhold most of it.
+ */
+function validateLabels(
+  label: string,
+  b: Record<string, unknown>,
+  hasFields: boolean,
+  labelMaps: ReadonlyMap<string, LabelMap>,
+): Pick<GrantBinding, 'labels' | 'labelMap' | 'standIn'> | undefined {
+  // Read once each. See the note on minTrustLevel.
+  const rawLabels = b.labels;
+  const rawMap = b.labelMap;
+  const rawStandIn = b.standIn;
+  if (rawLabels === undefined && rawMap === undefined && rawStandIn === undefined) return undefined;
+
+  if (rawLabels !== undefined && hasFields) {
+    throw new Error(
+      `${label}: carries both fields and labels. Each says which values of the answer the agent ` +
+      `may read, fields by path and labels by kind of data, and with both the binding would say ` +
+      `two things about one answer. Keep one of them.`,
+    );
+  }
+  if (rawLabels === undefined) {
+    const lone = rawMap !== undefined ? 'labelMap' : 'standIn';
+    throw new Error(
+      `${label}: ${lone} is read only with labels, the list of labels the agent may read. Add ` +
+      `labels, or remove ${lone}.`,
+    );
+  }
+  if (!Array.isArray(rawLabels)) {
+    throw new Error(
+      `${label}: labels must be an array of labels, such as ["public", "contact"], not ` +
+      `${describe(rawLabels)}. Omit labels to return the answer as the downstream gave it.`,
+    );
+  }
+  // Spread first, so a hole is read as `undefined` and refused below. See the constructor.
+  const labels = [...(rawLabels as unknown[])];
+  if (labels.length === 0) {
+    throw new Error(
+      `${label}: labels is an empty list. It reads two ways, "no label may be read" and "no ` +
+      `list", and this build does not choose between them. Omit labels to return the answer as ` +
+      `the downstream gave it, or name the labels the agent may read.`,
+    );
+  }
+  if (labels.length > MAX_BINDING_LABELS) {
+    throw new Error(`${label}: labels names ${labels.length} labels; it may name at most ${MAX_BINDING_LABELS}.`);
+  }
+
+  if (typeof rawMap !== 'string' || rawMap === '') {
+    throw new Error(
+      `${label}: labelMap must be the name of a label map under the grant file's labelMaps, not ` +
+      `${describe(rawMap)}. Labels say what the agent may read, and the map says which field of ` +
+      `the answer has which label: without a map every value would be withheld.`,
+    );
+  }
+  const map = labelMaps.get(rawMap);
+  if (!map) {
+    throw new Error(
+      `${label}: labelMap ${describe(rawMap)} is not a label map that was loaded. Name the map ` +
+      `and its file under labelMaps in the grant file, and write the same name here.`,
+    );
+  }
+
+  const seen = new Set<string>();
+  labels.forEach((word, index) => {
+    const fault = labelFault(word);
+    if (fault !== undefined) {
+      throw new Error(`${label}: labels[${index}] is ${describe(word)}, which is not a label: ${fault}.`);
+    }
+    if (seen.has(word as string)) {
+      throw new Error(`${label}: labels names ${describe(word)} twice. Name each label once.`);
+    }
+    seen.add(word as string);
+    if (!map.labels.has(word as string)) {
+      throw new Error(
+        `${label}: labels[${index}] is ${describe(word)}, and no pattern of the label map ` +
+        `${describe(rawMap)} gives that label, so nothing would be served under it. A label the ` +
+        `map does not know is refused rather than ignored: check its spelling in both files.`,
+      );
+    }
+  });
+
+  if (rawStandIn !== undefined && rawStandIn !== 'label' && rawStandIn !== 'token') {
+    throw new Error(
+      `${label}: standIn must be "label" or "token", not ${describe(rawStandIn)}. "label" puts ` +
+      `the label alone in place of a withheld value; "token" adds a keyed token that is the ` +
+      `same for equal values within one answer. Omit it for "label".`,
+    );
+  }
+  return {
+    labels: Object.freeze(labels as string[]),
+    labelMap: rawMap,
+    ...(rawStandIn === undefined ? {} : { standIn: rawStandIn }),
+  };
 }
 
 /**

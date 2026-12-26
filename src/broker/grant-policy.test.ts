@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { GrantPolicy, MAX_GRANT_TTL_SECONDS, type GrantBinding } from './grant-policy';
+import { parseLabelMap } from './answer-labels';
 import type { ResolutionContext } from '@opena2a/atx-verify' with { 'resolution-mode': 'import' };
 
 const CTX: ResolutionContext = {
@@ -1020,5 +1021,110 @@ describe('GrantPolicy: fields, the paths of the answer an agent may read', () =>
     const [copy] = policy.bindingsFor('orders-idp');
     (copy.fields as string[]).push('total');
     expect(policy.bindingsFor('orders-idp')[0].fields).toEqual(['id']);
+  });
+});
+
+describe('GrantPolicy: labels, the kinds of data an agent may read', () => {
+  const ordersMap = parseLabelMap({
+    patterns: [
+      { path: 'items[].id', label: 'public' },
+      { path: 'items[].customer.*', label: 'contact' },
+    ],
+  });
+  const labelMaps = new Map([['orders-api', ordersMap]]);
+  const byLabel = (overrides: Record<string, unknown> = {}) =>
+    binding({ labels: ['public'], labelMap: 'orders-api', ...overrides });
+  const refusal = (b: unknown, maps = labelMaps): string => {
+    try {
+      new GrantPolicy([b], { labelMaps: maps });
+    } catch (err) {
+      return (err as Error).message;
+    }
+    return '';
+  };
+
+  it('loads the labels as written, frozen, with the map they are read with', () => {
+    const policy = new GrantPolicy(
+      [byLabel({ labels: ['public', 'contact'], standIn: 'token' }), byLabel({ grant: 'grant://orders-archive' })],
+      { labelMaps },
+    );
+    const loaded = policy.evaluate('orders-db', CTX).binding!;
+    expect(loaded.labels).toEqual(['public', 'contact']);
+    expect(Object.isFrozen(loaded.labels)).toBe(true);
+    expect(loaded.labelMap).toBe('orders-api');
+    expect(loaded.standIn).toBe('token');
+    expect('fields' in loaded).toBe(false);
+    expect(policy.labelMapFor('grant://orders-db')).toBe(ordersMap);
+
+    // Without standIn the binding carries none: the stand-in is the label alone.
+    expect(Object.keys(policy.evaluate('orders-archive', CTX).binding!)).toEqual(['grant', 'match', 'resolve', 'labels', 'labelMap']);
+  });
+
+  it('refuses a binding that carries labels and a field list together, with a plain reason', () => {
+    const message = refusal(byLabel({ fields: ['items[].id'] }));
+    expect(message).toContain('Grant binding "grant://orders-db": carries both fields and labels.');
+    expect(message).toContain('Keep one of them.');
+  });
+
+  it('leaves a binding with a field list, and one with neither, as they were', () => {
+    const policy = new GrantPolicy([binding({ fields: ['id'] }), binding({ grant: 'grant://orders-archive' })], { labelMaps });
+    expect(Object.keys(policy.evaluate('orders-db', CTX).binding!)).toEqual(['grant', 'match', 'resolve', 'fields']);
+    expect(Object.keys(policy.evaluate('orders-archive', CTX).binding!)).toEqual(['grant', 'match', 'resolve']);
+    expect(policy.labelMapFor('grant://orders-db')).toBeUndefined();
+    expect(policy.labelMapFor('grant://no-such')).toBeUndefined();
+  });
+
+  it('refuses every shape that is not a list of labels, and reads none of them as no list', () => {
+    for (const labels of [null, 'public', { 0: 'public' }, 7, true]) {
+      expect(refusal(byLabel({ labels }))).toMatch(/labels must be an array of labels/);
+    }
+    expect(refusal(byLabel({ labels: [] }))).toMatch(/labels is an empty list/);
+    expect(refusal({ ...byLabel(), labels: new Array(2) })).toMatch(/labels\[0\] is undefined, which is not a label/);
+    expect(refusal(byLabel({ labels: ['public', 'Contact'] }))).toMatch(/labels\[1\] is "Contact", which is not a label/);
+    expect(refusal(byLabel({ labels: ['public', 'public'] }))).toMatch(/labels names "public" twice/);
+    expect(refusal(byLabel({ labels: Array.from({ length: 65 }, (_, i) => `l${i}`) }))).toMatch(/at most 64/);
+  });
+
+  it('refuses a label the map does not give, a map that was not loaded, and labels with no map', () => {
+    expect(refusal(byLabel({ labels: ['public', 'credential'] })))
+      .toMatch(/labels\[1\] is "credential", and no pattern of the label map "orders-api" gives that label/);
+    expect(refusal(byLabel({ labelMap: 'billing-api' }))).toMatch(/labelMap "billing-api" is not a label map that was loaded/);
+    expect(refusal(byLabel({ labelMap: undefined }))).toMatch(/labelMap must be the name of a label map/);
+    expect(refusal(byLabel({ labelMap: 7 }))).toMatch(/labelMap must be the name of a label map/);
+    // A policy built with no maps holds none, and a name the prototype has finds nothing.
+    expect(loadError([byLabel()])).toMatch(/labelMap "orders-api" is not a label map that was loaded/);
+    expect(refusal(byLabel({ labelMap: 'constructor' }))).toMatch(/is not a label map that was loaded/);
+  });
+
+  it('refuses labelMap or standIn without labels, another standIn, and a misspelling', () => {
+    expect(refusal(binding({ labelMap: 'orders-api' }))).toMatch(/labelMap is read only with labels/);
+    expect(refusal(binding({ standIn: 'token' }))).toMatch(/standIn is read only with labels/);
+    expect(refusal(binding({ fields: ['id'], standIn: 'token' }))).toMatch(/standIn is read only with labels/);
+    expect(refusal(byLabel({ standIn: 'hash' }))).toMatch(/standIn must be "label" or "token", not "hash"/);
+    expect(refusal(byLabel({ lables: ['public'] }))).toMatch(/unknown field "lables" \(did you mean "labels"\?\)/);
+  });
+
+  it('reads labels once, and a list or a map set changed after loading changes nothing', () => {
+    let reads = 0;
+    const source = ['public'];
+    const maps = new Map(labelMaps);
+    const b = {
+      ...byLabel(),
+      get labels() {
+        reads += 1;
+        return reads > 1 ? undefined : source;
+      },
+    };
+    const policy = new GrantPolicy([b], { labelMaps: maps });
+    expect(reads).toBe(1);
+    source.push('contact');
+    maps.clear();
+    expect(policy.evaluate('orders-db', CTX).binding!.labels).toEqual(['public']);
+    expect(policy.labelMapFor('grant://orders-db')).toBe(ordersMap);
+
+    const [copy] = policy.bindingsFor('orders-idp');
+    expect(copy).toMatchObject({ labels: ['public'], labelMap: 'orders-api' });
+    (copy.labels as string[]).push('contact');
+    expect(policy.bindingsFor('orders-idp')[0].labels).toEqual(['public']);
   });
 });
