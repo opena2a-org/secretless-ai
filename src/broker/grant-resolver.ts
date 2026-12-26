@@ -200,6 +200,9 @@ export class GrantResolver {
     // The grant of the binding the policy matched, once it has matched: a step after the match
     // that throws is recorded against the binding it ran under.
     let matchedGrant = '';
+    // The label map that binding names, the operator's name for the upstream. It goes to a decision
+    // event, when the logger writes them, and never into the record.
+    let matchedUpstream: string | undefined;
     const audit = (result: 'allowed' | 'denied', reason: GrantAuditReason, policyId = '') => {
       const entry: CodedAuditEntry = {
         timestamp: new Date().toISOString(),
@@ -219,7 +222,7 @@ export class GrantResolver {
         entry.labelCounts = labelRead.labelCounts;
         entry.unlabelled = labelRead.unlabelled;
       }
-      this.deps.audit?.log(entry);
+      this.deps.audit?.log(entry, matchedUpstream === undefined ? undefined : { upstream: matchedUpstream });
     };
 
     // The step in progress, recorded if it throws. Exception text can come from a provider or the
@@ -275,11 +278,13 @@ export class GrantResolver {
       failure = 'policy-error';
       const evaluation = this.deps.policy.evaluate(grantName, ctx);
       if (!evaluation.allowed || !evaluation.binding) {
+        matchedUpstream = evaluation.binding?.labelMap;
         audit('denied', policyDenial(evaluation.code), evaluation.binding?.grant ?? '');
         return DENIED;
       }
       const binding = evaluation.binding;
       matchedGrant = binding.grant;
+      matchedUpstream = binding.labelMap;
 
       // 4. Select the CPI provider and resolve a scoped credential (confined to the broker).
       failure = 'provider-error';

@@ -19,6 +19,20 @@ export type {
   PidFileBrokerStatus,
 } from './types';
 export { AUDIT_REASONS } from './types';
+export {
+  DECISION_EVENT_TABLE,
+  DECISION_EVENT_NAMES,
+  reasonsWithoutRow,
+  type ConventionRow,
+  type ConventionRowKind,
+  type DecisionKind,
+} from './decision-event-table';
+export {
+  DecisionEventSink,
+  decisionEventFor,
+  type DecisionEvent,
+  type DecisionContext,
+} from './decision-events';
 
 export { PolicyEngine, matchGlob, isWithinTimeWindow, type PolicyEvaluation } from './policy';
 export { RateLimiter } from './rate-limiter';

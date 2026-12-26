@@ -76,6 +76,7 @@ Removing the package (`npm uninstall -g secretless-ai`, or `brew uninstall secre
 - [use-cases/broker-connect.md](use-cases/broker-connect.md): adding one exchange provider and its binding to the grant file.
 - [use-cases/broker-check.md](use-cases/broker-check.md): testing one exchange provider against its real token endpoint and the real API.
 - [use-cases/broker-issuer-export.md](use-cases/broker-issuer-export.md): publishing what a verifier needs to check the broker's assertion signature.
+- [use-cases/broker-decision-events.md](use-cases/broker-decision-events.md): writing each broker decision as a `gen_ai.tool.call.decision` event to a file the operator names; off by default; the name follows a proposal that may change.
 - [use-cases/broker-aim-grants.md](use-cases/broker-aim-grants.md): every grant refused after AIM was turned on, and what fixes each case.
 - [use-cases/broker-terms.md](use-cases/broker-terms.md): the broker's words defined once from the code: grant file, binding, exchange provider, adapter, client assertion, client authentication, refusal code, issuer, proxy route, policy file and its time window.
 - [use-cases/telemetry-off.md](use-cases/telemetry-off.md): running the tool with no usage data sent: `OPENA2A_TELEMETRY=off` or `DO_NOT_TRACK` for one run, `telemetry off` for every run, CI and test runners, and the `state: off` line of `telemetry status` that confirms it, with the real output of each.

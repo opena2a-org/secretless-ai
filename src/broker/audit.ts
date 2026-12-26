@@ -26,6 +26,7 @@ import * as os from 'os';
 import * as crypto from 'crypto';
 import { AUDIT_REASONS, type AuditEntry, type AuditReason, type CodedAuditEntry } from './types';
 import { unparsed } from './parsed-form';
+import { DecisionEventSink, type DecisionContext } from './decision-events';
 
 const DEFAULT_AUDIT_LOG = path.join(os.homedir(), '.secretless-ai', 'broker-audit.log');
 
@@ -237,9 +238,19 @@ export class AuditLogger {
   private readonly logPath: string;
   private fd: number | null = null;
   private signingKey: crypto.KeyObject | null = null;
+  /** Null unless a decision events file was named: then nothing below builds or writes an event. */
+  private readonly decisionEvents: DecisionEventSink | null;
 
-  constructor(logPath?: string) {
+  /**
+   * @param logPath The audit log. Default: ~/.secretless-ai/broker-audit.log.
+   * @param options `decisionEventsFile`: a file each decision on an agent's call is also
+   *   appended to, as an event in the form ./decision-events describes. Left unset, no such
+   *   event is built or written.
+   */
+  constructor(logPath?: string, options?: { decisionEventsFile?: string }) {
     this.logPath = logPath ?? DEFAULT_AUDIT_LOG;
+    const file = options?.decisionEventsFile;
+    this.decisionEvents = file !== undefined && file !== '' ? new DecisionEventSink(file) : null;
   }
 
   /**
@@ -250,8 +261,11 @@ export class AuditLogger {
    * The reason is a code from AUDIT_REASONS. A value that is not one, passed through a cast or
    * from JavaScript, is written as `unparsed:<length>` (its UTF-8 byte length, 0 for a value that
    * is not a string): the record is still written, and the value's text is written nowhere.
+   *
+   * `decision` is read only by a logger built with a decision events file: it is what the caller
+   * knows about the decision that the record does not carry. It changes nothing in the record.
    */
-  log(entry: CodedAuditEntry): AuditEntry {
+  log(entry: CodedAuditEntry, decision?: DecisionContext): AuditEntry {
     const dir = path.dirname(this.logPath);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 
@@ -278,6 +292,9 @@ export class AuditLogger {
 
     // Append-only write with restrictive permissions
     fs.appendFileSync(this.logPath, line, { mode: 0o600 });
+    // After the signed record, and from it: the event is the record's second form, never a
+    // decision of its own.
+    if (this.decisionEvents !== null) this.decisionEvents.record(fields, decision);
     return fields;
   }
 

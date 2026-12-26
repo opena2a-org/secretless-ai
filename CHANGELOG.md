@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+**The broker can write each decision on an agent's call as an event named
+`gen_ai.tool.call.decision`, to a file the operator names.** The name is the
+one a proposal to the OpenTelemetry semantic conventions gives a tool call
+decision. The proposal is not a released convention and may change, and its
+attribute names were not read for this change, so the attributes are written
+under names of this tool's own (`secretless.broker.decision`, `.reason`,
+`.grant`, `.upstream`). Every name, and every reason code of the audit log,
+is one row of a table in `src/broker/decision-event-table.ts` with its source
+and date; a reason code with no row fails a test. The setting is
+`SECRETLESS_BROKER_DECISION_EVENTS` for `broker start`, or
+`decisionEventsFile` for `startDaemon`, and it is off unless set: with it off
+the broker builds no event, creates no file, and writes the same audit log.
+With it on, each record of a decision is followed by one JSON line in that
+file, made from the record: the decision, the reason code, the grant when the
+call named a configured one, and the upstream's name from the grant file when
+the binding names a label map. No credential, token, header, body, field of
+an answer or agent id is written. Nothing is sent anywhere: no exporter
+exists and no dependency was added. See
+`docs/use-cases/broker-decision-events.md`.
+
 **The repository carries an inventory of every cryptographic use in its code.**
 `node scripts/generate-cbom.mjs` reads the source with the TypeScript parser
 and lists every call into the platform crypto module and into a crypto

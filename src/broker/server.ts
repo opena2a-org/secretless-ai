@@ -177,7 +177,8 @@ export class BrokerServer {
     this.policy = resolverOff ? null : new PolicyEngine({ policyFile: config.policyFile });
     this.resolver = deps?.resolver !== undefined ? deps.resolver : new CredentialResolver();
     this.resolveOff = resolverOff ? (deps?.resolveOff ?? 'disabled') : null;
-    this.audit = deps?.audit ?? new AuditLogger(config.auditLog);
+    this.audit = deps?.audit
+      ?? new AuditLogger(config.auditLog, { decisionEventsFile: config.decisionEventsFile });
     this.grantResolver = deps?.grantResolver ?? null;
     this.agentAtxFile = deps?.agentAtxFile ?? null;
     // Copied member by member: a source with more members (a GrantConfig, which carries the

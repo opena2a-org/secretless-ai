@@ -25,6 +25,12 @@ export interface BrokerConfig {
    * delete — the shared machine-wide token of a real running broker.
    */
   tokenFile?: string;
+  /**
+   * A file each decision on an agent's call is also appended to, as one JSON line in the form of
+   * the `gen_ai.tool.call.decision` event (see ./decision-events). Off when unset: no event is
+   * built, and the broker writes and answers exactly as it does without the member.
+   */
+  decisionEventsFile?: string;
 }
 
 /** Credential resolution request from an agent. */
