@@ -101,7 +101,8 @@ function lineOf(root: string, file: string, text: string): number {
 
 /**
  * A copy of what the generator reads and writes: the program's source (no
- * tests), the recorded facts, package.json and the two committed files.
+ * tests), the scripts with the recorded facts among them, package.json and the
+ * two committed files.
  */
 function copyOfRepository(): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'secretless-cbom-'));
@@ -110,7 +111,8 @@ function copyOfRepository(): string {
     recursive: true,
     filter: (source) => !/\.test(-support)?\.ts$/.test(source) && path.basename(source) !== 'fixtures',
   });
-  for (const file of ['package.json', CBOM_PATH, TABLE_PATH, RECORDS_PATH]) {
+  fs.cpSync(path.join(REPO_ROOT, 'scripts'), path.join(root, 'scripts'), { recursive: true });
+  for (const file of ['package.json', CBOM_PATH, TABLE_PATH]) {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     fs.copyFileSync(path.join(REPO_ROOT, file), path.join(root, file));
   }

@@ -31,12 +31,13 @@ Protects and Replaceable are recorded by hand in `scripts/crypto-uses.json`, one
 function that holds a call, because they are facts about the data and not about the call. A call
 with no record shows `not recorded`, and `npm test` fails on it.
 
-## The 99 uses
+## The 100 uses
 
-96 classical only, 2 post-quantum, 1 hybrid. 66 replaceable, 33 not.
+97 classical only, 2 post-quantum, 1 hybrid. 67 replaceable, 33 not.
 
 | Where | Operation | Algorithm and parameters | Protects | Kind | Replaceable |
 | --- | --- | --- | --- | --- | --- |
+| `scripts/draw-first-run.mjs:68` in `sha256` | hash | SHA-256 (digestBits=256); called as `createHash` | the digests in the record of the README's picture: the picture, the script that drew it and the quick-start capture | classical only | yes: named in the names of the record's fields, `sha256`, `scriptSha256` and `quickStartCaptureSha256` |
 | `src/aws-sigv4.ts:42` in `sha256Hex` | hash | SHA-256 (digestBits=256); called as `createHash` | the body and canonical form of a signed AWS request | classical only | yes: named in the `AWS4-HMAC-SHA256` name in the Authorization header of the request |
 | `src/aws-sigv4.ts:46` in `hmac` | mac | HMAC-SHA-256 (digestBits=256); called as `createHmac` | the signature of an AWS request and the signing key derived for it | classical only | yes: named in the `AWS4-HMAC-SHA256` name in the Authorization header of the request |
 | `src/backends/cache.ts:69` in `cacheScope` | hash | SHA-256 (digestBits=256); called as `createHash` | the record of which store and credential a cached secret came from | classical only | no: the data does not name the algorithm |
