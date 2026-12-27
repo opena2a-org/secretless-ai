@@ -69,6 +69,8 @@ npx secretless-ai backend set 1password                  # switch backend
 npx secretless-ai migrate --from keychain --to 1password # migrate existing secrets
 ```
 
+Both lines need the 1Password CLI. On a machine with no `op` program on `PATH`, `npx secretless-ai backend set 1password` exits 1 and `npx secretless-ai migrate --from keychain --to 1password` exits 1: each is refused with nothing copied, and the configured backend stays as it was.
+
 A shell signed in to a Mac over SSH cannot use the login keychain until it is unlocked in that shell. The refusal names the remote sign-in and the one command that unlocks it: [Over SSH on macOS](troubleshooting.md#over-ssh-on-macos).
 
 Every command of this section was run with the built tool, in a temporary home with the OS keychain switched off: [the captured run](captures/storage-backends.txt) holds each command and what it printed. Not every line could be run to its end there; [what was run and what was not](#what-was-run-and-what-was-not) says which.
@@ -100,6 +102,8 @@ npx secretless-ai secret sync --from 1password --dry-run  # one row per name: wh
 npx secretless-ai secret sync --from 1password            # copy the required names of ./.secretless
 npx secretless-ai setup --check                           # confirm nothing required is missing
 ```
+
+These lines are for a project folder that holds a `.secretless` manifest. In a folder with none, `npx secretless-ai secret sync --from 1password --dry-run` exits 2 and `npx secretless-ai secret sync --from 1password` exits 2: each prints `No .secretless manifest in this directory, so no names were chosen to sync.` and reads and writes nothing, whether or not `op` is installed. There `npx secretless-ai setup --check` exits 1 with `FAIL: No .secretless manifest to check against.`, since it has no list of required names.
 
 `secret sync` prints one row for each name. These are the rows the run printed, with a stand-in for a shared `vault` backend as `--from`:
 

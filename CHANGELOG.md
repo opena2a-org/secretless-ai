@@ -229,6 +229,21 @@ exported only in `~/.bash_profile` or `~/.profile`, and every zsh finding,
 read as before. `doctor --fix` copies nothing for a key already in
 `~/.bashrc`; the line after the verdict still offers it.
 
+**`docs/how-it-works.md` gives the exit of each "Storage backends" command in
+a new folder, and a test runs the page's commands.** The page showed five
+commands without the exit a reader who copies them into a new folder meets.
+`backend set 1password` and `migrate --from keychain --to 1password` exit 1 on
+a machine with no `op` program. `secret sync --from 1password`, with
+`--dry-run` or without, exits 2 in a folder with no `.secretless` manifest,
+before `op` is looked for, and `setup --check` exits 1 there. The page now
+says so under each block, with the line the tool prints.
+`src/docs-how-it-works-commands.test.ts` runs every `secretless-ai` line of
+the page's fenced blocks against the built CLI, each in an empty project with
+a home directory of its own, and fails on an exit the page does not state next
+to the command. The two lines that call api.github.com and `broker start` are
+not run, and the test names each with its reason. No command, flag, exit code
+or output changed.
+
 **A refused gcp-sm delete names the one role that completes it.** A delete
 reads the secret's labels first. When that read was refused, the message named
 Secret Manager Viewer, and the delete was refused again after the grant, this
