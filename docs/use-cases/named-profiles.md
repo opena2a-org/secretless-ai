@@ -57,7 +57,7 @@ npx secretless-ai secret set DEMO_TEAM_NAME --profile team
 npx secretless-ai run --profile team --only DEMO_TEAM_NAME -- sh -c 'echo "DEMO_TEAM_NAME has ${#DEMO_TEAM_NAME} characters"'
 ```
 
-`secret set` asks for the value in a terminal, or reads it from standard input when it is piped in, as it was for this run. The `run` printed only the length of the value and exited 0.
+`secret set` asks for the value in a terminal, or reads it from standard input when it is piped in, as it was for this run. The `run` printed only the length of the value and exited 0. Until your config defines the profile `team`, `secret set` and `run` each exit 1 and read or write nothing.
 
 A profile that is not defined is an error. Nothing falls back to another store:
 
@@ -86,6 +86,8 @@ Secretless: the profile line in /private/tmp/named-profiles/work/.secretless is 
   Error: Requested secret not found in the store: DEMO_TEAM_NAME
 ```
 
+It exited 1, and the command after `--` was not run.
+
 Trust it from the repository:
 
 ```
@@ -94,6 +96,8 @@ $ npx secretless-ai trust
   Trusted /private/tmp/named-profiles/work/.secretless (sha256 f961645fb6fb76b6...).
   Its profile: line is now followed. A change to the file untrusts it again.
 ```
+
+`trust` exits 1 and trusts nothing when the project has no `.secretless` file.
 
 The same `run` then found `DEMO_TEAM_NAME` in `team` and exited 0. Trust is kept in `~/.secretless-ai/trusted-repositories.json` as the file's path and the sha256 of its bytes. After the line was changed to `profile: team # shared store`, the next `run` printed the "not followed" line again.
 
@@ -113,7 +117,7 @@ $ npx secretless-ai secret list --all-profiles
   Names only; values are never printed.
 ```
 
-It exits 0. Add `--json` for the same list as JSON: one entry per profile with its `name`, `backend`, `selected`, `count`, `secrets` (the names) and `error`. It lists names only. It cannot be combined with `--long`, `--app`, `--needs-rotation` or `--profile`, and it exits 2 with them:
+It exits 0. Add `--json` for the same list as JSON: one entry per profile with its `name`, `backend`, `selected`, `count`, `secrets` (the names) and `error`. It lists names only. It cannot be combined with `--long`, `--app`, `--needs-rotation` or `--profile`: with any of them, `secret list --all-profiles` exits 2:
 
 ```
 $ npx secretless-ai secret list --all-profiles --profile home

@@ -232,6 +232,8 @@ Save the baseline first. This also accepts the current permissions as the new ba
 npx secretless-ai scope discover GCP_DEPLOY_KEY
 ```
 
+`scope discover` exits 1 and saves no baseline when the store does not hold the credential, or when its provider cannot be told from the value or does not answer.
+
 Then add the constraint to the rule:
 
 ```json
@@ -435,7 +437,7 @@ npx secretless-ai broker check orders-idp --path /orders
 
 The check needs no running broker and changes nothing. Its one API call is a `GET`. It writes no file: it refuses a grant file whose assertion key does not exist yet rather than create one. It writes nothing to the broker's audit log. The provider's own log is where a check shows: every check's assertion has the `sub` `did:opena2a:agent:example/broker-check`, the binding's `match.trustClass` as `trust_class`, the binding's `match.minTrustLevel` (or 0) as `trust_level`, and an empty `issuer_chain`. That is what the least trusted agent the binding admits would send.
 
-`ok:` is printed only when both answers were good: the provider gave a token, and the API answered 2xx. The command exits 0 then, 1 on a `failed:` line, and 2 on an argument it cannot act on, before any request. No token, assertion or API response body is printed; of the API's answer you see only its status.
+`ok:` is printed only when both answers were good: the provider gave a token, and the API answered 2xx. The command exits 0 then. It exits 1 on a `failed:` line, and exits 2, before any request, on an argument it cannot act on or when there is no grant file. No token, assertion or API response body is printed; of the API's answer you see only its status.
 
 | Line | What to look at next |
 |------|----------------------|
@@ -476,7 +478,7 @@ Step by step, with the files it writes, a key change and its refusals: [Publish 
 
 The command loads the grant file as `broker start` does (`--grant-file <path>` names another than the default), writes the two files, and serves nothing. Publish `issuer-site/.well-known/` on the host of `assertion.issuer`, so that each file answers at the URL printed under it. The files hold public keys only.
 
-The export is refused, and writes nothing, when `assertion.issuer` is not an `https` URL, or carries a user name, a password, a query, a fragment or a trailing slash. A verifier compares the `iss` of an assertion with the issuer character for character. The broker itself still starts with such an issuer.
+The export is refused, exits 1 and writes nothing, when there is no grant file, or when `assertion.issuer` is not an `https` URL, or carries a user name, a password, a query, a fragment or a trailing slash. A verifier compares the `iss` of an assertion with the issuer character for character. The broker itself still starts with such an issuer.
 
 ### Change the signing key
 
@@ -492,6 +494,8 @@ If the old key may have been exposed, do not publish it. Whoever holds it could 
 ```bash
 npx secretless-ai broker issuer export --out ./issuer-site --no-previous
 ```
+
+Like every export, it exits 1 and writes neither file when there is no grant file.
 
 The key set then holds the current key alone, and an assertion the old key signed stops verifying once the files are published. The output says that the previous key was left out. Its file is kept.
 
@@ -625,6 +629,8 @@ The start screen prints one more row when the route is on:
 ```
   Proxy:        on, http://127.0.0.1:19421/g/<grant>/
 ```
+
+`broker start` exits 1, and no broker is left running, when the credential file does not exist.
 
 The agent's API base URL is then `http://127.0.0.1:19421/g/<grant>`, and the bearer token it sends is the broker token:
 

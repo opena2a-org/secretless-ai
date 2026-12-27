@@ -52,7 +52,7 @@ It printed this and exited 0:
   Removed: EXAMPLE_API_KEY
 ```
 
-It deletes the value from the backend (for the keychain backends, the keychain item and its entry in the name index). `secret list` afterwards printed only the other name. Repeat it for each name `secret list` printed.
+It deletes the value from the backend (for the keychain backends, the keychain item and its entry in the name index). `secret list` afterwards printed only the other name. Repeat it for each name `secret list` printed. For a name that is not stored, `secret rm` prints `Secret not found: <name>` and exits 1.
 
 ### Remove every stored secret at once
 

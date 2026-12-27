@@ -102,6 +102,8 @@ To import a specific file instead, placeholders included:
 npx secretless-ai import .env
 ```
 
+`import` exits 1 and stores nothing when the file it is given does not exist.
+
 Secrets are now stored in your configured backend: `local` (the AES-256-GCM encrypted file), `keychain`, 1Password, Vault or GCP. With no backend configured, they go to the OS keychain where one is available (macOS Keychain, or Linux Secret Service when `secret-tool` is installed), and otherwise to the encrypted file. `npx secretless-ai backend` names the store in use.
 
 ## Step 3: Update .gitignore
@@ -147,6 +149,8 @@ Expected output:
   All secrets protected.
 ```
 
+`verify` exits 1 when your shell sets none of the credential variables it knows, even with the secrets safely in the store: `run` gives them to one command, not to the shell. It also exits 1 when it finds a credential value in a file AI tools read.
+
 ## Using secrets after migration
 
 Your code continues to read `process.env.STRIPE_KEY` as before. Secretless injects secrets as environment variables at runtime.
@@ -158,6 +162,8 @@ npx secretless-ai run -- npm start
 npx secretless-ai run -- npm test
 npx secretless-ai run --only DATABASE_URL -- npm run migrate
 ```
+
+`run` exits with the code of the command it started. In a folder with no `package.json`, npm exits 254, and so does `run`. `run --only` exits 1 and starts nothing when the store does not hold the name.
 
 To export secrets into your current shell session:
 

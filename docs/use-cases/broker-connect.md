@@ -153,6 +153,8 @@ The order is connect, register the public key, check.
 
    [Check an exchange provider before you rely on it](broker-check.md) describes what it sends and each line it can print.
 
+   Until the grant file exists and holds that provider, `broker check` exits 2 before any request.
+
 A running broker does not see the change. The broker reads the grant file once, at start, so restart it to serve the new grant.
 
 ## When the result would not load

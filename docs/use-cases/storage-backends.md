@@ -138,6 +138,8 @@ $ npx secretless-ai verify
   ! secret store not read: backend quantum-vault is not supported by this version
 ```
 
+Both exited 1. With a backend this version supports, `verify` still exits 1 when your shell sets none of the credential variables it knows.
+
 `cache` prints `Status:   not known, whether the cache applies was not read: ...`, and `doctor` ends with `Stored secrets not read: backend quantum-vault is not supported by this version. Fix: npx secretless-ai backend set local`. The prompt check, which the Claude Code prompt hook runs, prints one line where it used to print nothing:
 
 ```

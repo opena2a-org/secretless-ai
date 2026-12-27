@@ -53,6 +53,8 @@ For example, to check the provider `orders-idp` with a `GET` on `/orders`:
 npx secretless-ai broker check orders-idp --path /orders
 ```
 
+With no grant file at the path, `broker check` exits 2 before any request and names the file it looked for. The other codes are under [Exit codes](#exit-codes).
+
 This is the help text, captured by running the built CLI on this machine (`node dist/cli.js broker --help`, exit 0). These are the lines about `check`:
 
 ```
