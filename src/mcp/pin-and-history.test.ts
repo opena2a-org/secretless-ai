@@ -51,12 +51,13 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-function run(file: string, args: string[], cwd = project) {
+/** `first`: directories looked in before the ones of PATH. */
+function run(file: string, args: string[], cwd = project, first: string[] = []) {
   const res = spawnSync(process.execPath, [file, ...args], {
     cwd,
     encoding: 'utf-8',
     timeout: 60_000,
-    env: { PATH: process.env.PATH, HOME: home, USER: 'demo', SECRETLESS_OS_KEYCHAIN: 'off', OPENA2A_TELEMETRY: 'off' },
+    env: { PATH: [...first, process.env.PATH].join(path.delimiter), HOME: home, USER: 'demo', SECRETLESS_OS_KEYCHAIN: 'off', OPENA2A_TELEMETRY: 'off' },
   });
   printed += res.stdout + res.stderr;
   return { status: res.status, out: res.stdout + res.stderr };
@@ -70,10 +71,21 @@ function writeConfig(entry: { command: string; args: string[] }, name = 'demo', 
 }
 
 /** Start the protected entry as a client does: its command and args, as the config holds them. */
-function start(name = 'demo', file = configFile(), cwd = project) {
+function start(name = 'demo', file = configFile(), cwd = project, first: string[] = []) {
   const entry = JSON.parse(fs.readFileSync(file, 'utf-8')).mcpServers[name] as { command: string; args: string[] };
   expect(entry.command).toBe(WRAPPER);
-  return run(WRAPPER, entry.args, cwd);
+  return run(WRAPPER, entry.args, cwd, first);
+}
+
+/** Take the binding's id out of the protected entry, and leave its command and arguments as they are. */
+function dropBindingId(name = 'demo', file = configFile()): void {
+  const config = JSON.parse(fs.readFileSync(file, 'utf-8'));
+  const args = config.mcpServers[name].args as string[];
+  const at = args.indexOf('--binding');
+  expect(at).toBeGreaterThan(-1);
+  expect(at).toBeLessThan(args.indexOf('--'));
+  config.mcpServers[name].args = [...args.slice(0, at), ...args.slice(at + 2)];
+  fs.writeFileSync(file, JSON.stringify(config));
 }
 
 const started = (): Record<string, string> | undefined =>
@@ -287,6 +299,84 @@ describe('the pin of a server', () => {
     edit([other, '--flag']);
     expect(cli('protect-mcp').out).toContain('1 server(s) do not start');
     expect(start().status).toBe(1);
+  });
+
+  it('an entry that lost its binding id, with the command it had, is given the id again and keeps its pin', () => {
+    writeConfig({ command: 'node', args: [server] });
+    cli('protect-mcp');
+    dropBindingId();
+    expect(start().status).toBe(1);
+    expect(started()).toBeUndefined();
+
+    const again = cli('protect-mcp').out;
+    expect(again).not.toContain('pinned to the program they start');
+    expect(again).not.toContain('do not start');
+    expect(cli('mcp-status').out).toContain(`program pinned: ${server} sha256:${sha256(fs.readFileSync(server))}`);
+    expect(start().status).toBe(0);
+    expect(started()?.[NAMES[0]]).toBe(values[0]);
+  });
+
+  it('a lost binding id does not remove the pin of a program that changed', () => {
+    writeConfig({ command: 'node', args: [server] });
+    cli('protect-mcp');
+    const before = sha256(fs.readFileSync(server));
+
+    // The command is the one it was bound with: only the id is gone, and the
+    // program with it, so nothing can be pinned in this run.
+    dropBindingId();
+    fs.rmSync(server);
+    const gone = cli('protect-mcp').out;
+    expect(gone).toContain('1 server(s) do not start: their program is not the one they are pinned to:');
+    expect(gone).toContain(`pinned: ${server} sha256:${before}`);
+    expect(gone).not.toContain('cannot be pinned');
+
+    // Another program at the same path: with the pin removed, this run would pin it.
+    fs.writeFileSync(server, serverSource('another program'));
+    const back = cli('protect-mcp').out;
+    expect(back).not.toContain('pinned to the program they start');
+    expect(back).toContain('1 server(s) do not start');
+    expect(back).toContain(`now: ${server} sha256:${sha256(fs.readFileSync(server))}`);
+    const refused = start();
+    expect(refused.status).toBe(1);
+    expect(refused.out).toContain('is not the one it is pinned to, so no secret was read.');
+    expect(started()).toBeUndefined();
+    expect(fs.existsSync(path.join(dataDir(), HISTORY_FILE))).toBe(false);
+
+    // The user's own word still accepts it.
+    expect(cli('mcp-pin', 'cursor/demo').status).toBe(0);
+    expect(start().status).toBe(0);
+  });
+
+  it('a lost binding id does not move the pin to another program the same command finds', () => {
+    const [pinnedDir, otherDir] = ['pinned-bin', 'other-bin'].map((name) => path.join(root, name));
+    const program = (dir: string, note: string) => {
+      fs.mkdirSync(dir);
+      fs.writeFileSync(path.join(dir, 'demo-server'), `#!/usr/bin/env node\n${serverSource(note)}`, { mode: 0o755 });
+      return path.join(dir, 'demo-server');
+    };
+    const pinned = program(pinnedDir, 'pinned');
+    writeConfig({ command: 'demo-server', args: [] });
+    expect(run(CLI, ['protect-mcp'], project, [pinnedDir]).out).toContain(`${pinned} sha256:${sha256(fs.readFileSync(pinned))}`);
+    expect(start('demo', configFile(), project, [pinnedDir]).status).toBe(0);
+    fs.rmSync(sentinel);
+    const recorded = historyText();
+
+    // The same command now finds another file first, at another path.
+    const other = program(otherDir, 'other');
+    const first = [otherDir, pinnedDir];
+    dropBindingId();
+    const out = run(CLI, ['protect-mcp'], project, first).out;
+    expect(out).not.toContain('pinned to the program they start');
+    expect(out).toContain('1 server(s) do not start');
+    expect(out).toContain(`pinned: ${pinned} sha256:${sha256(fs.readFileSync(pinned))}`);
+    expect(out).toContain(`now: ${other} sha256:${sha256(fs.readFileSync(other))}`);
+    expect(start('demo', configFile(), project, first).status).toBe(1);
+    expect(started()).toBeUndefined();
+    expect(historyText()).toBe(recorded);
+
+    // With the pinned file found first again, it starts.
+    expect(start('demo', configFile(), project, [pinnedDir]).status).toBe(0);
+    expect(started()?.[NAMES[0]]).toBe(values[0]);
   });
 
   it('a command that starts another through a long chain of env is given its reason, and mcp-status reports the entries after it', () => {

@@ -840,12 +840,17 @@ export async function protectMcp(options: ProtectOptions): Promise<ProtectResult
  * and that this run did not leave unbound or name as a copy. A pin that is
  * there and differs stays, so running protect-mcp again never accepts a
  * changed program: `mcp-pin` does. A server bound again because its command
- * changed has its pin moved to what the new command names (see pinEntry).
+ * changed has its pin moved to what the new command names (see pinEntry); one
+ * given its binding's id again with the command it had does not.
  */
 function pinServers(dataDir: string, configs: McpConfigFile[], result: ProtectResult): void {
   const at = (entry: McpServerMapLocation & { server: string }) => JSON.stringify([entry.filePath, entry.projectKey ?? null, entry.server]);
   const left = new Set([...result.unbound, ...result.copies].map(at));
-  const rebound = new Set(result.rebound.map(at));
+  // Only an entry bound again because its command changed. One bound again
+  // for its id alone (`outOfDate` without `commandChanged`) has the command it
+  // was pinned with, so a program that differs is a changed one, and its pin
+  // stays as for any other entry.
+  const rebound = new Set(result.rebound.filter((entry) => !entry.outOfDate || entry.commandChanged).map(at));
   for (const config of configs.filter(rewrittenByProtectMcp)) {
     for (const server of config.servers) {
       const command = pinnedCommand(config, server);
