@@ -39,15 +39,8 @@ Captured in an empty folder: exit 0, ending on `Next: npx secretless-ai status`.
 
 `npx secretless-ai status` prints `Protected` only where the Claude Code hook or deny patterns apply. A project set up through instruction files alone reads `Advisory only`.
 
-### Recording
-
-Project held `.claude/`; `verify` exits 1.
-
-<!-- demo:init:start -->
-![secretless-ai init sets up a project, then verify checks it](docs/vhs/init.gif)
-Recorded with secretless-ai 0.23.1 on 2026-10-22 (pre-release build)
-[Text version](docs/vhs/init-capture.txt) · [How it was recorded](docs/vhs/init.json)
-<!-- demo:init:end -->
+<!-- demo:first-run:start -->
+<!-- demo:first-run:end -->
 
 ## Common tasks
 

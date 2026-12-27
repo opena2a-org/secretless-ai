@@ -3,8 +3,8 @@ import * as path from 'path';
 
 /**
  * Reading a recording's tape: which tapes the repository carries, what each
- * one types where a viewer can see it, its steps and its pace, and the caption
- * the README shows under the recording. Shared by the test that checks those
+ * one types where a viewer can see it, its steps and its pace, and the captions
+ * under the recording and under the README's picture. Shared by the test that checks those
  * commands against the CLI, the test that checks them against the sidecar and
  * the README budget, so they cannot come to read a tape differently.
  */
@@ -131,9 +131,9 @@ export function typingSpeedMs(tape: string): number {
 }
 
 /**
- * The README shows the recording between these two lines: the image, the
- * caption written from the sidecar, and a line linking the text version and
- * the sidecar. docs/vhs/record-init.sh writes the block after each render.
+ * docs/vhs/README.md shows the recording between these two lines: the image,
+ * the caption written from the sidecar, and a line linking the text version
+ * and the sidecar. docs/vhs/record-init.sh writes the block after each render.
  */
 export const DEMO_START = '<!-- demo:init:start -->';
 export const DEMO_END = '<!-- demo:init:end -->';
@@ -141,4 +141,23 @@ export const DEMO_END = '<!-- demo:init:end -->';
 /** The caption under the recording: the tool, the version and the date of the render, and whether the build was a release. */
 export function demoCaption(sidecar: { tool: string; version: string; ranAtUtc: string; prerelease: boolean }): string {
   return `Recorded with ${sidecar.tool} ${sidecar.version} on ${sidecar.ranAtUtc.slice(0, 10)}${sidecar.prerelease ? ' (pre-release build)' : ''}`;
+}
+
+/**
+ * README.md shows the picture of a first run between these two lines, under
+ * Quick start: the image, the caption written from its record, and a line
+ * linking the text version and the record. scripts/draw-first-run.mjs writes
+ * the block, the picture, the text version and the record.
+ */
+export const FIRST_RUN_START = '<!-- demo:first-run:start -->';
+export const FIRST_RUN_END = '<!-- demo:first-run:end -->';
+export const FIRST_RUN_RECORD = 'docs/images/first-run.json';
+
+/** The caption under the picture: the tool, the version and the date of the run, whether the build was a release, and what the run shows. */
+export function firstRunCaption(record: {
+  tool: string; version: string; ranAtUtc: string; prerelease: boolean; commands: string[];
+}): string {
+  const verbs = record.commands.map(command => `\`${command.split(' ')[2]}\``).join(' and then ');
+  return `Run with ${record.tool} ${record.version} on ${record.ranAtUtc.slice(0, 10)}${record.prerelease ? ' (pre-release build)' : ''}:`
+    + ` in an empty folder ${verbs} exit 0.`;
 }

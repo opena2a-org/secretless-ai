@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Renders docs/vhs/init.tape inside the recording container and writes the provenance sidecar.
+# It needs a running container service; scripts/draw-first-run.mjs, which draws the README's picture, needs none.
 #
 #   docs/vhs/record-init.sh
 #   DOCKER=<path to the docker binary> docs/vhs/record-init.sh
@@ -30,7 +31,7 @@
 # MP4's index in front of its media (faststart), encodes a VP9 WebM from the MP4, creates the
 # fixture again, runs the typed commands once more with NO_COLOR=1 into init-capture.txt (the text
 # version of the recording), and writes init.json. The MP4 and the WebM go to docs/vhs/out/, which
-# is not committed. Back on the host, the script writes the README's block from
+# is not committed. Back on the host, the script writes the docs/vhs/README.md block from
 # <!-- demo:init:start --> to <!-- demo:init:end --> from init.json: the image, a caption naming
 # the version and the day of the render, and links to the text version and to init.json.
 #
@@ -412,7 +413,7 @@ if [ "$DRY_RUN" = 1 ]; then
   echo "  tape      $TAPE"
   echo "  fixture   docs/vhs/setup-fixture.sh"
   echo "  writes    $OUTPUTS"
-  echo "  readme    README.md, the block from <!-- demo:init:start --> to <!-- demo:init:end -->"
+  echo "  readme    docs/vhs/README.md, the block from <!-- demo:init:start --> to <!-- demo:init:end -->"
   echo "  docker    a configuration of the script's own, with no credential helper and no registry credentials"
   exit 0
 fi
@@ -456,7 +457,7 @@ if [ -z "$NPM_INTEGRITY" ]; then
 fi
 
 # A release build is the published package, or a pack of the commit the release tag names. Any
-# other pack is a pre-release build, and the README caption says so.
+# other pack is a pre-release build, and the caption says so.
 PRERELEASE=true
 if [ -n "$NPM_INTEGRITY" ] || [ "$(git -C "$REPO_ROOT" rev-parse -q --verify "refs/tags/v$VERSION^{commit}" || true)" = "$COMMIT" ]; then
   PRERELEASE=false
@@ -483,7 +484,7 @@ if [ ! -f "$SIDECAR" ]; then
   exit 1
 fi
 
-# The README shows the recording in the block between its two markers. The caption is written here
+# docs/vhs/README.md shows the recording in the block between its two markers. The caption is written here
 # from the sidecar, so the version and the day under the recording are those of the render.
 # shellcheck disable=SC2016
 node -e '
@@ -492,26 +493,26 @@ node -e '
   const s = JSON.parse(fs.readFileSync(sidecarFile, "utf8"));
   if (typeof s.tool !== "string" || typeof s.version !== "string" || typeof s.prerelease !== "boolean"
       || !/^\d{4}-\d{2}-\d{2}T/.test(s.ranAtUtc || "")) {
-    console.error("record-init.sh: docs/vhs/init.json names no tool, version, prerelease and ranAtUtc to caption the recording with; README.md is unchanged.");
+    console.error("record-init.sh: docs/vhs/init.json names no tool, version, prerelease and ranAtUtc to caption the recording with; docs/vhs/README.md is unchanged.");
     process.exit(1);
   }
   const start = "<!-- demo:init:start -->", end = "<!-- demo:init:end -->";
   const lines = fs.readFileSync(readme, "utf8").split("\n");
   const from = lines.indexOf(start), to = lines.indexOf(end);
   if (from === -1 || to < from || lines.lastIndexOf(start) !== from || lines.lastIndexOf(end) !== to) {
-    console.error(`record-init.sh: README.md holds no single ${start} ... ${end} block to show the recording in; README.md is unchanged.`);
+    console.error(`record-init.sh: docs/vhs/README.md holds no single ${start} ... ${end} block to show the recording in; docs/vhs/README.md is unchanged.`);
     process.exit(1);
   }
   const caption = `Recorded with ${s.tool} ${s.version} on ${s.ranAtUtc.slice(0, 10)}${s.prerelease ? " (pre-release build)" : ""}`;
   lines.splice(from, to - from + 1,
     start,
-    "![secretless-ai init sets up a project, then verify checks it](docs/vhs/init.gif)",
+    "![secretless-ai init sets up a project, then verify checks it](init.gif)",
     caption,
-    "[Text version](docs/vhs/init-capture.txt) · [How it was recorded](docs/vhs/init.json)",
+    "[Text version](init-capture.txt) · [How it was recorded](init.json)",
     end);
   fs.writeFileSync(readme, lines.join("\n"));
-  console.log(`readme: README.md shows docs/vhs/init.gif captioned "${caption}"`);
-' "$REPO_ROOT/README.md" "$SIDECAR"
+  console.log(`readme: docs/vhs/README.md shows docs/vhs/init.gif captioned "${caption}"`);
+' "$REPO_ROOT/docs/vhs/README.md" "$SIDECAR"
 
 # The line a release record or a task log keeps: which sidecar this render wrote, by its hash.
 # shellcheck disable=SC2016
