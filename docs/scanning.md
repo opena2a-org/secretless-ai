@@ -40,7 +40,7 @@ Exit codes: `0` clean, `1` credentials found (or an incomplete scan, or a `scan`
 npx secretless-ai clean --dry-run --path ./transcripts   # reports findings without redacting
 ```
 
-`--path` takes a directory, which is walked for `.jsonl` transcripts and `session-memory/summary.md` files, or one `.jsonl` or `.md` file. Any other target reads nothing: a path that is not there prints `Error: <path> was not found. Nothing was read.`, and a file such as `transcript.log` prints `Error: <path> is not a transcript (.jsonl or .md). Nothing was read.`, each at exit 1. A directory holding no transcript prints `Scanned: 0 files — nothing to report.` rather than calling it clean.
+`--path` takes a directory, which is walked for `.jsonl` transcripts and `session-memory/summary.md` files, or one `.jsonl` or `.md` file. Any other target reads nothing: a path that is not there prints `Error: <path> was not found. Nothing was read.`, and a file such as `transcript.log` prints `Error: <path> is not a transcript (.jsonl or .md). Nothing was read.`, each at exit 1. A directory holding no transcript prints `Scanned: 0 files — nothing to report.` rather than calling it clean. A dry run that finds a credential names its file and line, counts it on the `Found:` line and exits 0, as a dry run that finds none does: the exit says the transcripts were read, so a script that needs the count reads the `Found:` line.
 
 Mistype that flag as `--dryrun` and `clean` does not run. It exits 2 and prints:
 
