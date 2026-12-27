@@ -111,6 +111,45 @@ from your network address. No event field, default, switch or request changed.
 The README's word budget in `src/readme-budget.test.ts` is 905, where it was
 896, for that sentence. `src/readme-value-claims.test.ts` covers the wording.
 
+**`docs/scanning.md` says what the exit of a dry run of `clean` means, and a
+test runs the page's commands.** The page gives exit 1 for "credentials found"
+and shows `clean --dry-run --path ./transcripts` under that line without the
+exit of a dry run. Finding a credential does not set it: the exit is 1 when a
+transcript file or directory could not be opened, when a symbolic link was not
+followed, and it is 0 otherwise for a `--path` it reads, but for a credential
+that was found and could not be compared with the stored secrets. A `Not
+checked:` line says that each time, and the exit is 1 only when the config
+names a backend this version does not implement, or defines a profile and any
+store could not be read; with no profile defined and a store unread for
+another reason, such as a local store that cannot be decrypted, it stays 0.
+The `Fix:` line that gives `secretless-ai backend set local` is printed only
+with no profile defined: with one, the `Verify:` line of the run gives
+`secretless-ai secret list --profile NAME`, and a `Not compared:` line is
+printed on standard error, also for a backend this version does not implement. A profile is defined when the
+`profiles` key holds an entry, usable or not, or something other than an
+object or `null`.
+The page now says so, and says what a run leaves unread at exit 0. A line
+longer than 51,200 characters is counted under `Not read:`, which lists at most
+ten files and ten line numbers of each. Listed nowhere are a `.jsonl` line that
+is not valid JSON, the name of a field, the value of a metadata field such as
+`signature`, a `tool-results` directory, and a file that is not a transcript.
+`src/docs-scanning-commands.test.ts` runs every
+`secretless-ai` line of the page's shell fences against the built CLI, each in
+an empty project and in one holding a planted credential, and fails on an exit
+the page does not state. It also runs the dry run on each of those cases and
+holds the page's words to the exit and the output it met. For the stored
+secrets it picks no case: it runs each of three states of the configured store
+with each of seven states of the `profiles` key, with a credential and with
+none, and fails on a pair that no item of the page's list states, or that two
+do. Three known defects, not mended here: `clean` prints `Transcripts are clean`
+at exit 0 over a `.jsonl` line that is not valid JSON, which it did not scan;
+it prints the same over a credential that is the name of a field, which it did
+not scan either;
+and with a profile defined, a configured backend this version does not
+implement gets the `Verify:` line above, which does not read that store, where
+the same config without a profile gets the `Fix:` line. No command, flag, exit
+code or output changed.
+
 **`doctor` no longer tells a bash user to move an export line from
 `~/.bashrc` to `~/.bashrc`.** With bash, `~/.bashrc` is the profile `doctor`
 recommends and also the one it reports, so for a key exported there the fix

@@ -40,7 +40,23 @@ Exit codes: `0` clean, `1` credentials found (or an incomplete scan, or a `scan`
 npx secretless-ai clean --dry-run --path ./transcripts   # reports findings without redacting
 ```
 
-`--path` takes a directory, which is walked for `.jsonl` transcripts and `session-memory/summary.md` files, or one `.jsonl` or `.md` file. Any other target reads nothing: a path that is not there prints `Error: <path> was not found. Nothing was read.`, and a file such as `transcript.log` prints `Error: <path> is not a transcript (.jsonl or .md). Nothing was read.`, each at exit 1. A directory holding no transcript prints `Scanned: 0 files — nothing to report.` rather than calling it clean.
+`--path` takes a directory, which is walked for `.jsonl` transcripts and `session-memory/summary.md` files, or one `.jsonl` or `.md` file. Any other target reads nothing: a path that is not there prints `Error: <path> was not found. Nothing was read.`, and a file such as `transcript.log` prints `Error: <path> is not a transcript (.jsonl or .md). Nothing was read.`, each at exit 1. A directory holding no transcript prints `Scanned: 0 files — nothing to report.` rather than calling it clean. A dry run that finds a credential names its file and line and counts it on the `Found:` line.
+
+Finding a credential does not set the exit of a dry run, so the exit is not a verdict on the transcripts. It is 1 when a transcript file or directory could not be opened or a symbolic link was not followed, each listed under `Not read:`. It can also be 1 when a credential was found and the stored secrets could not be read to compare it with, which a `Not checked:` line says each time. The exit, and the lines beside that one, turn on whether `~/.secretless-ai/config.json` defines a profile:
+
+- No profile defined, and the file names a backend this version does not implement: exit 1, and a `Fix:` line under `Not checked:` gives `secretless-ai backend set local`.
+- No profile defined, and the store could not be read for another reason, such as a local store that cannot be decrypted: exit 0. Only the `Not checked:` line and the `Reason:` line under it tell a script that the comparison was not made.
+- A profile defined, and the configured store or a profile's store could not be read, for either reason above or because this version cannot use the profile: exit 1, and a `Not compared:` line on standard error names each such store. There is no `Fix:` line here, even when the file names a backend this version does not implement: the `Reason:` line names that backend, and the `Verify:` line under it gives `secretless-ai secret list --profile NAME`.
+
+A profile is defined when the `profiles` key of that file holds an entry, whether or not this version can use it, or holds something other than an object or `null`, such as a list; an empty object and `null` define none.
+
+The stored secrets are read only when a credential was found, so a dry run that finds none prints no `Not checked:` line, whatever state the store is in. In every other case a dry run of a target it reads exits 0, with a credential found or with none.
+
+Exit 0 does not say that every line was read: a line longer than 51,200 characters is not scanned, without changing the exit, so the `Found:` count is of the lines that were read. `Not read:` gives the number of such lines and the number of files that hold them. It then lists at most ten of those files, each with at most ten of its line numbers: `… and N more` at the end of a file's line numbers, and `… and N more files` under the tenth file, count what is not listed.
+
+More is left unread without changing the exit, and no line of the output says so: a line of a `.jsonl` file that is not valid JSON is not scanned and is not listed. Only the string values of a JSON line are scanned, so the name of a field is not scanned and is not listed, and the value of a metadata field such as `uuid`, `signature` or `hash` is not scanned and is not listed (the names are `SKIP_KEYS` in [`src/transcript.ts`](https://github.com/opena2a-org/secretless-ai/blob/main/src/transcript.ts)). In a directory that is walked, a directory named `tool-results` is not entered and is not listed, and a file that is neither a `.jsonl` transcript nor a `session-memory/summary.md` is not opened and is not listed. When a transcript was read, no credential was found and `Not read:` lists nothing, the run prints `No credentials found. Transcripts are clean.` over all of these.
+
+The output does not show a script everything the `Found:` count leaves out: the `Not read:` lines are for lines over that length, for files and directories that could not be opened and for symbolic links that were not followed, and for nothing in the paragraph above.
 
 Mistype that flag as `--dryrun` and `clean` does not run. It exits 2 and prints:
 
