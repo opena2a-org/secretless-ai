@@ -86,9 +86,9 @@ names a backend this version does not implement, or defines a profile and any
 store could not be read; with no profile defined and a store unread for
 another reason, such as a local store that cannot be decrypted, it stays 0.
 The `Fix:` line that gives `secretless-ai backend set local` is printed only
-with no profile defined: with one, the run prints `Verify: secretless-ai secret
-list --profile NAME` and a `Not compared:` line on standard error, also for a
-backend this version does not implement. A profile is defined when the
+with no profile defined: with one, the `Verify:` line of the run gives
+`secretless-ai secret list --profile NAME`, and a `Not compared:` line is
+printed on standard error, also for a backend this version does not implement. A profile is defined when the
 `profiles` key holds an entry, usable or not, or something other than an
 object or `null`.
 The page now says so, and says what a run leaves unread at exit 0: a line longer

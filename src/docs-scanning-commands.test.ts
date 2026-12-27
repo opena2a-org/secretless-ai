@@ -101,7 +101,7 @@ const KNOWN_DEFECTS: { command: string; defect: string; case: string }[] = [
   },
   {
     command: 'npx secretless-ai clean --dry-run --path ./transcripts',
-    defect: 'With a profile defined, a configured backend this version does not implement gets `Verify: secretless-ai secret list --profile NAME`, which does not read that store, and no `Fix:` line; with no profile it gets `Fix: secretless-ai backend set local`.',
+    defect: 'With a profile defined, a configured backend this version does not implement gets a `Verify:` line that gives `secretless-ai secret list --profile NAME`, which does not read that store, and no `Fix:` line; with no profile its `Fix:` line gives `secretless-ai backend set local`.',
     case: 'a configured backend this version does not implement, with a profile on the local backend',
   },
 ];
@@ -456,7 +456,7 @@ const UNREAD_STORES: UnreadStores[] = [
     omits: [/\bFix:/],
   },
   {
-    words: `${LEAD.defined}the configured store or a profile's store could not be read, for either reason above or because this version cannot use the profile: exit 1, and a \`Not compared:\` line on standard error names each such store. There is no \`Fix:\` line here, even when the file names a backend this version does not implement: the \`Reason:\` line names that backend, and the line under it is \`Verify: secretless-ai secret list --profile NAME\`.`,
+    words: `${LEAD.defined}the configured store or a profile's store could not be read, for either reason above or because this version cannot use the profile: exit 1, and a \`Not compared:\` line on standard error names each such store. There is no \`Fix:\` line here, even when the file names a backend this version does not implement: the \`Reason:\` line names that backend, and the \`Verify:\` line under it gives \`secretless-ai secret list --profile NAME\`.`,
     profile: true,
     when: () => true,
     exit: 1,
