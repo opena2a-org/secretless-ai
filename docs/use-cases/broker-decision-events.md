@@ -87,11 +87,11 @@ No event is written for a request the broker answers as malformed, because the a
 
 ## When an event cannot be written
 
-An event is appended after its audit record is written and signed. If the append fails (the disk is full, the file was replaced by a directory, its permissions changed), the call is answered as it would have been, the audit record stands, and the event is lost: it is not kept and written later.
+An event is appended after its audit record is written and signed. If the append fails, the call is answered as it would have been, the audit record stands, and the event is lost: it is not kept and written later. The case the tests make is a directory put where the file was; other causes were not tried.
 
 The broker says so on its standard error, and counts:
 
-- one line when appending starts to fail, which begins `secretless-ai broker: a decision event could not be appended to`, names the file and gives the error's code, such as `ENOSPC`;
+- one line when appending starts to fail, which begins `secretless-ai broker: a decision event could not be appended to`, names the file and gives the error's code (`EISDIR` in the case above);
 - one line when appending works again, or when the broker stops, which says how many decision events were not written.
 
 A program that builds its own `AuditLogger` reads the two counts with `decisionEventCounts()`. They are not in `/status` and not in the events file. To find the decisions that have no event, read the audit log for that time: every one of them has a record there.
