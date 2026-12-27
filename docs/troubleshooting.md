@@ -133,7 +133,7 @@ secretless-ai secret set DEMO_WORD
 
 ## Over SSH on macOS
 
-A command that reads or writes a stored secret (`secret set`, `secret get`, `secret list`, `secret rm`, `run`, `env`, `verify`, `backend list`) stops with `User interaction is not allowed` and, under it, the line `You are signed in over SSH: macOS does not let a remote shell use the login keychain until it is unlocked in that shell.`
+A command that reads or writes a stored secret (`secret set`, `secret get`, `secret list`, `secret rm`, `run`, `env`, `backend list`, `setup`) stops with `User interaction is not allowed` and, under it, the line `You are signed in over SSH: macOS does not let a remote shell use the login keychain until it is unlocked in that shell.`
 
 That is the cause. The login keychain is unlocked for the session at the Mac's own screen, and a shell that came in over SSH is a different session: macOS cannot show it the unlock dialog, so it refuses. Secretless reads the remote sign-in from `SSH_CONNECTION`, `SSH_TTY` or `SSH_CLIENT`, which a tmux or screen session started from that shell still carries. Where none of them is set, the first line says the keychain is locked and the rest of the message is the same. The message prints the one command that unlocks the keychain from that same shell:
 
@@ -143,7 +143,9 @@ security unlock-keychain ~/Library/Keychains/login.keychain-db
 
 It asks for the Mac's login password. You type it into the terminal and it goes to macOS; Secretless does not ask for it, read it or store it, and never runs this command for you. Then run the same `secretless-ai` command again. When the default keychain is not the login keychain, the message names the path `security default-keychain` returns in place of this one.
 
-`secret list` asks the keychain for names and never for a value. Where one entry cannot be read it lists the others, names the entry it could not read, and exits 1 with the count. `secretless-ai doctor` reports the same case as `signed in over SSH and the login keychain does not answer`, with the same command.
+On the macOS Keychain, `secret list` and `secret list --all-profiles` ask for each entry's attributes and not for its value. Where one entry cannot be read they list the others, name the entry that was not read, and exit 1 with the count; `--all-profiles` marks it `NOT READ` under its profile and prints the cause and the command after the profiles. Only the macOS Keychain is asked this way: the Linux keyring looks each value up and drops it, and any other backend reads its values with its names, as before.
+
+`secretless-ai verify` reads environment variables and AI-context files and no stored secret, so it is not stopped by this. In a remote sign-in whose login keychain does not answer, it prints `You are signed in over SSH and the login keychain does not answer, so a stored secret cannot be read or written from this shell.` and the same cause and command above its verdict; the verdict and the exit code are what they would be without it. `secretless-ai doctor` reports the same case as `signed in over SSH and the login keychain does not answer`, with the same command. Both ask the keychain only in a remote sign-in.
 
 The second way out keeps the keychain out of it:
 

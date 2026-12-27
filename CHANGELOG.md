@@ -20,13 +20,27 @@ never read or stored by secretless-ai, and that the same command is then run
 again. `backend set local` stays as the second advice and says what it
 changes: new entries go to the encrypted file, and entries already in the
 Keychain stay there until `migrate`. One function builds the text, and
-`secret set`, `secret get`, `secret list`, `secret rm`, `run`, `env`, `verify`
-and `backend list` all print it. `secret rm` over a refusing Keychain said
-`Secret not found` while the entry stayed stored; it now gives the refusal.
-`secret list` asks the macOS Keychain for each entry's attributes and never
-for a value, and on either keychain backend it goes on past an entry that
-cannot be read: it lists the others, names the ones not read, and exits 1 with
-their count (`--json` adds a `notRead` array in that case only). `doctor`
+`secret set`, `secret get`, `secret list`, `secret rm`, `run`, `env` and
+`backend list` all stop with it, as does `setup`, which checks the names of
+`.secretless` against the store. `verify` reads no stored secret (it reads
+environment variables and AI-context files), so no Keychain call of its own is
+refused and it does not stop: in a remote sign-in it asks the one question
+`doctor` asks, and where the login keychain does not answer it prints the same
+text above its verdict. Its verdict and exit code are unchanged, and outside a
+remote sign-in it asks the Keychain nothing. `secret rm` over a refusing
+Keychain said `Secret not found` while the entry stayed stored; it now gives
+the refusal. On the macOS Keychain, `secret list` and `secret list
+--all-profiles` ask for each entry's attributes and not for its value. That
+holds for the macOS Keychain alone: the Linux keyring has no call that answers
+for an entry without its value, so there each value is looked up and dropped,
+and every other backend is read as before, its values with its names. On
+either keychain backend the listing goes on past an entry that cannot be read:
+it lists the others, names the ones not read, and exits 1 with their count
+(`--json` adds a `notRead` array in that case only). `secret list
+--all-profiles` does the same in each profile: the names read are listed, each
+entry not read is marked `NOT READ` under them, and the cause with the unlock
+command follows the profiles, once for each store; before, it read every value
+and gave a refused profile the error's first line alone. `doctor`
 reports "signed in over SSH and the login keychain does not answer" with the
 same command; its health value and exit code are unchanged. secretless-ai
 never runs the unlock command and never asks for the password. Which backend
