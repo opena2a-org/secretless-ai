@@ -7,7 +7,6 @@ import {
   walkProblems,
 } from './readme-walk.test-support';
 import type { FirstScreenRecording, FirstScreenRun, PageCommand, Run, Table, WalkDirs } from './readme-walk.test-support';
-import { DEMO_START } from './tape.test-support';
 
 /**
  * A new user follows README.md from the top. A walk of the published 0.23.0
@@ -41,7 +40,7 @@ import { DEMO_START } from './tape.test-support';
  *   4. one of them does not exit 0;
  *   5. the first command's last line is not `Next: <command>`, or the command
  *      that line names does not exit 0 in the same folder;
- *   6. a recording embedded there shows a command ending non-zero;
+ *   6. a picture or a recording shown there has a command ending non-zero;
  *   7. the first command runs the tool through `npx` and the command its last
  *      line names does not, so a reader with no global install cannot run it.
  */
@@ -269,15 +268,20 @@ describe.skipIf(process.platform === 'win32')('walking README.md in a fresh proj
   }, budget(1));
 });
 
-/** The recorded walkthrough's sidecar: the commands it types and how each ended. */
-const RECORDING_SIDECAR = 'docs/vhs/init.json';
-
-/** The recording, when the page embeds it above `end`. */
-function recordingAbove(text: string, end: number): FirstScreenRecording | undefined {
-  const at = text.split('\n').indexOf(DEMO_START) + 1;
-  if (at === 0 || at >= end) return undefined;
-  const { commands, exitCodes } = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, RECORDING_SIDECAR), 'utf-8')) as { commands: string[]; exitCodes: number[] };
-  return { line: at, commands, exitCodes };
+/**
+ * The recordings the page shows above `end`: every image of a file of this
+ * repository, whatever stands around it, with the commands and the exits its
+ * record holds. The record is the `.json` beside the image. An image without
+ * one fails, since nothing says how the commands it shows ended.
+ */
+function recordingsAbove(text: string, end: number): FirstScreenRecording[] {
+  return text.split('\n').slice(0, Math.max(end - 1, 0)).flatMap((line, i) =>
+    [...line.matchAll(/!\[[^\]]*\]\(([^)\s]+)\)/g)].filter(([, target]) => !/^https?:/.test(target)).map(([, target]) => {
+      const record = path.join(REPO_ROOT, target.replace(/\.\w+$/, '.json'));
+      if (!fs.existsSync(record)) throw new Error(`${README}:${i + 1}: ${target} is on the first screen and has no record beside it`);
+      const { commands, exitCodes } = JSON.parse(fs.readFileSync(record, 'utf-8')) as { commands: string[]; exitCodes: number[] };
+      return { line: i + 1, commands, exitCodes };
+    }));
 }
 
 /**
@@ -299,7 +303,7 @@ async function firstScreenOf(text: string, cliPath = builtCli()): Promise<string
   const next = runs[0]?.run ? closingCommand(runs[0].run.output) : null;
   const nextArgv = next === null ? undefined : argvOfCommand(next);
   const nextRun = next !== null && nextArgv ? await runOne({ line: 0, command: next, argv: nextArgv }) : undefined;
-  return firstScreenProblems(README, runs, nextRun, recordingAbove(text, firstScreenEnd(text)));
+  return firstScreenProblems(README, runs, nextRun, recordingsAbove(text, firstScreenEnd(text)));
 }
 
 describe('reading the first screen of a page', () => {
@@ -421,10 +425,10 @@ describe('holding the first screen to exit 0 and a closing line', () => {
 
   it('fails on a recording embedded there that shows a command ending non-zero', () => {
     const recording = { line: 44, commands: ['npx secretless-ai init', 'npx secretless-ai verify'], exitCodes: [0, 1] };
-    expect(firstScreenProblems(README, [{ ...init, run: closed }], ok('Protected'), recording)).toEqual([
+    expect(firstScreenProblems(README, [{ ...init, run: closed }], ok('Protected'), [recording])).toEqual([
       'README.md:44: the recording on the first screen shows `npx secretless-ai verify` ending with exit 1; the only exit accepted there is 0',
     ]);
-    expect(firstScreenProblems(README, [{ ...init, run: closed }], ok('Protected'), { ...recording, exitCodes: [0, 0] })).toEqual([]);
+    expect(firstScreenProblems(README, [{ ...init, run: closed }], ok('Protected'), [{ ...recording, exitCodes: [0, 0] }])).toEqual([]);
   });
 });
 
@@ -440,6 +444,20 @@ describe.skipIf(process.platform === 'win32')('the first screen of README.md in 
     const excused = [...TABLE['not run'], ...TABLE['exits non-zero']].map(e => e.command);
     expect(commands.map(c => c.command).filter(c => excused.includes(c))).toEqual([]);
   });
+
+  it('shows one picture, whose record holds the first command and the one its last line names, both ending with exit 0', () => {
+    expect(recordingsAbove(readme, firstScreenEnd(readme)).map(({ commands: ran, exitCodes }) => ({ ran, exitCodes }))).toEqual([
+      { ran: ['npx secretless-ai init', 'npx secretless-ai status'], exitCodes: [0, 0] },
+    ]);
+  });
+
+  it('fails when the page shows the recording whose second command exits 1 on its first screen', async () => {
+    const page = `${bashFence('npx secretless-ai init')}\n![a recording](docs/vhs/init.gif)\n`;
+    expect(await firstScreenOf(page)).toEqual([
+      'README.md:7: the recording on the first screen shows `npx secretless-ai verify` ending with exit 1; the only exit accepted there is 0',
+    ]);
+    expect(() => recordingsAbove('![no record](docs/secretless-ai-demo.gif)', 2)).toThrow('has no record beside it');
+  }, budget(2));
 
   it('every first-screen command exits 0, and the first ends on a next command that exits 0', async () => {
     expect(await firstScreenOf(readme)).toEqual([]);

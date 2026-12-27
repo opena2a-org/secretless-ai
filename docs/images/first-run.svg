@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 341" width="480" height="454.67" role="img" aria-labelledby="title">
+  <title id="title">In an empty folder npx secretless-ai init ends with exit 0, and npx secretless-ai status ends with exit 0</title>
+  <rect x="0.5" y="0.5" width="359" height="340" rx="6" fill="#161b22" stroke="#8b949e"/>
+  <g font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="12">
+    <g class="command" fill="#ffffff">
+      <text x="7.2" y="25" textLength="172.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">$ npx secretless-ai init</text>
+    </g>
+    <g class="note" fill="#adbac7">
+      <text x="7.2" y="42" textLength="180" lengthAdjust="spacingAndGlyphs" xml:space="preserve">[earlier lines not shown]</text>
+    </g>
+    <g class="output" fill="#e6edf3">
+      <text x="21.6" y="68" textLength="79.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Next steps:</text>
+    </g>
+    <g class="output" fill="#e6edf3">
+      <text x="36" y="85" textLength="201.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Verify: secretless-ai verify</text>
+    </g>
+    <g class="output" fill="#e6edf3">
+      <text x="36" y="102" textLength="187.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Scan:   secretless-ai scan</text>
+    </g>
+    <g class="output" fill="#e6edf3">
+      <text x="36" y="119" textLength="201.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Status: secretless-ai status</text>
+    </g>
+    <g class="output" fill="#e6edf3">
+      <text x="21.6" y="145" textLength="259.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Transcript watcher not installed: no</text>
+      <text x="50.4" y="162" textLength="266.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">transcript directory yet. Claude Code</text>
+      <text x="50.4" y="179" textLength="280.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">creates ~/.claude/projects at its first</text>
+      <text x="50.4" y="196" textLength="57.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">session.</text>
+    </g>
+    <g class="output" fill="#e6edf3">
+      <text x="36" y="213" textLength="316.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Install it then: secretless-ai watch install</text>
+    </g>
+    <g class="output" fill="#e6edf3">
+      <text x="21.6" y="239" textLength="216" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Next: npx secretless-ai status</text>
+    </g>
+    <g class="exit" fill="#7ee787">
+      <text x="7.2" y="265" textLength="57.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">[exit 0]</text>
+    </g>
+    <g class="command" fill="#ffffff">
+      <text x="7.2" y="291" textLength="187.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">$ npx secretless-ai status</text>
+    </g>
+    <g class="note" fill="#adbac7">
+      <text x="7.2" y="308" textLength="129.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">[output not shown]</text>
+    </g>
+    <g class="exit" fill="#7ee787">
+      <text x="7.2" y="325" textLength="57.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">[exit 0]</text>
+    </g>
+  </g>
+</svg>

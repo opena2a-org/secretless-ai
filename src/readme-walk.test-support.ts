@@ -294,7 +294,7 @@ export function runnableAfter(first: string, next: string): boolean {
 /** A first-screen command and how its run in the empty folder ended; no `run` when it could not be started. */
 export interface FirstScreenRun extends PageCommand { run?: Run }
 
-/** A recording embedded on the first screen: the line it is embedded on, the commands it types and how each ended. */
+/** A picture or a recording shown on the first screen: the line it is on, the commands it shows and how each ended. */
 export interface FirstScreenRecording { line: number; commands: string[]; exitCodes: number[] }
 
 /**
@@ -307,14 +307,14 @@ export interface FirstScreenRecording { line: number; commands: string[]; exitCo
  *   2. The first command's last line is not `Next: <command>`.
  *   3. The command that line names did not exit 0 in the same folder
  *      (`nextRun`; undefined when it could not be started).
- *   4. A recording embedded on the first screen shows a command ending
+ *   4. A picture or a recording on the first screen shows a command ending
  *      non-zero.
  *   5. The first command runs the tool through `npx` and the command its last
  *      line names does not. The run of 3 starts the built CLI with the
  *      command's arguments, so it passes whatever the line calls the tool.
  */
 export function firstScreenProblems(
-  file: string, runs: FirstScreenRun[], nextRun: Run | undefined, recording?: FirstScreenRecording,
+  file: string, runs: FirstScreenRun[], nextRun: Run | undefined, recordings: FirstScreenRecording[] = [],
 ): string[] {
   const problems: string[] = [];
   const how = (run: Run): string => (run.status === null ? 'ran past the timeout or was ended by a signal' : `exited ${run.status}`);
@@ -352,7 +352,7 @@ export function firstScreenProblems(
     }
   }
 
-  if (recording) {
+  for (const recording of recordings) {
     recording.commands.forEach((command, i) => {
       const code = recording.exitCodes[i];
       if (code !== 0) {

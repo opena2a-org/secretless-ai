@@ -1,0 +1,67 @@
+{
+  "schema": "demo-sidecar/2",
+  "surfaceClass": "terminal",
+  "tool": "secretless-ai",
+  "version": "0.23.1",
+  "prerelease": true,
+  "script": "scripts/draw-first-run.mjs",
+  "scriptSha256": "6d3478fae60b42d1dc6dd5d5a4ff1888d4ed4909f43f7e0474f241ae05a02984",
+  "recorder": {
+    "name": "scripts/draw-first-run.mjs",
+    "version": null,
+    "container": null
+  },
+  "commands": [
+    "npx secretless-ai init",
+    "npx secretless-ai status"
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "title": "npx secretless-ai init",
+      "anchorFrame": null
+    },
+    {
+      "id": "s2",
+      "title": "npx secretless-ai status",
+      "anchorFrame": null
+    }
+  ],
+  "fixture": "a new empty project directory, and a new empty home directory",
+  "fixtureSha": "6d3478fae60b42d1dc6dd5d5a4ff1888d4ed4909f43f7e0474f241ae05a02984",
+  "fixtureUncommittedChanges": 0,
+  "ranAtUtc": "2026-12-27T11:27:47Z",
+  "durationSeconds": null,
+  "outputs": {
+    "svg": {
+      "path": "docs/images/first-run.svg",
+      "bytes": 3184,
+      "sha256": "7f47df12b65bb055ac89d76495b7e97d1190e6cddf999690fa0886a8f370855a",
+      "width": 480,
+      "height": 454.67
+    },
+    "capture": "docs/images/first-run.txt"
+  },
+  "capture": "docs/images/first-run.txt",
+  "narration": null,
+  "pace": null,
+  "exitCodes": [
+    0,
+    0
+  ],
+  "meteredCostUsd": 0,
+  "commit": "02c676cd5e8b9b2225ea94e12e5e07d5ecbceac8",
+  "builtFromCommit": "02c676cd5e8b9b2225ea94e12e5e07d5ecbceac8",
+  "quickStartCaptureSha256": "d81e88eb01badb7a4630fd845b06ccdbbdbe4adb1d69216c6b1badee31a5c9c2",
+  "fixtureScript": "scripts/draw-first-run.mjs",
+  "keychain": "off",
+  "network": "refused",
+  "edits": [
+    "hard cuts and labelled skips"
+  ],
+  "columns": 48,
+  "environment": {
+    "telemetry": "off",
+    "runAs": "the built CLI, started with node"
+  }
+}
