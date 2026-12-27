@@ -31,6 +31,14 @@ import { CONFIDENCE_WEIGHTS, type PathKind } from '../confidence';
 import { escapeForDisplay, escapePathForDisplay, excerptLinesForDisplay, hasDisplayHazard, quotePathForDisplay, shellQuote as quoteForShell, withSlashSeparators } from '../display-safe';
 import { c, divider } from './colors';
 
+/**
+ * The last line `init` prints after a set-up that succeeded: the one command
+ * to run next. `status` reads what this run wrote and exits 0 on it.
+ */
+export function initClosingLine(): string {
+  return `  Next: ${CLI_BARE} status`;
+}
+
 export function runInit(projectDir: string): number {
   // Suppress the standalone brand+version banner when embedded under a host CLI
   // (SECRETLESS_CLI_PREFIX set) — it shows secretless's own version, which is

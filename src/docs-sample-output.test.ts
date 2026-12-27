@@ -411,15 +411,20 @@ describe('the README quick start and its capture', () => {
   const capture = () => read(QUICK_START_CAPTURE).replace(/\n+$/, '');
   const VERSION_OR_DATE = /v?[0-9]+\.[0-9]+\.[0-9]+|20[0-9]{2}-[0-9]{2}-[0-9]{2}/;
 
-  itIfBuilt('`init` in a project Claude Code uses prints the capture, and its provenance names this build', () => {
+  itIfBuilt('`init` in an empty folder prints the capture and exits 0, and its provenance names this build', () => {
+    // The fixture is the folder a new user starts in: nothing in it, no
+    // assistant's directory. The capture was taken in one holding `.claude/`
+    // until the first screen was recaptured.
     const home = tempDir();
     const project = tempDir();
-    fs.mkdirSync(path.join(project, '.claude'));
+    expect(fs.readdirSync(project)).toEqual([]);
 
     const res = cli(['init'], { home, cwd: project });
     expect(normalize(res.output, home)).toBe(capture());
+    expect(res.status).toBe(0);
 
     const provenance = JSON.parse(read(QUICK_START_PROVENANCE));
+    expect(provenance.fixture).toBe('a new empty project directory, and a new empty home directory');
     const pkg = JSON.parse(read('package.json'));
     expect(provenance.command).toBe('npx secretless-ai init');
     expect(provenance.exitCode).toBe(res.status);

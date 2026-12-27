@@ -112,6 +112,8 @@ It printed this and exited 0:
 
   Transcript watcher not installed: no transcript directory yet. Claude Code creates ~/.claude/projects at its first session.
     Install it then: secretless-ai watch install
+
+  Next: secretless-ai status
 ```
 
 Only `.windsurfrules` changed: Claude Code and Cursor were already set up, so the second run left them as they were. The Secretless block was appended below the copied text. The other projects that share the original file did not get it; run `init` in each of them in the same way if they should. The last two lines are about the transcript watcher, not the refusal.

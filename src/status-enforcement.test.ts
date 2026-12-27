@@ -531,14 +531,16 @@ describe('init states the mode of every tool it configures', () => {
     return sample!.split('\n').map(l => l.trim()).filter(l => MODE_LINE.test(l));
   }
 
-  it('the README quick start shows the mode line of a Claude Code project', () => {
-    fs.mkdirSync(path.join(project, '.claude'));
+  it('the README quick start shows the mode line of an empty folder, where Claude Code is set up by default', () => {
+    // The README's sample is captured in the folder a new user starts in: one
+    // that holds nothing. It was captured in one holding `.claude/` before.
+    expect(fs.readdirSync(project)).toEqual([]);
 
     const out = initOutput(project);
 
-    expect(out).toContain('Configured: Claude Code (1 of 1 detected)');
-    expect(sampleModeLines('README.md', 'Configured: Claude Code (1 of 1 detected)'))
-      .toEqual(out.filter(l => MODE_LINE.test(l)));
+    const configured = 'Configured: Claude Code (no AI tools detected — defaulted to Claude Code)';
+    expect(out).toContain(configured);
+    expect(sampleModeLines('README.md', configured)).toEqual(out.filter(l => MODE_LINE.test(l)));
   });
 
   it('the protect-my-credentials use case shows the mode lines of a Claude Code and Cursor project', () => {

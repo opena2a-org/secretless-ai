@@ -2,8 +2,11 @@ import { afterAll, describe, expect, it } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { pageCommands, unreadFences, walk, walkProblems } from './readme-walk.test-support';
-import type { Run, Table, WalkDirs } from './readme-walk.test-support';
+import {
+  argvOfCommand, closingCommand, firstScreenCommands, firstScreenEnd, firstScreenProblems, pageCommands, unreadFences, walk, walkProblems,
+} from './readme-walk.test-support';
+import type { FirstScreenRecording, FirstScreenRun, PageCommand, Run, Table, WalkDirs } from './readme-walk.test-support';
+import { DEMO_START } from './tape.test-support';
 
 /**
  * A new user follows README.md from the top. A walk of the published 0.23.0
@@ -28,6 +31,16 @@ import type { Run, Table, WalkDirs } from './readme-walk.test-support';
  *   2. TABLE lists a command the README no longer holds;
  *   3. an 'exits non-zero' entry of TABLE now exits 0.
  * So TABLE can only shrink as the README and the tool are mended.
+ *
+ * The first screen, everything above the first heading after the first
+ * command, is held more tightly, because TABLE accepts a failure the page
+ * owns up to and a new user still meets it. Its commands, the fenced ones and
+ * the ones a sentence names in a code span, are run in an empty folder with
+ * no table, and it fails when:
+ *   4. one of them does not exit 0;
+ *   5. the first command's last line is not `Next: <command>`, or the command
+ *      that line names does not exit 0 in the same folder;
+ *   6. a recording embedded there shows a command ending non-zero.
  */
 
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -250,5 +263,167 @@ describe.skipIf(process.platform === 'win32')('walking README.md in a fresh proj
     const problems = await walkOf(bashFence('secretless-ai no-such-command'), { 'not run': [], 'exits non-zero': [] });
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain('README.md:4: `secretless-ai no-such-command` exited 2 and is not in the table.');
+  }, budget(1));
+});
+
+/** The recorded walkthrough's sidecar: the commands it types and how each ended. */
+const RECORDING_SIDECAR = 'docs/vhs/init.json';
+
+/** The recording, when the page embeds it above `end`. */
+function recordingAbove(text: string, end: number): FirstScreenRecording | undefined {
+  const at = text.split('\n').indexOf(DEMO_START) + 1;
+  if (at === 0 || at >= end) return undefined;
+  const { commands, exitCodes } = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, RECORDING_SIDECAR), 'utf-8')) as { commands: string[]; exitCodes: number[] };
+  return { line: at, commands, exitCodes };
+}
+
+/**
+ * Run the first screen of `text` in an empty folder, then the command the
+ * first one's last line names, and return what is wrong. `cliPath` is the
+ * built CLI unless a test names a stand-in.
+ */
+async function firstScreenOf(text: string, cliPath = builtCli()): Promise<string[]> {
+  const dirs = freshDirs();
+  // The folder a new user starts in holds nothing: no assistant's directory, no package.json.
+  expect(fs.readdirSync(dirs.project)).toEqual([]);
+  const none: Table = { 'not run': [], 'exits non-zero': [] };
+  const runOne = async (command: PageCommand): Promise<Run | undefined> =>
+    (await walk([command], none, cliPath, dirs, COMMAND_TIMEOUT_MS)).get(command.line);
+
+  const runs: FirstScreenRun[] = [];
+  for (const command of firstScreenCommands(text)) runs.push({ ...command, run: await runOne(command) });
+
+  const next = runs[0]?.run ? closingCommand(runs[0].run.output) : null;
+  const nextArgv = next === null ? undefined : argvOfCommand(next);
+  const nextRun = next !== null && nextArgv ? await runOne({ line: 0, command: next, argv: nextArgv }) : undefined;
+  return firstScreenProblems(README, runs, nextRun, recordingAbove(text, firstScreenEnd(text)));
+}
+
+describe('reading the first screen of a page', () => {
+  const page = [
+    '# Tool',                                             // 1
+    '',
+    '## Quick start',                                     // 3
+    '',
+    '```bash',
+    'npx secretless-ai init',                             // 6
+    '```',
+    '',
+    'Then `npx secretless-ai status` prints `Protected`; `init` exits 0, and `secretless-ai init` again changes nothing.', // 9
+    '',
+    '### Recording',                                      // 11
+    '',
+    '`npx secretless-ai verify` exits 1 with no key.',    // 13
+    '',
+    '```bash',
+    'npx secretless-ai import .env',                      // 16
+    '```',
+  ].join('\n');
+
+  it('ends at the first heading after the first command, not at a heading before it', () => {
+    expect(firstScreenEnd(page)).toBe(11);
+    expect(firstScreenEnd('# Tool\n\n```bash\nsecretless-ai init\n```\n')).toBe(7);
+    expect(firstScreenEnd('# Tool\n\nNo command here.\n')).toBe(0);
+    // A `#` line inside a fence is a comment, not a heading.
+    expect(firstScreenEnd('```bash\nsecretless-ai init\n# then\nsecretless-ai status\n```\n\n## Next\n')).toBe(7);
+  });
+
+  it('takes the fenced commands and the ones a sentence names in a code span, each once, and nothing below the heading', () => {
+    expect(firstScreenCommands(page)).toEqual([
+      { line: 6, command: 'npx secretless-ai init', argv: ['init'] },
+      { line: 9, command: 'npx secretless-ai status', argv: ['status'] },
+      { line: 9, command: 'secretless-ai init', argv: ['init'] },
+    ]);
+    expect(firstScreenCommands('# Tool\n\nNo command here.\n')).toEqual([]);
+  });
+
+  it('reads the next command from the last line that is not blank, and from no other line', () => {
+    expect(closingCommand('  Next steps:\n    Status: secretless-ai status\n\n  Next: secretless-ai status\n\n')).toBe('secretless-ai status');
+    expect(closingCommand('  Next: secretless-ai status\n    Install it then: secretless-ai watch install\n')).toBeNull();
+    expect(closingCommand('')).toBeNull();
+  });
+});
+
+describe('holding the first screen to exit 0 and a closing line', () => {
+  const init: PageCommand = { line: 17, command: 'npx secretless-ai init', argv: ['init'] };
+  const status: PageCommand = { line: 40, command: 'npx secretless-ai status', argv: ['status'] };
+  const ok = (output: string): Run => ({ status: 0, output });
+  const closed = ok('  Configured: Claude Code\n\n  Next: secretless-ai status\n');
+
+  it('passes when every command exits 0, the first ends on a next command and that command exits 0', () => {
+    expect(firstScreenProblems(README, [{ ...init, run: closed }, { ...status, run: ok('Protected') }], ok('Protected'))).toEqual([]);
+  });
+
+  it('fails on a first-screen command that exits non-zero, with no table to list it in', () => {
+    const run: Run = { status: 1, output: '  Configured: none' };
+    expect(firstScreenProblems(README, [{ ...init, run }], undefined)).toEqual([
+      'README.md:17: `npx secretless-ai init` is on the first screen and exited 1 in an empty folder; the only exit accepted there is 0.'
+      + ' It printed:\n  Configured: none',
+    ]);
+    const [timedOut] = firstScreenProblems(README, [{ ...init, run: { status: null, output: '' } }], undefined);
+    expect(timedOut).toContain('`npx secretless-ai init` is on the first screen and ran past the timeout or was ended by a signal');
+  });
+
+  it('fails on a first-screen command only a shell could run', () => {
+    const [piped] = pageCommands(bashFence('cat token.txt | secretless-ai secret set NAME'));
+    expect(firstScreenProblems(README, [piped], undefined)).toEqual([
+      'README.md:4: `cat token.txt | secretless-ai secret set NAME` is on the first screen and cannot be run as written (a shell reads "|" as an operator)',
+    ]);
+  });
+
+  it('fails when the first command exits 0 and its last line names no next command', () => {
+    const run = ok('  Next steps:\n    Verify: secretless-ai verify\n\n    Install it then: secretless-ai watch install\n');
+    expect(firstScreenProblems(README, [{ ...init, run }], undefined)).toEqual([
+      'README.md:17: `npx secretless-ai init` is the first command and its last line names no next command:'
+      + ' expected "Next: <command>", got "Install it then: secretless-ai watch install"',
+    ]);
+  });
+
+  it('fails when the command the closing line names does not exit 0, or is not the tool', () => {
+    const toVerify = ok('  Next: secretless-ai verify\n');
+    expect(firstScreenProblems(README, [{ ...init, run: toVerify }], { status: 1, output: 'WARN No API keys found' })).toEqual([
+      'README.md:17: `npx secretless-ai init` ends on "Next: secretless-ai verify", and that command exited 1 in the same folder.'
+      + ' It printed:\nWARN No API keys found',
+    ]);
+    expect(firstScreenProblems(README, [{ ...init, run: ok('  Next: read the docs\n') }], undefined)).toEqual([
+      'README.md:17: `npx secretless-ai init` ends on "Next: read the docs", which is not the tool and its arguments, so it was not run',
+    ]);
+  });
+
+  it('fails on a recording embedded there that shows a command ending non-zero', () => {
+    const recording = { line: 44, commands: ['npx secretless-ai init', 'npx secretless-ai verify'], exitCodes: [0, 1] };
+    expect(firstScreenProblems(README, [{ ...init, run: closed }], ok('Protected'), recording)).toEqual([
+      'README.md:44: the recording on the first screen shows `npx secretless-ai verify` ending with exit 1; the only exit accepted there is 0',
+    ]);
+    expect(firstScreenProblems(README, [{ ...init, run: closed }], ok('Protected'), { ...recording, exitCodes: [0, 0] })).toEqual([]);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('the first screen of README.md in an empty folder', () => {
+  const readme = fs.readFileSync(path.join(REPO_ROOT, README), 'utf-8');
+  const commands = firstScreenCommands(readme);
+
+  it('holds the first command of the page, and ends before the page does', () => {
+    // Guards the run below against passing because nothing was read.
+    expect(commands[0]).toEqual({ line: pageCommands(readme)[0].line, command: 'npx secretless-ai init', argv: ['init'] });
+    expect(firstScreenEnd(readme)).toBeLessThan(readme.split('\n').length);
+    // Nothing the table excuses is on the first screen.
+    const excused = [...TABLE['not run'], ...TABLE['exits non-zero']].map(e => e.command);
+    expect(commands.map(c => c.command).filter(c => excused.includes(c))).toEqual([]);
+  });
+
+  it('every first-screen command exits 0, and the first ends on a next command that exits 0', async () => {
+    expect(await firstScreenOf(readme)).toEqual([]);
+  }, budget(commands.length + 1));
+
+  it('fails, naming the command, when the first command exits 1 in an empty folder', async () => {
+    // A stand-in for the CLI that prints a result and exits 1, as `init` would
+    // if it again treated a folder with no assistant in it as a failure.
+    const scratch = tempDir('standin');
+    const standIn = path.join(scratch, 'cli.js');
+    fs.writeFileSync(standIn, "console.log('  Configured: none'); process.exit(1);\n");
+    const problems = await firstScreenOf(bashFence('npx secretless-ai init'), standIn);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('README.md:4: `npx secretless-ai init` is on the first screen and exited 1 in an empty folder; the only exit accepted there is 0.');
   }, budget(1));
 });
