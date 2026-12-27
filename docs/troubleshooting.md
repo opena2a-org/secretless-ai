@@ -131,6 +131,32 @@ secretless-ai secret set DEMO_WORD
 
 `secretless-ai backend` prints the backend in use and why it was chosen.
 
+## Over SSH on macOS
+
+A command that reads or writes a stored secret (`secret set`, `secret get`, `secret list`, `secret rm`, `run`, `env`, `backend list`, `setup`) stops with `User interaction is not allowed` and, under it, the line `You are signed in over SSH: macOS does not let a remote shell use the login keychain until it is unlocked in that shell.`
+
+That is the cause. The login keychain is unlocked for the session at the Mac's own screen, and a shell that came in over SSH is a different session: macOS cannot show it the unlock dialog, so it refuses. Secretless reads the remote sign-in from `SSH_CONNECTION`, `SSH_TTY` or `SSH_CLIENT`, which a tmux or screen session started from that shell still carries. Where none of them is set, the first line says the keychain is locked and the rest of the message is the same. The message prints the one command that unlocks the keychain from that same shell:
+
+```bash
+security unlock-keychain ~/Library/Keychains/login.keychain-db
+```
+
+It asks for the Mac's login password. You type it into the terminal and it goes to macOS; Secretless does not ask for it, read it or store it, and never runs this command for you. Then run the same `secretless-ai` command again. When the default keychain is not the login keychain, the message names the path `security default-keychain` returns in place of this one.
+
+On the macOS Keychain, `secret list` and `secret list --all-profiles` ask for each entry's attributes and not for its value. Where one entry cannot be read they list the others, name the entry that was not read, and exit 1 with the count; `--all-profiles` marks it `NOT READ` under its profile and prints the cause and the command after the profiles. An entry that answers for its attributes is listed, exit 0, even where the Keychain would refuse its value, so the listing ends with `Values not checked:`, the number of names listed that way, and the command that checks one: `secretless-ai secret show NAME` reads the value, never prints it, and exits 1 when it is refused. `--json` gives the number as `valuesNotChecked`, and `--all-profiles` gives it for each profile. Only the macOS Keychain is asked this way: the Linux keyring looks each value up and drops it, and any other backend reads its values with its names, as before.
+
+`secretless-ai verify` reads environment variables and AI-context files and no stored secret, so it is not stopped by this. In a remote sign-in whose login keychain does not answer, it prints `You are signed in over SSH and the login keychain does not answer, so a stored secret cannot be read or written from this shell.` and the same cause and command above its verdict; the verdict and the exit code are what they would be without it. `secretless-ai doctor` reports the same case as `signed in over SSH and the login keychain does not answer`, with the same command. Both ask the keychain only in a remote sign-in.
+
+The second way out keeps the keychain out of it:
+
+```bash
+secretless-ai backend set local
+```
+
+After it, new entries go to the AES-256-GCM encrypted file. Entries already in the keychain stay there until `secretless-ai migrate --from keychain --to local`, which has to read them and so needs the keychain unlocked once. It changes where every later secret is stored, so it is not the first step for one refused command.
+
+With [telemetry](../README.md#telemetry) on, a run the Keychain refused this way is counted by whether the sign-in was remote. A run that ends in an error sends an `error` event with the fields of every usage event, whose name is the command and the error's class joined by a colon. For this refusal the class is `KEYCHAIN_REFUSED_REMOTE` or `KEYCHAIN_REFUSED_LOCAL`, as in `run:KEYCHAIN_REFUSED_REMOTE`, and a command that prints the refusal and exits 1 sends the event after its command event. No entry name, no path and nothing the Keychain printed is in it. `OPENA2A_TELEMETRY_DEBUG=print` shows each event as it is sent.
+
 ## A stored secret is empty in a new terminal
 
 `secret set` leaves your shell profile as it is when the value is piped in, when its question is answered no, or when `--no-shell-hook` is given. With the value piped in, it prints:

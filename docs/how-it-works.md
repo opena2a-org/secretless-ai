@@ -69,6 +69,8 @@ npx secretless-ai backend set 1password                  # switch backend
 npx secretless-ai migrate --from keychain --to 1password # migrate existing secrets
 ```
 
+A shell signed in to a Mac over SSH cannot use the login keychain until it is unlocked in that shell. The refusal names the remote sign-in and the one command that unlocks it: [Over SSH on macOS](troubleshooting.md#over-ssh-on-macos).
+
 Every command of this section was run with the built tool, in a temporary home with the OS keychain switched off: [the captured run](captures/storage-backends.txt) holds each command and what it printed. Not every line could be run to its end there; [what was run and what was not](#what-was-run-and-what-was-not) says which.
 
 `backend set` changes where secrets are read and written from then on, and copies nothing. A secret stored before the switch stays in the store it was in, and `secret list` shows only what the configured backend holds. `migrate` copies the stored secrets from `--from` to `--to`, leaves them in `--from` as they were, and sets `--to` as the configured backend itself (`Backend config updated to:`), so it needs no `backend set` before it.

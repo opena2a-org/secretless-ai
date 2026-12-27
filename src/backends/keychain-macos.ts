@@ -49,7 +49,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import type { WritableSecretBackend, BackendHealth, ResolveOptions, StoreScopeLine } from './types';
+import type { WritableSecretBackend, BackendHealth, ResolveOptions, StoreScopeLine, KeyListing, UnreadKey } from './types';
 import { readKeyIndex } from './key-index';
 import { leaksAny, redactValues } from '../redact';
 import {
@@ -58,6 +58,14 @@ import {
   type BoundedChildResult,
   type KeychainFirstCall,
 } from './bounded-child';
+import {
+  KeychainInteractionRefusedError,
+  childSaidInteractionNotAllowed,
+  isInteractionNotAllowed,
+  isRemoteSignIn,
+  parseDefaultKeychain,
+  type KeychainRefusalContext,
+} from './keychain-refusal';
 
 const LEGACY_SERVICE_NAME = 'secretless';
 const INDEX_FILENAME = 'keychain-index.json';
@@ -287,6 +295,28 @@ function undeterminedEncodingError(key?: string): Error {
 }
 
 /**
+ * The same refusal to hand back a value of unsettled encoding, where the
+ * check that settles it was answered "User interaction is not allowed". The
+ * first line is the one `undeterminedEncodingError` gives. It carries nothing
+ * `security` printed: `-g` prints the password line, and none of it is ours
+ * to repeat.
+ */
+function undeterminedEncodingRefusedError(key: string, res: BoundedChildResult, refusal: KeychainRefusalContext): Error {
+  return new KeychainInteractionRefusedError(
+    [
+      `Could not determine how the macOS Keychain stored "${key}".`,
+      '',
+      '  Nothing was read. The stored value is shaped like the hex transcript',
+      '  macOS returns for a binary secret, and the Keychain refused the check',
+      '  that settles it. Returned either way, it may not be the value you stored.',
+      '',
+      `  security exit status: ${typeof res.status === 'number' ? res.status : 'unknown'}`,
+    ].join('\n'),
+    refusal,
+  );
+}
+
+/**
  * Parse `security find-generic-password -g` output for the explicit `0x` marker.
  *
  * Anchored to the `password:` line so a `0x` appearing inside the ATTRIBUTE dump
@@ -308,7 +338,12 @@ export function keychainOutputIsHexEncoded(stderrAndStdout: string): boolean {
  * guard is unconditional: if either can still be found in the message, the
  * message is discarded rather than trimmed.
  */
-export function redactSecurityError(err: unknown, value: string, key: string): Error {
+export function redactSecurityError(
+  err: unknown,
+  value: string,
+  key: string,
+  refusal: KeychainRefusalContext = { remote: isRemoteSignIn() },
+): Error {
   const raw = err instanceof Error ? err.message : String(err);
   const values = value.length > 0
     ? [value, Buffer.from(value, 'utf-8').toString('hex')]
@@ -338,6 +373,14 @@ export function redactSecurityError(err: unknown, value: string, key: string): E
   const lines = [`Could not store "${key}" in the macOS Keychain.`];
   if (detail) lines.push(`  ${detail.split('\n').join('\n  ')}`);
 
+  // "User interaction is not allowed" (exit status 36) has one cause worth
+  // naming and one command that ends it: see keychain-refusal.ts. The detail
+  // above is already scrubbed, and the advice holds no part of it.
+  const status = /^security exit status (\d+)$/m.exec(raw);
+  if (isInteractionNotAllowed(status ? Number(status[1]) : null, raw) || /interaction not allowed/i.test(raw)) {
+    return new KeychainInteractionRefusedError(lines.join('\n'), refusal);
+  }
+
   if (/did not respond within/.test(detail)) {
     lines.push(
       '',
@@ -349,7 +392,7 @@ export function redactSecurityError(err: unknown, value: string, key: string): E
       '  Fix:     unlock the login keychain and retry, or run',
       '           secretless-ai backend set local  to use the encrypted file store',
     );
-  } else if (/authorization was canceled|User interaction is not allowed|interaction not allowed/i.test(detail)) {
+  } else if (/authorization was canceled/i.test(detail)) {
     lines.push(
       '',
       '  The Keychain declined the write. It is usually locked, or the approval',
@@ -434,7 +477,25 @@ const SECURITY_ITEM_NOT_FOUND = 44;
  * whose argv holds no value, but its stderr is not ours to reason about and the
  * entry name says everything the user needs.
  */
-function keychainUnreadableError(account: string, res: BoundedChildResult, timeoutMs: number): Error {
+function keychainUnreadableError(
+  account: string,
+  res: BoundedChildResult,
+  timeoutMs: number,
+  refusal?: KeychainRefusalContext,
+): Error {
+  if (refusal) {
+    return new KeychainInteractionRefusedError(
+      [
+        `The macOS Keychain would not return "${account}".`,
+        '',
+        '  Nothing was read. Refusing to report the secret as missing, because a',
+        '  Keychain that will not answer is not a Keychain without the entry.',
+        '',
+        `  security exit status: ${typeof res.status === 'number' ? res.status : 'unknown'}`,
+      ].join('\n'),
+      refusal,
+    );
+  }
   const how = res.timedOut
     ? `security did not respond within ${timeoutMs / 1000}s and was ended`
     : res.spawnError
@@ -456,6 +517,24 @@ function keychainUnreadableError(account: string, res: BoundedChildResult, timeo
       '  Fix:     unlock the login keychain and retry, or run',
       '           secretless-ai backend set local  to use the encrypted file store',
     ].join('\n'),
+  );
+}
+
+/**
+ * The Keychain would not remove this entry. Before, a refused delete read as
+ * "not found": `secret rm` over a locked Keychain said the secret was not
+ * there while it stayed stored.
+ */
+function keychainUndeletableError(account: string, res: BoundedChildResult, refusal: KeychainRefusalContext): Error {
+  return new KeychainInteractionRefusedError(
+    [
+      `The macOS Keychain would not remove "${account}".`,
+      '',
+      '  Nothing was removed.',
+      '',
+      `  security exit status: ${typeof res.status === 'number' ? res.status : 'unknown'}`,
+    ].join('\n'),
+    refusal,
   );
 }
 
@@ -502,7 +581,12 @@ export class MacOSKeychainBackend implements WritableSecretBackend {
     // stdin.
     const res = await this.security(['-i'], line);
     if (res.spawnError || res.timedOut || res.status !== 0) {
-      throw redactSecurityError(describeChildFailure(res, this.childTimeoutMs), value, key);
+      throw redactSecurityError(
+        describeChildFailure(res, this.childTimeoutMs),
+        value,
+        key,
+        childSaidInteractionNotAllowed(res) ? await this.refusalContext() : undefined,
+      );
     }
 
     // The write said 0. `security -i` reports the status of the last command
@@ -550,16 +634,64 @@ export class MacOSKeychainBackend implements WritableSecretBackend {
     return results;
   }
 
+  /**
+   * The keys under `prefix`, asked of the Keychain one at a time without the
+   * `-w` or `-g` that hand back a value: `find-generic-password -s -a` prints
+   * the entry's attributes alone, so no value reaches this process. An entry
+   * the Keychain would not answer for is named in `unread`, and the listing
+   * goes on to the next.
+   */
+  async listEntryKeys(prefix: string): Promise<KeyListing> {
+    const keys: string[] = [];
+    const unread: UnreadKey[] = [];
+    let refusal: KeychainRefusalContext | undefined;
+    // Set once a call ran out its bound: a Keychain that waits on a dialog
+    // would hold every later entry for the same bound, so the rest are not
+    // asked and are named as not read for the same reason.
+    let noAnswer: Error | undefined;
+    for (const key of this.readIndex().filter(k => k === prefix || k.startsWith(prefix + '/'))) {
+      if (noAnswer) {
+        unread.push({ key, error: noAnswer });
+        continue;
+      }
+      let res = await this.security(['find-generic-password', '-s', serviceNameFor(key), '-a', key]);
+      if (res.status === SECURITY_ITEM_NOT_FOUND) {
+        res = await this.security(['find-generic-password', '-s', LEGACY_SERVICE_NAME, '-a', key]);
+      }
+      if (res.status === 0) {
+        keys.push(key);
+      } else if (res.status !== SECURITY_ITEM_NOT_FOUND) {
+        if (childSaidInteractionNotAllowed(res)) refusal ??= await this.refusalContext();
+        const error = keychainUnreadableError(
+          key,
+          res,
+          this.childTimeoutMs,
+          childSaidInteractionNotAllowed(res) ? refusal : undefined,
+        );
+        if (res.timedOut) noAnswer = error;
+        unread.push({ key, error });
+      }
+    }
+    return { keys, unread, valuesLookedUp: false };
+  }
+
   async delete(key: string): Promise<boolean> {
     let deleted = false;
 
     // Delete new-format entry
     const current = await this.security(['delete-generic-password', '-s', serviceNameFor(key), '-a', key]);
     if (current.status === 0) deleted = true;
+    // A refusal is not "no such entry": the entry is still stored.
+    if (childSaidInteractionNotAllowed(current)) {
+      throw keychainUndeletableError(key, current, await this.refusalContext());
+    }
 
     // Also delete legacy entry if it exists
     const legacy = await this.security(['delete-generic-password', '-s', LEGACY_SERVICE_NAME, '-a', key]);
     if (legacy.status === 0) deleted = true;
+    if (!deleted && childSaidInteractionNotAllowed(legacy)) {
+      throw keychainUndeletableError(key, legacy, await this.refusalContext());
+    }
 
     if (deleted) {
       const index = this.readIndex();
@@ -599,6 +731,24 @@ export class MacOSKeychainBackend implements WritableSecretBackend {
   }
 
   /**
+   * What the refusal text needs once the Keychain has said "User interaction
+   * is not allowed": whether this is a remote sign-in, and the keychain
+   * `security default-keychain` names, so the unlock command gives that path
+   * when it is not the login keychain. `default-keychain` reads a preference
+   * and unlocks nothing; when it does not answer, the login keychain is named.
+   */
+  private async refusalContext(): Promise<KeychainRefusalContext> {
+    let defaultKeychain: string | null = null;
+    try {
+      const res = await this.security(['default-keychain']);
+      if (res.status === 0) defaultKeychain = parseDefaultKeychain(res.stdout);
+    } catch {
+      // The store did not answer: the login keychain is named.
+    }
+    return { remote: isRemoteSignIn(), defaultKeychain };
+  }
+
+  /**
    * The stored value as this tool would hand it back, or null when absent.
    * Used by the read-back compare after a store.
    */
@@ -628,9 +778,16 @@ export class MacOSKeychainBackend implements WritableSecretBackend {
    * did not answer the question — it did not answer "no". Reading a failed
    * probe as "not encoded" is how a binary secret came back as its own hex
    * transcript, with nothing to indicate it.
+   *
+   * A `-g` answered with "User interaction is not allowed" is thrown as that
+   * refusal, so the person gets its cause and the unlock command and not the
+   * text for a probe that failed for a reason unknown.
    */
   private async isHexEncoded(service: string, account: string): Promise<boolean | null> {
     const res = await this.security(['find-generic-password', '-s', service, '-a', account, '-g']);
+    if (childSaidInteractionNotAllowed(res)) {
+      throw undeterminedEncodingRefusedError(account, res, await this.refusalContext());
+    }
     if (res.spawnError || res.timedOut) return null;
     if (res.status !== 0) return null;
     return keychainOutputIsHexEncoded(`${res.stderr}\n${res.stdout}`);
@@ -659,7 +816,12 @@ export class MacOSKeychainBackend implements WritableSecretBackend {
       return res.stdout.endsWith('\n') ? res.stdout.slice(0, -1) : res.stdout;
     }
     if (res.status === SECURITY_ITEM_NOT_FOUND) return null;
-    throw keychainUnreadableError(account, res, this.childTimeoutMs);
+    throw keychainUnreadableError(
+      account,
+      res,
+      this.childTimeoutMs,
+      childSaidInteractionNotAllowed(res) ? await this.refusalContext() : undefined,
+    );
   }
 
   private readIndex(): string[] {

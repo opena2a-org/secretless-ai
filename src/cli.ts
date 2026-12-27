@@ -40,6 +40,7 @@ import {
   automatedRunVariable, optOutVariables, telemetrySettingFile, readTelemetrySetting, storeTelemetrySetting,
   dropStoredInstallId, telemetryToggleLine, withToggleLine, withVersionHint,
 } from './telemetry-gate';
+import { keychainRefusalOfThisRun } from './backends/keychain-refusal';
 
 /**
  * The stderr block for a refused command.
@@ -81,6 +82,17 @@ const TOOL = 'secretless-ai';
  * this list against the helper's own accepted set.
  */
 const TELEMETRY_ACTIONS = ['on', 'off', 'status'];
+/**
+ * How long after one usage event the next is sent.
+ *
+ * The value is the builder's, with its basis: 250 ms. @opena2a/telemetry
+ * drops an event that follows another by less than 200 ms, and gives no way
+ * to ask whether it did. 250 ms is that gap and 50 ms over, for a timer that
+ * fires early by a millisecond or two. It is waited only by a run the
+ * Keychain refused, with telemetry on, and only for what is left of it once
+ * the command event's own request has ended.
+ */
+const TELEMETRY_EVENT_GAP_MS = 250;
 /** The `install_id:` value `telemetry status` prints while telemetry is off and none is stored. */
 const NO_INSTALL_ID = 'none (one is created on the first run with telemetry on)';
 // Subcommands we don't track: pure-help / pure-config calls don't represent
@@ -294,17 +306,30 @@ async function main(): Promise<number> {
   // did nothing, is not a success.
   const known = command !== undefined && Object.prototype.hasOwnProperty.call(VERBS, command);
   const eventName = known && command ? command : 'unknown';
+  let threw = false;
   try {
     exitCode = await dispatch(args, command, prepared);
   } catch (err) {
     exitCode = 1;
+    threw = true;
     if (command && sending) tele.error(eventName, (err as { code?: string; name?: string })?.code || (err as { name?: string })?.name || 'UNKNOWN');
     throw err;
   } finally {
     if (command && sending && !isUntrackedCall(command, prepared)) {
+      const sentAt = Date.now();
       // Exit 1 = scanner found credentials (the tool's job); >=2 = real error.
       // npm audit / eslint convention. Matches @opena2a/telemetry.successFromExitCode.
       await tele.track(eventName, { success: known && exitCode <= 1, durationMs: Date.now() - startedAt });
+      // A Keychain refusal is counted by its class, remote sign-in or not.
+      // Where the command threw it, the error event above carries the class
+      // (the error's `code`). Most commands print the refusal and return, so
+      // the same event is sent here, after the command event and not in its
+      // place. The class is one of two fixed words; see keychain-refusal.ts.
+      const refused = threw ? null : keychainRefusalOfThisRun();
+      if (refused) {
+        await new Promise((resolve) => setTimeout(resolve, Math.max(0, TELEMETRY_EVENT_GAP_MS - (Date.now() - sentAt))));
+        tele.error(eventName, refused);
+      }
     }
     await tele.flush();
   }

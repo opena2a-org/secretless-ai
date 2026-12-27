@@ -21,6 +21,19 @@ import { CREDENTIAL_PATTERNS } from './patterns';
 import { CLI } from './commands/utils';
 import type { UnsupportedBackend } from './backends/config';
 import { isSettableSecretName, notSettableReason } from './secret-store';
+import { readConfiguredBackend } from './backends/config';
+import { execFileSyncBounded, OsKeychainRefusedError } from './backends/bounded-child';
+import { SECURITY_PROGRAM } from './backends/keychain-macos';
+import {
+  DOCTOR_KEYCHAIN_PROBE_TIMEOUT_MS,
+  DOCTOR_REMOTE_KEYCHAIN_TITLE,
+  isInteractionNotAllowed,
+  isRemoteSignIn,
+  keychainOperand,
+  parseDefaultKeychain,
+  unlockKeychainCommand,
+  type RemoteKeychainProbe,
+} from './backends/keychain-refusal';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -536,6 +549,95 @@ export function doctor(options?: DoctorOptions): DoctorResult {
     findings,
     health,
   };
+}
+
+export interface RemoteKeychainOptions {
+  /** Default: this process's environment. */
+  env?: Readonly<Record<string, string | undefined>>;
+  /** Default: this machine's platform. */
+  platform?: string;
+  /** Whether the store this machine uses is the OS keychain. Default: read from the config. */
+  usesKeychain?: () => boolean;
+  /** Asks the login keychain whether it answers. Default: `security show-keychain-info`. For DI/testing. */
+  probe?: () => RemoteKeychainProbe | null;
+  /** Program the default probe runs in place of `/usr/bin/security`. For tests only: nothing reads it from the environment, config or a flag. */
+  securityProgram?: string;
+  /** Default: this user's home. */
+  home?: string;
+}
+
+/**
+ * The finding for a remote sign-in whose login keychain does not answer, or
+ * null when that is not the case. macOS does not let a shell that came in
+ * over SSH use the login keychain until it is unlocked in that shell, and
+ * every read or write of a stored secret is then refused. The fix is the one
+ * command the refusal itself gives (keychain-refusal.ts).
+ *
+ * Asked only on macOS, in a remote sign-in, when the store in use is the
+ * Keychain. Nothing is unlocked and no password is asked for or read.
+ */
+export function remoteKeychainFinding(options: RemoteKeychainOptions = {}): DoctorFinding | null {
+  const probe = remoteKeychainRefusal(options);
+  if (!probe) return null;
+  const home = options.home ?? os.homedir();
+  const unlock = unlockKeychainCommand(probe.defaultKeychain, home);
+  return {
+    severity: 'warn',
+    message: `You are ${DOCTOR_REMOTE_KEYCHAIN_TITLE}. macOS does not let a remote shell use the login keychain until it is unlocked in that shell, so stored secrets cannot be read or written here.`,
+    verify: `security show-keychain-info ${keychainOperand(probe.defaultKeychain, home)}`,
+    fix: `${unlock}  (asks for this Mac's login password, typed into the terminal; secretless-ai does not read it or store it)`,
+  };
+}
+
+/**
+ * What the login keychain said to a remote sign-in, when it refused; null in
+ * every other case. This is the one question `doctor` and `verify` ask of the
+ * keychain, under the conditions `remoteKeychainFinding` names: macOS, a
+ * remote sign-in, the Keychain as the store in use. `verify` reads no stored
+ * secret, so this is the only way it meets the refusal.
+ */
+export function remoteKeychainRefusal(options: RemoteKeychainOptions = {}): RemoteKeychainProbe | null {
+  if ((options.platform ?? os.platform()) !== 'darwin') return null;
+  if (!isRemoteSignIn(options.env ?? process.env)) return null;
+  if (!(options.usesKeychain ?? configuredStoreIsKeychain)()) return null;
+  const probe = (options.probe ?? (() => probeLoginKeychain(options.securityProgram ?? SECURITY_PROGRAM)))();
+  return probe && probe.refused ? probe : null;
+}
+
+/**
+ * Whether this machine's store is the Keychain: the config names `keychain`,
+ * or names no backend at all, in which case a Mac stores secrets in its
+ * keychain. File reads only: no backend is built and nothing is probed.
+ */
+function configuredStoreIsKeychain(): boolean {
+  const configured = readConfiguredBackend();
+  return configured.kind === 'none' || (configured.kind === 'supported' && configured.type === 'keychain');
+}
+
+/**
+ * Ask whether the default keychain answers, without unlocking it:
+ * `show-keychain-info` prints a keychain's lock settings, and says "User
+ * interaction is not allowed" (exit status 36) of a locked one where no dialog
+ * can be shown. Null when nothing was asked (SECRETLESS_OS_KEYCHAIN=off).
+ */
+function probeLoginKeychain(program: string): RemoteKeychainProbe | null {
+  let defaultKeychain: string | null = null;
+  try {
+    const out = execFileSyncBounded(program, ['default-keychain'], DOCTOR_KEYCHAIN_PROBE_TIMEOUT_MS, { encoding: 'utf-8' });
+    defaultKeychain = parseDefaultKeychain(String(out));
+  } catch (err) {
+    if (err instanceof OsKeychainRefusedError) return null;
+  }
+  const target = defaultKeychain ?? path.join(os.homedir(), 'Library', 'Keychains', 'login.keychain-db');
+  try {
+    execFileSyncBounded(program, ['show-keychain-info', target], DOCTOR_KEYCHAIN_PROBE_TIMEOUT_MS, { encoding: 'utf-8' });
+    return { refused: false, defaultKeychain };
+  } catch (err) {
+    if (err instanceof OsKeychainRefusedError) return null;
+    const failed = (err ?? {}) as { status?: unknown; stderr?: unknown };
+    const status = typeof failed.status === 'number' ? failed.status : null;
+    return { refused: isInteractionNotAllowed(status, String(failed.stderr ?? '')), defaultKeychain };
+  }
 }
 
 /**
