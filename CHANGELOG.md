@@ -85,6 +85,12 @@ checked:` line says that each time, and the exit is 1 only when the config
 names a backend this version does not implement, or defines a profile and any
 store could not be read; with no profile defined and a store unread for
 another reason, such as a local store that cannot be decrypted, it stays 0.
+The `Fix:` line that gives `secretless-ai backend set local` is printed only
+with no profile defined: with one, the run prints `Verify: secretless-ai secret
+list --profile NAME` and a `Not compared:` line on standard error, also for a
+backend this version does not implement. A profile is defined when the
+`profiles` key holds an entry, usable or not, or something other than an
+object or `null`.
 The page now says so, and says what a run leaves unread at exit 0: a line longer
 than 51,200 characters, which `Not read:` lists, and, listed nowhere, a
 `.jsonl` line that is not valid JSON, the value of a metadata field such as
@@ -93,9 +99,15 @@ than 51,200 characters, which `Not read:` lists, and, listed nowhere, a
 `secretless-ai` line of the page's shell fences against the built CLI, each in
 an empty project and in one holding a planted credential, and fails on an exit
 the page does not state. It also runs the dry run on each of those cases and
-holds the page's words to the exit and the output it met. Known defect, not
-mended here: `clean` prints `Transcripts are clean` at exit 0 over a `.jsonl`
-line that is not valid JSON, which it did not scan. No command, flag, exit
+holds the page's words to the exit and the output it met. For the stored
+secrets it picks no case: it runs each of three states of the configured store
+with each of seven states of the `profiles` key, with a credential and with
+none, and fails on a pair that no item of the page's list states, or that two
+do. Two known defects, not mended here: `clean` prints `Transcripts are clean`
+at exit 0 over a `.jsonl` line that is not valid JSON, which it did not scan;
+and with a profile defined, a configured backend this version does not
+implement gets the `Verify:` line above, which does not read that store, where
+the same config without a profile gets the `Fix:` line. No command, flag, exit
 code or output changed.
 
 **`doctor` no longer tells a bash user to move an export line from

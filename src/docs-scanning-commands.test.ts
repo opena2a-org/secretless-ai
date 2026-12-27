@@ -38,7 +38,10 @@ import { MAX_LINE_SIZE } from './transcript';
  * The exit of a command says little by itself, so the page also says what the
  * exit of `clean --dry-run` means, and DRY_RUN_CASES holds that to the tool:
  * each case lays transcripts out, runs the page's own command on them, and
- * names the words of the page that state the exit and the output it met. A
+ * names the words of the page that state the exit and the output it met. What
+ * a dry run does after it found a credential turns on two things in HOME, the
+ * configured store and the profiles, so those are not cases picked by hand:
+ * STORE_PAIRS runs every state of the one with every state of the other. A
  * case where the tool is the one that is wrong is listed in KNOWN_DEFECTS.
  */
 
@@ -87,13 +90,19 @@ const EXITS: { command: string; project: Scene; exit: number; reason: string }[]
 /**
  * The commands of the page the tool is wrong about, each with one line on what
  * happens. The page is left to say what a reader meets, the tool is not mended
- * here, and the case of DRY_RUN_CASES an entry names fails once the tool is.
+ * here, and the case of DRY_RUN_CASES or STORE_PAIRS an entry names fails once
+ * the tool is.
  */
 const KNOWN_DEFECTS: { command: string; defect: string; case: string }[] = [
   {
     command: 'npx secretless-ai clean --dry-run --path ./transcripts',
     defect: 'A .jsonl line that is not valid JSON is skipped without a `Not read:` line, and the run prints `Transcripts are clean` at exit 0.',
     case: 'a line that is not valid JSON',
+  },
+  {
+    command: 'npx secretless-ai clean --dry-run --path ./transcripts',
+    defect: 'With a profile defined, a configured backend this version does not implement gets `Verify: secretless-ai secret list --profile NAME`, which does not read that store, and no `Fix:` line; with no profile it gets `Fix: secretless-ai backend set local`.',
+    case: 'a configured backend this version does not implement, with a profile on the local backend',
   },
 ];
 
@@ -183,9 +192,6 @@ interface DryRunCase {
 
 const FOUND_ONE = /Found:\s+1 credential\(s\) in 1 file\(s\)/;
 const withKey = (value: string): string => transcriptLine(`the key is ${value}`);
-
-/** The page's lead to the three cases of a credential that was not compared with the stored secrets. */
-const NOT_CHECKED_CASES = 'It can also be 1 when a credential was found and the stored secrets could not be read to compare it with, which a `Not checked:` line says in each of these three cases:';
 
 /** Under HOME: a file where the local backend keeps its store, of bytes no key of it decrypts. */
 const UNDECRYPTABLE_STORE = { '.secretless-ai/store/secrets.enc': 'not a store '.repeat(8) };
@@ -297,82 +303,6 @@ const DRY_RUN_CASES: DryRunCase[] = [
     page: ['It is 1 when a transcript file or directory could not be opened or a symbolic link was not followed, each listed under `Not read:`'],
   },
   {
-    name: 'a credential that cannot be compared with the stored secrets',
-    lay: (dirs, value) => {
-      write(dirs.project, { 'transcripts/session.jsonl': withKey(value) });
-      // A backend this version does not implement, as a newer version might have written.
-      write(dirs.home, { '.secretless-ai/config.json': JSON.stringify({ backend: 'quantum-vault' }) });
-    },
-    exit: 1,
-    prints: [FOUND_ONE, /Not checked: whether a redacted value is one of your stored secrets\./, /\n\s+Fix:\s+secretless-ai backend set local\n/],
-    omits: [/Not compared:/],
-    page: [
-      NOT_CHECKED_CASES,
-      '- `~/.secretless-ai/config.json` names a backend this version does not implement: exit 1, and a `Fix:` line under `Not checked:` gives `secretless-ai backend set local`.',
-    ],
-  },
-  {
-    name: 'a credential beside a local store that cannot be decrypted, with no profile defined',
-    lay: (dirs, value) => {
-      write(dirs.project, { 'transcripts/session.jsonl': withKey(value) });
-      write(dirs.home, { '.secretless-ai/config.json': JSON.stringify({ backend: 'local' }), ...UNDECRYPTABLE_STORE });
-    },
-    // The read failed and the exit does not say so: only the two lines do.
-    exit: 0,
-    prints: [
-      FOUND_ONE,
-      /Not checked: whether a redacted value is one of your stored secrets\.\n\s+Reason:\s+The local secret store could not be decrypted\./,
-    ],
-    omits: [/Not compared:/, /\bFix:/],
-    page: [
-      NOT_CHECKED_CASES,
-      '- That file defines no profile, and the store could not be read for another reason, such as a local store that cannot be decrypted: exit 0.',
-      'Only the `Not checked:` line and the `Reason:` line under it tell a script that the comparison was not made.',
-    ],
-  },
-  {
-    name: 'a credential beside a local store that cannot be decrypted, with a profile defined',
-    lay: (dirs, value) => {
-      write(dirs.project, { 'transcripts/session.jsonl': withKey(value) });
-      write(dirs.home, {
-        '.secretless-ai/config.json': JSON.stringify({ backend: 'local', profiles: { work: { backend: 'local' } } }),
-        ...UNDECRYPTABLE_STORE,
-      });
-    },
-    exit: 1,
-    prints: [
-      FOUND_ONE,
-      /Not checked: whether a redacted value is one of the secrets these stores hold\./,
-      /Not compared: the configured store \(The local secret store could not be decrypted\.\); profile work \(/,
-    ],
-    page: [
-      NOT_CHECKED_CASES,
-      "- That file defines a profile, and the configured store or a profile's store could not be read: exit 1, and a `Not compared:` line on standard error names each such store.",
-    ],
-  },
-  {
-    name: 'a credential beside a profile that names a backend this version does not implement',
-    lay: (dirs, value) => {
-      write(dirs.project, { 'transcripts/session.jsonl': withKey(value) });
-      write(dirs.home, { '.secretless-ai/config.json': JSON.stringify({ backend: 'local', profiles: { work: { backend: 'quantum-vault' } } }) });
-    },
-    exit: 1,
-    prints: [FOUND_ONE, /Not checked: whether a redacted value is one of the secrets these stores hold\./, /Not compared: profile work \(/],
-    omits: [/Not compared: the configured store/],
-    page: ["the configured store or a profile's store could not be read: exit 1"],
-  },
-  {
-    name: 'no credential beside a local store that cannot be decrypted',
-    lay: (dirs) => {
-      write(dirs.project, { 'transcripts/session.jsonl': transcriptLine('nothing here') });
-      write(dirs.home, { '.secretless-ai/config.json': JSON.stringify({ backend: 'local' }), ...UNDECRYPTABLE_STORE });
-    },
-    exit: 0,
-    prints: [/No credentials found\. Transcripts are clean\./],
-    omits: [/Not checked:/, /Not compared:/],
-    page: ['The stored secrets are read only when a credential was found, so a dry run that finds none prints no `Not checked:` line, whatever state the store is in.'],
-  },
-  {
     name: 'a directory that holds no transcript',
     lay: dirs => write(dirs.project, { 'transcripts/notes.txt': 'nothing here\n' }),
     exit: 0,
@@ -395,6 +325,156 @@ const DRY_RUN_CASES: DryRunCase[] = [
     page: ['prints `Error: <path> is not a transcript (.jsonl or .md). Nothing was read.`', 'each at exit 1'],
   },
 ];
+
+// ---------------------------------------------------------------------------
+// A credential found, and the stored secrets it is compared with
+// ---------------------------------------------------------------------------
+
+/**
+ * What a dry run prints and exits with after it found a credential turns on
+ * two things in HOME: the store `~/.secretless-ai/config.json` names, and
+ * whether that file defines a profile. A case picked by hand for one of the
+ * two passes over what the other changes: with a backend this version does not
+ * implement the run prints a `Fix:` line, and with a profile beside that same
+ * backend it prints none. So no case here is picked. Every state of
+ * CONFIGURED_STORES is run with every state of PROFILES, the sentence of the
+ * page that states a pair is found by the rule of UNREAD_STORES, not named by
+ * the pair, and a pair no sentence states, or two state, fails.
+ */
+
+/** A backend name no version implements, as a newer version might have written. */
+const NO_SUCH_BACKEND = 'quantum-vault';
+
+/** A state of the store the config names without a profile. */
+interface ConfiguredStore {
+  name: string;
+  backend: string;
+  /** Files under HOME, beside the config. */
+  home: Record<string, string>;
+  /** Why the store cannot be read, when it cannot. */
+  unread?: 'unimplemented' | 'undecryptable';
+  /** The reason as the run words it. */
+  reason?: RegExp;
+}
+
+const CONFIGURED_STORES: ConfiguredStore[] = [
+  { name: 'a configured store that can be read', backend: 'local', home: {} },
+  {
+    name: 'a configured backend this version does not implement',
+    backend: NO_SUCH_BACKEND,
+    home: {},
+    unread: 'unimplemented',
+    reason: new RegExp(`backend ${NO_SUCH_BACKEND} is not supported by this version`),
+  },
+  {
+    name: 'a configured local store that cannot be decrypted',
+    backend: 'local',
+    home: UNDECRYPTABLE_STORE,
+    unread: 'undecryptable',
+    reason: /The local secret store could not be decrypted\./,
+  },
+];
+
+/** A state of the `profiles` key of the config. */
+interface Profiles {
+  name: string;
+  /** The value of the key; the key is left out when this is. */
+  key?: unknown;
+  /** How the run names the profile's store, when the key defines a profile. */
+  store?: string;
+  /** A profile this version cannot use, so its store is never read. */
+  unusable?: boolean;
+}
+
+const PROFILES: Profiles[] = [
+  { name: 'no `profiles` key' },
+  { name: 'an empty `profiles` object', key: {} },
+  { name: 'a `profiles` key that is null', key: null },
+  { name: 'a profile on the local backend', key: { work: { backend: 'local' } }, store: 'profile work' },
+  {
+    name: 'a profile on a backend this version does not implement',
+    key: { work: { backend: NO_SUCH_BACKEND } },
+    store: 'profile work',
+    unusable: true,
+  },
+  { name: 'a profile whose name is not a profile name', key: { 'not a name': { backend: 'local' } }, store: 'profile not a name', unusable: true },
+  { name: 'a `profiles` key that is a list', key: [], store: 'profile (profiles)', unusable: true },
+];
+
+/** One pair of the two, and its name as a case. */
+interface StorePair { name: string; configured: ConfiguredStore; profiles: Profiles }
+
+const STORE_PAIRS: StorePair[] = CONFIGURED_STORES.flatMap(configured => (
+  PROFILES.map(profiles => ({ name: `${configured.name}, with ${profiles.name}`, configured, profiles }))
+));
+
+/**
+ * The stores of a pair the run cannot read, as it names them. A profile on the
+ * local backend reads the file the configured local store reads.
+ */
+function storesUnread({ configured, profiles }: StorePair): string[] {
+  const unread = configured.unread ? ['the configured store'] : [];
+  if (profiles.store && (profiles.unusable || configured.unread === 'undecryptable')) unread.push(profiles.store);
+  return unread;
+}
+
+/** The words every list item of the page begins with, by whether a profile is defined. */
+const LEAD = { none: '- No profile defined, and ', defined: '- A profile defined, and ' };
+
+/**
+ * A list item of the page under `clean --dry-run`: one way the stored secrets
+ * go unread, with the exit and the lines it gives. `profile` and `when` are
+ * the rule that finds the item of a pair; `profile` is held to the item's
+ * first words, so an item cannot be worded for more pairs than its rule takes.
+ */
+interface UnreadStores {
+  words: string;
+  profile: boolean;
+  when: (configured: ConfiguredStore) => boolean;
+  exit: number;
+  /** On standard output. */
+  prints: RegExp[];
+  omits: RegExp[];
+}
+
+const UNREAD_STORES: UnreadStores[] = [
+  {
+    words: `${LEAD.none}the file names a backend this version does not implement: exit 1, and a \`Fix:\` line under \`Not checked:\` gives \`secretless-ai backend set local\`.`,
+    profile: false,
+    when: configured => configured.unread === 'unimplemented',
+    exit: 1,
+    prints: [/Not checked: whether a redacted value is one of your stored secrets\.\n\s+Reason:[^\n]*\n\s+Fix:\s+secretless-ai backend set local\n/],
+    omits: [/\bVerify:/],
+  },
+  {
+    words: `${LEAD.none}the store could not be read for another reason, such as a local store that cannot be decrypted: exit 0. Only the \`Not checked:\` line and the \`Reason:\` line under it tell a script that the comparison was not made.`,
+    profile: false,
+    when: configured => configured.unread === 'undecryptable',
+    // The read failed and the exit does not say so: only the two lines do.
+    exit: 0,
+    prints: [/Not checked: whether a redacted value is one of your stored secrets\.\n\s+Reason:[^\n]*\n\s+Verify:\s+secretless-ai secret list\n/],
+    omits: [/\bFix:/],
+  },
+  {
+    words: `${LEAD.defined}the configured store or a profile's store could not be read, for either reason above or because this version cannot use the profile: exit 1, and a \`Not compared:\` line on standard error names each such store. There is no \`Fix:\` line here, even when the file names a backend this version does not implement: the \`Reason:\` line names that backend, and the line under it is \`Verify: secretless-ai secret list --profile NAME\`.`,
+    profile: true,
+    when: () => true,
+    exit: 1,
+    prints: [/Not checked: whether a redacted value is one of the secrets these stores hold\.\n\s+Reason:[^\n]*\n\s+Verify:\s+secretless-ai secret list --profile NAME\n/],
+    omits: [/\bFix:/],
+  },
+];
+
+/** The items of UNREAD_STORES whose rule takes `pair`: one, for a pair with a store unread, when the list is whole. */
+const itemsFor = (pair: StorePair): UnreadStores[] => (
+  UNREAD_STORES.filter(item => item.profile === (pair.profiles.store !== undefined) && item.when(pair.configured))
+);
+
+/** Lay `pair` out under HOME. */
+function layStores(dirs: WalkDirs, { configured, profiles }: StorePair): void {
+  const config = { backend: configured.backend, ...('key' in profiles ? { profiles: profiles.key } : {}) };
+  write(dirs.home, { '.secretless-ai/config.json': JSON.stringify(config), ...configured.home });
+}
 
 /** The paragraphs of `text` from the page's `clean --dry-run` command to its next fence. */
 function dryRunProse(text: string): string {
@@ -718,13 +798,100 @@ describe.skipIf(process.platform === 'win32')('running the commands of docs/scan
       expect(prose).not.toMatch(/exits 0, as a dry run that finds none does:/);
     });
 
-    it('lists the three cases of stored secrets left unread, each with its exit and each run by a case below', () => {
-      // With no profile defined, a store that cannot be decrypted leaves the exit at 0.
-      expect(prose).not.toMatch(/It is 1 when[^.]*stored secrets could not be read/);
-      const listed = prose.split('\n').filter(line => line.startsWith('- '));
-      expect(listed.map(line => /: exit (\d)\b/.exec(line)?.[1])).toEqual(['1', '1', '0']);
-      const held = DRY_RUN_CASES.filter(c => !c.skip).flatMap(c => c.page);
-      for (const line of listed) expect(held.some(words => words.startsWith('- ') && line.startsWith(words)), line).toBe(true);
+    describe('a credential found beside each state of the stored secrets', () => {
+      /** Run each dry run of the page on `pair`, laid out afresh, with standard output and standard error apart. */
+      async function storeRuns(pair: StorePair, found: boolean): Promise<{ where: string; status: number | null; stdout: string; stderr: string }[]> {
+        const value = plantedValue();
+        const ran = [];
+        for (const { line, command, argv } of dryRuns) {
+          const dirs = { project: tempDir('project'), home: tempDir('home'), scratch: tempDir('scratch') };
+          write(dirs.project, { 'transcripts/session.jsonl': found ? withKey(value) : transcriptLine('nothing here') });
+          layStores(dirs, pair);
+          const sent = path.join(dirs.scratch, 'stdout');
+          const run = await start(builtCli(), argv ?? [], dirs.project, walkEnv(dirs), path.join(dirs.scratch, 'output'), COMMAND_TIMEOUT_MS, sent);
+          const stdout = fs.readFileSync(sent, 'utf-8');
+          expect(stdout + run.output, command).not.toContain(value);
+          const on = `${PAGE}:${line}: \`${command}\` on ${found ? 'a credential' : 'no credential'} beside ${pair.name}`;
+          ran.push({ where: `${on} printed:\n${stdout}and on standard error:\n${run.output}`, status: run.status, stdout, stderr: run.output });
+        }
+        return ran;
+      }
+
+      it('the list of the page is UNREAD_STORES, each item led by whether a profile is defined and giving its exit', () => {
+        expect(prose.split('\n').filter(line => line.startsWith('- '))).toEqual(UNREAD_STORES.map(item => item.words));
+        for (const { words, profile, exit } of UNREAD_STORES) {
+          // The lead is the half of the rule the words carry: an item worded without it would read as holding on both sides.
+          expect(words.startsWith(profile ? LEAD.defined : LEAD.none), words).toBe(true);
+          expect(words, words).toContain(`: exit ${exit}`);
+        }
+        expect(prose).toContain('which a `Not checked:` line says each time');
+        expect(prose).toContain('turn on whether `~/.secretless-ai/config.json` defines a profile:');
+        // With no profile defined, a store that cannot be decrypted leaves the exit at 0.
+        expect(prose).not.toMatch(/It is 1 when[^.]*stored secrets could not be read/);
+      });
+
+      it('every pair with a store unread is stated by one item, and every item states a pair', () => {
+        // Guards the runs below against a list with a gap, an overlap or an item nothing runs.
+        const unread = STORE_PAIRS.filter(pair => storesUnread(pair).length > 0);
+        expect(STORE_PAIRS).toHaveLength(CONFIGURED_STORES.length * PROFILES.length);
+        for (const pair of unread) expect(itemsFor(pair).map(item => item.words), pair.name).toHaveLength(1);
+        for (const item of UNREAD_STORES) expect(unread.some(pair => itemsFor(pair)[0] === item), item.words).toBe(true);
+        // Both sides of the lead are run with each reason a configured store goes unread.
+        for (const reason of ['unimplemented', 'undecryptable']) {
+          for (const defined of [false, true]) {
+            expect(unread.some(pair => pair.configured.unread === reason && (pair.profiles.store !== undefined) === defined), `${reason}, profile ${defined}`).toBe(true);
+          }
+        }
+      });
+
+      it('the page says which `profiles` key defines a profile, as PROFILES has it', () => {
+        expect(prose).toContain('A profile is defined when the `profiles` key of that file holds an entry, whether or not this version can use it, or holds something other than an object or `null`, such as a list; an empty object and `null` define none.');
+        const defines = (name: string): boolean => PROFILES.find(p => p.name === name)?.store !== undefined;
+        expect(['no `profiles` key', 'an empty `profiles` object', 'a `profiles` key that is null'].map(defines)).toEqual([false, false, false]);
+        expect([
+          'a profile on the local backend', 'a profile on a backend this version does not implement',
+          'a profile whose name is not a profile name', 'a `profiles` key that is a list',
+        ].map(defines)).toEqual([true, true, true, true]);
+      });
+
+      it.each(STORE_PAIRS)('$name: the exit and the lines are those of the one item of the page that states it', async (pair) => {
+        const unread = storesUnread(pair);
+        const [item] = itemsFor(pair);
+        for (const { where, status, stdout, stderr } of await storeRuns(pair, true)) {
+          expect(stdout, where).toMatch(FOUND_ONE);
+          // The line is printed once, on standard error, and only with a profile defined.
+          expect(stdout, where).not.toMatch(/Not compared:/);
+          if (unread.length === 0) {
+            // Every store was read, so the credential was compared: no item of the list is for this pair.
+            expect(status, where).toBe(0);
+            expect(stdout, where).not.toMatch(/Not checked:|\bFix:/);
+            expect(stderr, where).not.toMatch(/Not compared:/);
+            continue;
+          }
+          expect(status, where).toBe(item.exit);
+          for (const printed of item.prints) expect(stdout, where).toMatch(printed);
+          for (const omitted of item.omits) expect(stdout, where).not.toMatch(omitted);
+          if (pair.configured.reason) expect(stdout, where).toMatch(new RegExp(`Reason:[^\\n]*${pair.configured.reason.source}`));
+          if (!item.profile) {
+            expect(stderr, where).not.toMatch(/Not compared:/);
+            continue;
+          }
+          // Each store left unread is named, and no store that was read is.
+          const named = /Not compared: (.*)\. The run exits 1 until every profile's store can be read\./.exec(stderr)?.[1] ?? '';
+          const stores = ['the configured store', ...(pair.profiles.store ? [pair.profiles.store] : [])];
+          expect(stores.filter(store => named.includes(`${store} (`)), where).toEqual(unread);
+        }
+        if (item && unread.length > 0) expect(prose, `${PAGE} states "${pair.name}"`).toContain(item.words);
+      }, budget(dryRuns.length));
+
+      it.each(STORE_PAIRS)('no credential beside $name: exit 0 and no `Not checked:` line', async (pair) => {
+        for (const { where, status, stdout, stderr } of await storeRuns(pair, false)) {
+          expect(status, where).toBe(0);
+          expect(stdout, where).toMatch(/No credentials found\. Transcripts are clean\./);
+          expect(stdout + stderr, where).not.toMatch(/Not checked:|Not compared:|\bFix:|\bVerify:/);
+        }
+        expect(prose).toContain('The stored secrets are read only when a credential was found, so a dry run that finds none prints no `Not checked:` line, whatever state the store is in.');
+      }, budget(dryRuns.length));
     });
 
     it.each(DRY_RUN_CASES.filter(c => !c.skip))('$name: the exit and the output are the ones the page gives', async (dryRunCase) => {
@@ -741,7 +908,7 @@ describe.skipIf(process.platform === 'win32')('running the commands of docs/scan
         expect(commands.map(c => c.command), `KNOWN_DEFECTS lists \`${command}\`, and it is no longer a command of ${PAGE}`).toContain(command);
         expect(defect.trim(), command).not.toBe('');
         expect(defect, command).not.toContain('\n');
-        expect(DRY_RUN_CASES.map(c => c.name), `KNOWN_DEFECTS names the case "${name}"`).toContain(name);
+        expect([...DRY_RUN_CASES, ...STORE_PAIRS].map(c => c.name), `KNOWN_DEFECTS names the case "${name}"`).toContain(name);
       }
     });
   });
