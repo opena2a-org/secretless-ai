@@ -1,0 +1,18 @@
+$ npx secretless-ai init
+[earlier lines not shown]
+
+  Next steps:
+    Verify: secretless-ai verify
+    Scan:   secretless-ai scan
+    Status: secretless-ai status
+
+  Transcript watcher not installed: no transcript directory yet. Claude Code creates ~/.claude/projects at its first session.
+    Install it then: secretless-ai watch install
+
+  Next: npx secretless-ai status
+
+[exit 0]
+
+$ npx secretless-ai status
+[output not shown]
+[exit 0]

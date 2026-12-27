@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { spawnSync } from 'child_process';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -7,7 +8,10 @@ import { admitsVersion, isUnpublishedPrevious, recordingRange } from './recordin
 import { defaultTranscriptDir } from './transcript';
 import {
   REPO_ROOT, typedCommands, tapeSteps, tapeSeconds, typingSpeedMs, DEMO_START, DEMO_END, demoCaption,
+  FIRST_RUN_START, FIRST_RUN_END, FIRST_RUN_RECORD, firstRunCaption,
 } from './tape.test-support';
+import { closingCommand, firstScreenEnd, pageCommands } from './readme-walk.test-support';
+import { CREDENTIAL_PATTERNS } from './patterns';
 
 /**
  * A recording is a rendered file: nobody reads a diff of a GIF, and nothing in
@@ -23,10 +27,16 @@ import {
  * The recording is also held to a pace a viewer can follow: typing they can
  * read, a pause before each command runs, each screen held for the time its
  * output and its spoken sentence take, and a terminal small enough to stay
- * legible in a README column. The README shows it in its Quick start, with a
- * caption the render script writes from the sidecar.
+ * legible in a README column. docs/vhs/README.md shows it, with a caption the
+ * render script writes from the sidecar.
  *
- *   docs/vhs/record-init.sh     renders the tape and writes the sidecar
+ * The README's Quick start shows a still picture of a first run in an empty
+ * folder, drawn by a script that needs no container. The second half of this
+ * file holds that picture and its record to what the recording is held to, and
+ * draws the picture again.
+ *
+ *   docs/vhs/record-init.sh         renders the tape and writes the sidecar
+ *   scripts/draw-first-run.mjs      draws the picture and writes its record
  */
 
 const SIDECAR = 'docs/vhs/init.json';
@@ -40,8 +50,9 @@ const RENDER_SCRIPT = 'docs/vhs/record-init.sh';
 /** What `init` prints, in full: the README links it, and the recording shows the same command. */
 const QUICK_START_CAPTURE = 'docs/captures/quick-start.txt';
 const README = 'README.md';
-/** The image line of the README block; docs/vhs/record-init.sh writes the same line. */
-const IMAGE_LINE = `![secretless-ai init sets up a project, then verify checks it](${RECORDING})`;
+/** The page that shows the recording, and its image line; docs/vhs/record-init.sh writes the same line. */
+const RECORDING_PAGE = 'docs/vhs/README.md';
+const IMAGE_LINE = '![secretless-ai init sets up a project, then verify checks it](init.gif)';
 
 /** The keys every recording's sidecar starts with (schema demo-sidecar/2), in this order; this repository's own keys follow them. */
 const SCHEMA_KEYS = [
@@ -57,22 +68,25 @@ const sidecar = () => JSON.parse(read(SIDECAR));
 const narration = () => JSON.parse(read(NARRATION)) as { steps: Array<{ id: string; text: string }>; [key: string]: unknown };
 const wordCount = (text: string) => text.split(/\s+/).filter(Boolean).length;
 
-/** The README lines from the start marker of the recording's block to its end marker, both included. */
-function demoBlock(): string[] {
-  const lines = read(README).split('\n');
-  expect(lines.filter(line => line === DEMO_START), `${README} holds ${DEMO_START} once`).toHaveLength(1);
-  expect(lines.filter(line => line === DEMO_END), `${README} holds ${DEMO_END} once`).toHaveLength(1);
-  const start = lines.indexOf(DEMO_START);
-  const end = lines.indexOf(DEMO_END);
-  expect(end, `${DEMO_END} follows ${DEMO_START}`).toBeGreaterThan(start);
+/** The lines of `page` from `startMarker` to `endMarker`, both included; each is there once. */
+function blockOf(page: string, startMarker: string, endMarker: string): string[] {
+  const lines = read(page).split('\n');
+  expect(lines.filter(line => line === startMarker), `${page} holds ${startMarker} once`).toHaveLength(1);
+  expect(lines.filter(line => line === endMarker), `${page} holds ${endMarker} once`).toHaveLength(1);
+  const start = lines.indexOf(startMarker);
+  const end = lines.indexOf(endMarker);
+  expect(end, `${endMarker} follows ${startMarker}`).toBeGreaterThan(start);
   return lines.slice(start, end + 1);
 }
 
+/** The block of docs/vhs/README.md that shows the recording. */
+const demoBlock = (): string[] => blockOf(RECORDING_PAGE, DEMO_START, DEMO_END);
+
 /** What each typed command printed in the text capture, between its `$` line and its `[exit N]` line, in order. */
-function captureBlocks(): string[][] {
+function captureBlocks(file = CAPTURE): string[][] {
   const blocks: string[][] = [];
   let block: string[] | null = null;
-  for (const line of read(CAPTURE).split('\n')) {
+  for (const line of read(file).split('\n')) {
     if (line.startsWith('$ ')) block = [];
     else if (block && /^\[exit \d+\]$/.test(line)) {
       blocks.push(block);
@@ -245,7 +259,7 @@ describe('the recorded walkthrough and its sidecar', () => {
     for (const line of printed) expect(MACHINE_WORDS.test(line), line).toBe(true);
   });
 
-  it('shows no home-directory path and no numbered phase in the tape, the text capture, the narration or the README block', () => {
+  it('shows no home-directory path and no numbered phase in the tape, the text capture, the narration or the block of the page that shows it', () => {
     const offenders: string[] = [];
     const check = (file: string, lines: string[], printedByTheTool: string[] = []): void => {
       lines.forEach((line, i) => {
@@ -255,11 +269,11 @@ describe('the recorded walkthrough and its sidecar', () => {
     check(TAPE, read(TAPE).split('\n'));
     check(CAPTURE, read(CAPTURE).split('\n'), homeShorthandLines());
     check(NARRATION, narration().steps.map(step => step.text));
-    check(README, demoBlock());
+    check(RECORDING_PAGE, demoBlock());
     expect(offenders).toEqual([]);
   });
 
-  it('is shown in the Quick start of the README between the demo:init markers, captioned from its sidecar, with links to the text version and the sidecar', () => {
+  it('is shown on docs/vhs/README.md between the demo:init markers, captioned from its sidecar, with links to the text version and the sidecar', () => {
     // The caption names the build the recording shows and the day it was
     // rendered. The render script writes it from the sidecar, whose version is
     // held above to the range from the last release to package.json, so the
@@ -268,17 +282,18 @@ describe('the recorded walkthrough and its sidecar', () => {
     expect(block).toHaveLength(5);
     expect(block[1]).toBe(IMAGE_LINE);
     expect(block[2]).toBe(demoCaption(sidecar()));
-    expect(block[3]).toContain(`](${CAPTURE})`);
-    expect(block[3]).toContain(`](${SIDECAR})`);
+    expect(block[3]).toContain('](init-capture.txt)');
+    expect(block[3]).toContain('](init.json)');
+    // Shown there once, and on the README nowhere: its second command exits 1.
+    const page = read(RECORDING_PAGE);
+    expect(page.split('\n').filter(line => line.includes('(init.gif)'))).toEqual([IMAGE_LINE]);
+    expect(read(README)).not.toContain(RECORDING);
+    expect(sidecar().exitCodes).toEqual([0, 1]);
+    expect(page).toContain("a project that already holds one assistant's folder, an empty `.claude/`, where `verify` ends with exit 1");
+  });
 
-    const lines = read(README).split('\n');
-    const quickStart = lines.indexOf('## Quick start');
-    const nextSection = lines.findIndex((line, i) => i > quickStart && line.startsWith('## '));
-    expect(quickStart).toBeGreaterThan(-1);
-    expect(lines.indexOf(DEMO_START)).toBeGreaterThan(quickStart);
-    expect(lines.indexOf(DEMO_END)).toBeLessThan(nextSection);
-    // Shown there, and linked from nowhere else on the page.
-    expect(lines.filter(line => line.includes(`(${RECORDING})`))).toEqual([IMAGE_LINE]);
+  it('has a render script that says it needs a container service', () => {
+    expect(read(RENDER_SCRIPT).split('\n').filter(line => line.includes('needs a running container service'))).toHaveLength(1);
   });
 
   it('captions a recording with the tool, the version and the date of its render, and a pre-release build as one', () => {
@@ -607,5 +622,238 @@ describe('the recorded walkthrough and its sidecar', () => {
     expect(s.ranAtUtc).toMatch(/^20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
     expect(Array.isArray(s.outputs.frames)).toBe(true);
     for (const frame of s.outputs.frames) expect(fs.existsSync(path.join(REPO_ROOT, frame)), frame).toBe(true);
+  });
+});
+
+const DRAW_SCRIPT = 'scripts/draw-first-run.mjs';
+const PICTURE = 'docs/images/first-run.svg';
+const PICTURE_TEXT = 'docs/images/first-run.txt';
+/** The image line of the README block; scripts/draw-first-run.mjs writes the same line. */
+const PICTURE_LINE = `![secretless-ai init, then status, in an empty folder](${PICTURE})`;
+const DRAW_AGAIN = `run node ${DRAW_SCRIPT}`;
+
+/** Run the drawing script and return its exit code and what it printed. */
+function drawScript(...args: string[]): { status: number | null; stdout: string; stderr: string } {
+  return spawnSync(process.execPath, [path.join(REPO_ROOT, DRAW_SCRIPT), ...args], { cwd: REPO_ROOT, encoding: 'utf-8' });
+}
+
+describe('the picture of a first run under Quick start and its record', () => {
+  const record = () => JSON.parse(read(FIRST_RUN_RECORD));
+  const picture = () => read(PICTURE);
+  const admitted = () => recordingRange(JSON.parse(read('package.json')).version, read('CHANGELOG.md'));
+
+  /**
+   * The lines the picture draws, by the class of their group: a line's rows
+   * joined at the space each was broken at, its indent left out. Read here and
+   * not by the drawing script, so the two cannot be wrong in the same way.
+   */
+  function drawnLines(kind: string): string[] {
+    const text = (row: string) => row.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    return picture().split('<g class="').slice(1)
+      .filter(group => group.startsWith(`${kind}"`))
+      .map(group => [...group.slice(0, group.indexOf('</g>')).matchAll(/>([^<>\n]+)<\/text>/g)].map(m => text(m[1])).join(' '));
+  }
+
+  describe.skipIf(process.platform === 'win32')('drawn again', () => {
+    it('is, byte for byte, what a run of the built command gives now', () => {
+      const r = drawScript('--check');
+      expect(r.stderr).toBe('');
+      expect(r.status).toBe(0);
+    });
+
+    it('fails on a picture with an output line the run did not print, on one that differs elsewhere, and names each', () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'first-run-planted-'));
+      try {
+        const planted = (from: string, to: string) => {
+          expect(picture().split(from), from).toHaveLength(2);
+          const file = path.join(dir, 'planted.svg');
+          fs.writeFileSync(file, picture().replace(from, to));
+          return drawScript('--check', '--picture', file);
+        };
+        const line = planted('>Status: secretless-ai status<', '>Status: every key is safe<');
+        expect(line.status).toBe(1);
+        expect(line.stderr).toContain('shows an output line the run did not give: "    Status: every key is safe"');
+        expect(line.stderr).toContain('differs from the picture this run gives');
+
+        const part = planted('>creates ', '>');
+        expect(part.status).toBe(1);
+        expect(part.stderr, 'a line with a word left out is not a whole line').toContain('shows an output line the run did not give: "  Transcript watcher');
+
+        const colour = planted('fill="#161b22"', 'fill="#161b23"');
+        expect(colour.status).toBe(1);
+        expect(colour.stderr.trim()).toBe(`the picture given: differs from the picture this run gives; ${DRAW_AGAIN}`);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('is drawn from a run that is ended at the first connection it tries to open', () => {
+      // The guard is read from the script and put on a process that connects.
+      const source = read(DRAW_SCRIPT);
+      expect(source).toContain('NODE_OPTIONS: `--import=${NO_NETWORK}`,');
+      const guard = source.match(/const NO_NETWORK = `data:text\/javascript,\$\{encodeURIComponent\(\[([\s\S]*?)\]\.join/);
+      expect(guard).not.toBeNull();
+      const lines = [...guard![1].matchAll(/^ {2}(["'])(.*)\1,$/gm)].map(m => m[2].replace(/\\\\/g, '\\'));
+      expect(lines).toHaveLength(3);
+      const r = spawnSync(process.execPath, [
+        `--import=data:text/javascript,${encodeURIComponent(lines.join('\n'))}`, '-e', "require('net').connect(9, '127.0.0.1')",
+      ], { encoding: 'utf-8' });
+      expect(r.stderr).toContain('a connection was tried');
+      expect(r.status).toBe(97);
+    });
+  });
+
+  it('shows the first command of the README, the last lines the quick-start capture holds, and the command they end on, each with exit 0', () => {
+    const capture = read(QUICK_START_CAPTURE).split('\n').map(line => line.trim()).filter(Boolean);
+    const output = drawnLines('output');
+    expect(output.length).toBeGreaterThan(3);
+    expect(output).toEqual(capture.slice(-output.length));
+
+    const first = pageCommands(read(README))[0].command;
+    const next = closingCommand(output.join('\n'));
+    expect(record().commands).toEqual([first, next]);
+    expect(drawnLines('command')).toEqual([`$ ${first}`, `$ ${next}`]);
+    expect(record().exitCodes).toEqual([0, 0]);
+    expect(drawnLines('exit')).toEqual(['[exit 0]', '[exit 0]']);
+    // Nothing else is drawn but the two marks for lines left out.
+    expect(drawnLines('note')).toEqual(['[earlier lines not shown]', '[output not shown]']);
+    expect(picture().match(/<text /g)!.length).toBe(picture().match(/<\/text>/g)!.length);
+    expect(picture().match(/<g class="(\w+)"/g)!.length).toBe(output.length + 6);
+  });
+
+  it('pairs each command with its lines and its exit in the text version', () => {
+    const lines = read(PICTURE_TEXT).split('\n');
+    expect(lines.filter(line => line.startsWith('$ ')).map(line => line.slice(2))).toEqual(record().commands);
+    expect(lines.filter(line => /^\[exit \d+\]$/.test(line)).map(line => Number(line.slice(6, -1)))).toEqual(record().exitCodes);
+    const [init, status] = captureBlocks(PICTURE_TEXT).map(block => block.map(line => line.trim()).filter(Boolean));
+    expect(init).toEqual(['[earlier lines not shown]', ...drawnLines('output')]);
+    expect(status).toEqual(['[output not shown]']);
+  });
+
+  it('is shown under Quick start of the README, on its first screen, captioned from its record, with links to the text version and the record', () => {
+    const block = blockOf(README, FIRST_RUN_START, FIRST_RUN_END);
+    expect(block).toHaveLength(5);
+    expect(block[1]).toBe(PICTURE_LINE);
+    expect(block[2]).toBe(firstRunCaption(record()));
+    expect(block[3]).toContain(`](${PICTURE_TEXT})`);
+    expect(block[3]).toContain(`](${FIRST_RUN_RECORD})`);
+
+    const lines = read(README).split('\n');
+    const quickStart = lines.indexOf('## Quick start');
+    const nextHeading = lines.findIndex((line, i) => i > quickStart && /^#{1,6} /.test(line));
+    expect(quickStart).toBeGreaterThan(-1);
+    expect(lines.indexOf(FIRST_RUN_START)).toBeGreaterThan(quickStart);
+    expect(lines.indexOf(FIRST_RUN_END), 'no heading stands between Quick start and the picture').toBeLessThan(nextHeading);
+    expect(lines.indexOf(FIRST_RUN_END) + 1).toBeLessThan(firstScreenEnd(read(README)));
+    // Shown there, and linked from nowhere else on the page.
+    expect(lines.filter(line => line.includes(`(${PICTURE})`))).toEqual([PICTURE_LINE]);
+  });
+
+  it('is captioned with the tool, the version, the date of the run and what it shows, and a pre-release build as one', () => {
+    const run = { tool: 'secretless-ai', version: '1.2.3', ranAtUtc: '2026-01-02T03:04:05Z', commands: ['npx secretless-ai init', 'npx secretless-ai status'] };
+    expect(firstRunCaption({ ...run, prerelease: false }))
+      .toBe('Run with secretless-ai 1.2.3 on 2026-01-02: in an empty folder `init` and then `status` exit 0.');
+    expect(firstRunCaption({ ...run, prerelease: true }))
+      .toBe('Run with secretless-ai 1.2.3 on 2026-01-02 (pre-release build): in an empty folder `init` and then `status` exit 0.');
+  });
+
+  it('names a version no older than the last release and no newer than package.json, and never an unpublished build of the last release', () => {
+    const range = admitted();
+    const { version } = record();
+    expect(admitsVersion(range, version), `${FIRST_RUN_RECORD} names ${version}, outside ${range.previous} to ${range.current}: ${DRAW_AGAIN}`).toBe(true);
+    expect(isUnpublishedPrevious(range, record()), `${FIRST_RUN_RECORD} names ${version}, the last release before ${range.current}: ${DRAW_AGAIN}`).toBe(false);
+  });
+
+  it('says which script made it and from which commit, and the record matches the files the repository carries', () => {
+    const s = record();
+    expect(s.tool).toBe('secretless-ai');
+    expect(s.script).toBe(DRAW_SCRIPT);
+    expect(s.scriptSha256, `${DRAW_SCRIPT} changed after the picture: ${DRAW_AGAIN}`).toBe(sha256(DRAW_SCRIPT));
+    // The script makes the fixture, two empty directories, so the digest is held under these two fields and no other.
+    expect([s.fixtureScript, s.fixtureSha]).toEqual([DRAW_SCRIPT, s.scriptSha256]);
+    expect(Object.keys(s).filter(key => s[key] === s.scriptSha256)).toEqual(['scriptSha256', 'fixtureSha']);
+    expect(s.fixture).toBe('a new empty project directory, and a new empty home directory');
+    expect(s.fixtureUncommittedChanges).toBe(0);
+    // One build, of the commit the script started from.
+    expect(s.commit).toMatch(/^[0-9a-f]{40}$/);
+    expect(s.builtFromCommit).toBe(s.commit);
+    expect(s.npmIntegrity).toBeUndefined();
+    expect(typeof s.prerelease).toBe('boolean');
+
+    const [, width, height] = picture().match(/^<svg [^>]*width="([\d.]+)" height="([\d.]+)"/)!;
+    expect(s.outputs).toEqual({
+      svg: { path: PICTURE, bytes: bytes(PICTURE), sha256: sha256(PICTURE), width: Number(width), height: Number(height) },
+      capture: PICTURE_TEXT,
+    });
+    expect(s.capture).toBe(PICTURE_TEXT);
+    expect(s.quickStartCaptureSha256, `${QUICK_START_CAPTURE} changed after the picture: ${DRAW_AGAIN}`).toBe(sha256(QUICK_START_CAPTURE));
+  });
+
+  it('has a record with the keys of the demo-sidecar/2 schema, in its order, null where a still picture has no value', () => {
+    const s = record();
+    expect(Object.keys(s).slice(0, SCHEMA_KEYS.length)).toEqual(SCHEMA_KEYS);
+    expect(s.schema).toBe('demo-sidecar/2');
+    expect(s.surfaceClass).toBe('terminal');
+    expect(Object.keys(s).filter(key => s[key] === null)).toEqual(['durationSeconds', 'narration', 'pace']);
+    expect(s.recorder).toEqual({ name: DRAW_SCRIPT, version: null, container: null });
+    expect(s.steps).toEqual(s.commands.map((title: string, i: number) => ({ id: `s${i + 1}`, title, anchorFrame: null })));
+    expect(s.ranAtUtc).toMatch(/^20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+    expect(s.meteredCostUsd).toBe(0);
+    expect([s.keychain, s.network, s.environment.telemetry]).toEqual(['off', 'refused', 'off']);
+    // The picture marks the lines it leaves out, and the record says so.
+    expect(s.edits).toEqual(['hard cuts and labelled skips']);
+  });
+
+  it('is still, fetches nothing, runs nothing and stays small', () => {
+    const svg = picture();
+    // Every element and every attribute is one of these, so no script, style, link, image, font or animation can be in it.
+    expect(new Set([...svg.matchAll(/<([a-zA-Z][\w:-]*)/g)].map(m => m[1]))).toEqual(new Set(['svg', 'title', 'rect', 'g', 'text']));
+    const attributes = new Set([...svg.matchAll(/<[a-zA-Z][^>]*>/g)].flatMap(([tag]) => [...tag.matchAll(/\s([\w:-]+)="/g)].map(m => m[1])));
+    expect([...attributes].sort()).toEqual([
+      'aria-labelledby', 'class', 'fill', 'font-family', 'font-size', 'height', 'id', 'lengthAdjust', 'role', 'rx', 'stroke',
+      'textLength', 'viewBox', 'width', 'x', 'xml:space', 'xmlns', 'y',
+    ]);
+    // The one address is the name of the format.
+    expect(svg.match(/\w+:\/\/[^"\s]*/g)).toEqual(['http://www.w3.org/2000/svg']);
+    expect(svg).not.toContain('url(');
+    expect(bytes(PICTURE)).toBeLessThanOrEqual(20_000);
+    expect(record().outputs.svg.width).toBeLessThanOrEqual(1200);
+  });
+
+  it('has type of 12 points or more when it is 360 points wide, inside a card of its own that covers it', () => {
+    const svg = picture();
+    const [, width, height] = svg.match(/viewBox="0 0 (\d+) (\d+)"/)!.map(Number);
+    const sizes = [...svg.matchAll(/font-size="([\d.]+)"/g)].map(m => Number(m[1]));
+    expect(sizes.length).toBeGreaterThan(0);
+    for (const size of sizes) expect(size * 360 / width).toBeGreaterThanOrEqual(12);
+    const [, x, y, w, h, fill] = svg.match(/<rect x="([\d.]+)" y="([\d.]+)" width="(\d+)" height="(\d+)" rx="6" fill="(#[0-9a-f]{6})"/)!;
+    expect([Number(x) * 2 + Number(w), Number(y) * 2 + Number(h)]).toEqual([width, height]);
+
+    // Every row starts and ends on the card, and its ink stands out from it.
+    for (const [, at, base, length] of svg.matchAll(/<text x="([\d.]+)" y="(\d+)" textLength="([\d.]+)"/g)) {
+      expect(Number(at) + Number(length)).toBeLessThanOrEqual(width);
+      expect(Number(base)).toBeLessThan(height);
+    }
+    const light = (colour: string) => {
+      const [red, green, blue] = [1, 3, 5].map(i => parseInt(colour.slice(i, i + 2), 16) / 255)
+        .map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    };
+    const inks = [...svg.matchAll(/<g class="\w+" fill="(#[0-9a-f]{6})">/g)].map(m => m[1]);
+    expect(inks.length).toBeGreaterThan(0);
+    for (const ink of inks) expect((light(ink) + 0.05) / (light(fill) + 0.05), ink).toBeGreaterThanOrEqual(7);
+  });
+
+  it('shows no path of a machine, no time, no numbered phase and no credential, in the picture, its text, its record or the README block', () => {
+    const allowed = homeShorthandLines();
+    const printed = (lines: string[]) => lines.filter(line => MACHINE_WORDS.test(line) && !allowed.includes(line.trim()));
+    expect(printed(['command', 'output', 'note', 'exit'].flatMap(drawnLines))).toEqual([]);
+    expect(printed(read(PICTURE_TEXT).split('\n'))).toEqual([]);
+    expect(printed(read(FIRST_RUN_RECORD).split('\n'))).toEqual([]);
+    expect(printed(blockOf(README, FIRST_RUN_START, FIRST_RUN_END))).toEqual([]);
+    for (const file of [PICTURE, PICTURE_TEXT]) expect(read(file), file).not.toMatch(/20\d{2}-\d{2}|\d{1,2}:\d{2}/);
+    for (const file of [PICTURE, PICTURE_TEXT, FIRST_RUN_RECORD]) {
+      expect(CREDENTIAL_PATTERNS.filter(p => new RegExp(p.regex.source).test(read(file))).map(p => p.id), file).toEqual([]);
+    }
   });
 });

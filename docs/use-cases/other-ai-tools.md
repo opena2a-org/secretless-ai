@@ -34,6 +34,8 @@ It printed this and exited 0:
 
   Transcript watcher not installed: no transcript directory yet. Claude Code creates ~/.claude/projects at its first session.
     Install it then: secretless-ai watch install
+
+  Next: npx secretless-ai status
 ```
 
 The project then held one file, the one `init` named:

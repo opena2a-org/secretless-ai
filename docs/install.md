@@ -91,6 +91,8 @@ The run on the 0.22.1 project (the earlier version had written the guard script,
 
   Transcript watcher not installed: no transcript directory yet. Claude Code creates ~/.claude/projects at its first session.
     Install it then: secretless-ai watch install
+
+  Next: npx secretless-ai status
 ```
 
 The same run also added the prompt check hook entry and rewrote the Stop hook command; the `settings.json` row names the deny patterns only. Running `init` once more in the same project, now up to date, changed no file and exited 0:
@@ -111,6 +113,8 @@ The same run also added the prompt check hook entry and rewrote the Stop hook co
 
   Transcript watcher not installed: no transcript directory yet. Claude Code creates ~/.claude/projects at its first session.
     Install it then: secretless-ai watch install
+
+  Next: npx secretless-ai status
 ```
 
 **What `status` reports before you run `init` again.** In the 0.22.1 project, `status` from the newer build named each part that differed, each ending in `→ secretless-ai init` (trimmed to those rows):

@@ -67,7 +67,7 @@ Init and the guard hook:
 
 Scripts and documentation:
 
-- [scripts](scripts): the Markdown check, the review of the packed package that a release runs, [release-artifact-review.mjs](scripts/release-artifact-review.mjs), and the generator of the dependency list, [generate-sbom.mjs](scripts/generate-sbom.mjs).
+- [scripts](scripts): the Markdown check, the review of the packed package that a release runs, [release-artifact-review.mjs](scripts/release-artifact-review.mjs), the generator of the dependency list, [generate-sbom.mjs](scripts/generate-sbom.mjs), and the drawing of the picture under Quick start in the README, [draw-first-run.mjs](scripts/draw-first-run.mjs).
 - [docs](docs): the user documentation; [docs/README.md](docs/README.md) says what question each page answers.
 - [docs/captures](docs/captures) and [docs/vhs](docs/vhs): recorded output and the recorded walkthrough that the pages show.
 

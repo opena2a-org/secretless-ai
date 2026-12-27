@@ -10,7 +10,7 @@ import type { TelemetryAction } from '@opena2a/cli-ui' with { 'resolution-mode':
 import { VERSION, CLI_BARE, formatCommandError } from './commands/utils';
 // @opena2a/telemetry and @opena2a/cli-ui are pure ESM; this CLI is CommonJS,
 // so they're loaded via dynamic import() inside the async main().
-import { runInit, runScan, runStatus, runVerify, runDoctor, parseFileSize, pathOperand, listedPath } from './commands/core';
+import { runInit, initClosingLine, runScan, runStatus, runVerify, runDoctor, parseFileSize, pathOperand, listedPath } from './commands/core';
 import { MAX_FILES_LIMIT } from './scan';
 import { escapeForDisplay, escapePathForDisplay } from './display-safe';
 import { runClean, runWatch, runScanHistory, runCleanHistory, offerTranscriptWatcher } from './commands/transcript';
@@ -510,7 +510,17 @@ async function dispatch(args: string[], command: string | undefined, prepared: P
       const code = runInit(projectDir);
       // The watcher offer (#237) follows a set-up that succeeded. A run that
       // exits 1 ends on the problem and its fix, as before.
-      if (code === 0) await offerTranscriptWatcher({ noWatch: args.includes('--no-watch') });
+      if (code === 0) {
+        await offerTranscriptWatcher({ noWatch: args.includes('--no-watch') });
+        // The closing line of a set-up that succeeded names one command, and
+        // one that exits 0 in a project just set up. The block above it names
+        // `verify` first, which exits 1 while no API key is set in the
+        // environment, so a new user's second command ended on a failure code.
+        // The line names the command through `npx` (`CLI`), the way the
+        // README's first command is run, not by the bare binary name.
+        console.log(initClosingLine());
+        console.log();
+      }
       return code;
     }
     case 'scan': {

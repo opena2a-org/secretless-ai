@@ -214,3 +214,153 @@ export function walkProblems(file: string, commands: PageCommand[], runs: Map<nu
   }
   return problems;
 }
+
+// ---------------------------------------------------------------------------
+// The first screen
+// ---------------------------------------------------------------------------
+
+/**
+ * The first screen of a page is what a new user reads before deciding the
+ * tool works: everything above the first heading that follows the page's
+ * first command. There the only exit a command may have is 0. A non-zero exit
+ * the table lists is accepted further down the page and not here: a page that
+ * documents the failure of its first command still sends a new user into it.
+ */
+
+/** The 1-based line of the heading that ends the first screen; past the last line when none follows; 0 for a page with no command. */
+export function firstScreenEnd(text: string): number {
+  const first = pageCommands(text)[0];
+  if (!first) return 0;
+  const lines = text.split('\n');
+  let inFence = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^```/.test(lines[i])) inFence = !inFence;
+    else if (!inFence && i + 1 > first.line && /^#{1,6}\s/.test(lines[i])) return i + 1;
+  }
+  return lines.length + 1;
+}
+
+/**
+ * The commands of the first screen, each once, in the order a reader meets
+ * them: the lines of its bash fences that invoke the tool, and the code spans
+ * of its prose that do (`npx secretless-ai status` in a sentence is a command
+ * the page tells a reader to type). A span that names a command without the
+ * tool (`init`) is not one.
+ */
+export function firstScreenCommands(text: string): PageCommand[] {
+  const end = firstScreenEnd(text);
+  const found: PageCommand[] = pageCommands(text).filter(c => c.line < end);
+  let inFence = false;
+  text.split('\n').slice(0, Math.max(end - 1, 0)).forEach((line, i) => {
+    if (/^```/.test(line)) { inFence = !inFence; return; }
+    if (inFence) return;
+    for (const span of line.matchAll(/`([^`]+)`/g)) {
+      const command = span[1].trim();
+      if (/^(?:npx\s+(?:-\S+\s+)*)?secretless-ai(?:@\S+)?\s+\S/.test(command)) found.push({ line: i + 1, command, ...argvOf(command) });
+    }
+  });
+  found.sort((a, b) => a.line - b.line);
+  return found.filter((c, i) => found.findIndex(other => other.command === c.command) === i);
+}
+
+/** The command the last line of `output` gives after `Next:`, or null when that line names none. */
+export function closingCommand(output: string): string | null {
+  const last = output.split('\n').map(line => line.trim()).filter(line => line !== '').pop() ?? '';
+  const named = last.match(/^Next:\s+(\S.*)$/);
+  return named ? named[1] : null;
+}
+
+/** The words the CLI receives for a command an output line names, or undefined when it is not the tool alone. */
+export function argvOfCommand(command: string): string[] | undefined {
+  const split = argvOf(command);
+  return 'argv' in split ? split.argv : undefined;
+}
+
+/**
+ * True when a reader who typed `first` can type `next` too. A page whose first
+ * command runs the tool through `npx` has put no `secretless-ai` on PATH, so a
+ * next command that names the tool bare ends on "command not found" there. A
+ * command that is not the tool is not judged here.
+ */
+export function runnableAfter(first: string, next: string): boolean {
+  const viaNpx = (command: string): boolean | undefined => {
+    const split = shellWords(command, 'end');
+    if ('refused' in split || !('argv' in argvOf(command))) return undefined;
+    return split.words[0] === 'npx';
+  };
+  return !(viaNpx(first) === true && viaNpx(next) === false);
+}
+
+/** A first-screen command and how its run in the empty folder ended; no `run` when it could not be started. */
+export interface FirstScreenRun extends PageCommand { run?: Run }
+
+/** A picture or a recording shown on the first screen: the line it is on, the commands it shows and how each ended. */
+export interface FirstScreenRecording { line: number; commands: string[]; exitCodes: number[] }
+
+/**
+ * Everything wrong with the first screen; empty when a new user who types its
+ * commands in an empty folder meets exit 0 each time and is told what to run
+ * next.
+ *
+ *   1. A first-screen command did not exit 0, or could not be run as written.
+ *      No table is consulted.
+ *   2. The first command's last line is not `Next: <command>`.
+ *   3. The command that line names did not exit 0 in the same folder
+ *      (`nextRun`; undefined when it could not be started).
+ *   4. A picture or a recording on the first screen shows a command ending
+ *      non-zero.
+ *   5. The first command runs the tool through `npx` and the command its last
+ *      line names does not. The run of 3 starts the built CLI with the
+ *      command's arguments, so it passes whatever the line calls the tool.
+ */
+export function firstScreenProblems(
+  file: string, runs: FirstScreenRun[], nextRun: Run | undefined, recordings: FirstScreenRecording[] = [],
+): string[] {
+  const problems: string[] = [];
+  const how = (run: Run): string => (run.status === null ? 'ran past the timeout or was ended by a signal' : `exited ${run.status}`);
+
+  for (const { line, command, refused, run } of runs) {
+    if (!run) {
+      problems.push(`${file}:${line}: \`${command}\` is on the first screen and cannot be run as written${refused ? ` (${refused})` : ''}`);
+    } else if (run.status !== 0) {
+      problems.push(
+        `${file}:${line}: \`${command}\` is on the first screen and ${how(run)} in an empty folder; the only exit accepted there is 0. It printed:\n${run.output}`,
+      );
+    }
+  }
+
+  const first = runs[0];
+  if (first?.run?.status === 0) {
+    const next = closingCommand(first.run.output);
+    const lastLine = first.run.output.split('\n').map(l => l.trim()).filter(l => l !== '').pop() ?? '';
+    if (next === null) {
+      problems.push(
+        `${file}:${first.line}: \`${first.command}\` is the first command and its last line names no next command: expected "Next: <command>", got "${lastLine}"`,
+      );
+    } else if (!nextRun) {
+      problems.push(`${file}:${first.line}: \`${first.command}\` ends on "Next: ${next}", which is not the tool and its arguments, so it was not run`);
+    } else if (nextRun.status !== 0) {
+      problems.push(
+        `${file}:${first.line}: \`${first.command}\` ends on "Next: ${next}", and that command ${how(nextRun)} in the same folder. It printed:\n${nextRun.output}`,
+      );
+    }
+    if (next !== null && !runnableAfter(first.command, next)) {
+      problems.push(
+        `${file}:${first.line}: \`${first.command}\` runs the tool through npx and ends on "Next: ${next}", which names it without npx:`
+        + ' where the package is not installed globally that command is not found',
+      );
+    }
+  }
+
+  for (const recording of recordings) {
+    recording.commands.forEach((command, i) => {
+      const code = recording.exitCodes[i];
+      if (code !== 0) {
+        problems.push(
+          `${file}:${recording.line}: the recording on the first screen shows \`${command}\` ending with exit ${code}; the only exit accepted there is 0`,
+        );
+      }
+    });
+  }
+  return problems;
+}

@@ -54,6 +54,10 @@ The guides themselves are in [use-cases/](use-cases/):
 - [Run doctor](use-cases/run-doctor.md): when do I run `doctor`, what does each line it prints about my shell profiles and git credential files mean, which command fixes each problem it reports, and what does a clean run look like after?
 - [Remove Secretless from a machine](use-cases/remove-from-machine.md): how do I see what is stored, delete the stored secrets, and remove what Secretless left outside my projects (the shell profile hook, the telemetry setting file, login items, git configuration, `~/.secretless-ai`) and the package itself?
 
+## Recordings
+
+- [The recorded walkthrough of init and verify](vhs/README.md): what do `init` and `verify` print in a project that already holds an assistant's folder, and how is the recording made?
+
 ## For coding assistants
 
 - [Instructions for coding assistants](llm-instructions.md): what is the tool for, which rules does an AI coding assistant follow around secrets, which commands do the common jobs, and where are things in this repository?

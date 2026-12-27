@@ -44,6 +44,8 @@ In a project holding a `.cursor/` directory, it writes an instruction file for C
 
 A tool is detected by what the project holds: `.claude/` or `CLAUDE.md` for Claude Code, `.cursor/` or `.cursorrules` for Cursor, `.github/copilot-instructions.md` or `.copilot` for GitHub Copilot, `.windsurfrules` or `.windsurf` for Windsurf, `.clinerules` or `.cline` for Cline, and `.aider.conf.yml` or `.aiderignore` for Aider. A project holding none of them is set up for Claude Code.
 
+In a folder that holds none of these, an empty one included, `init` sets up Claude Code and exits 0; its first line then reads `Configured: Claude Code (no AI tools detected — defaulted to Claude Code)`. A run that exits 0 ends on `Next: npx secretless-ai status`, the command of step 2 that exits 0 before a key is stored.
+
 If you see something else: `init` exits 1 when it leaves a tool not configured, as with a `.claude/settings.json` that is not strict JSON; follow the `Verify:` and `Fix:` lines it prints, then run `init` again.
 
 Next: step 2 checks what `init` set up.

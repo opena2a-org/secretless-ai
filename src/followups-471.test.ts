@@ -410,14 +410,14 @@ describe('the README quick start says where its sample was captured (#471)', () 
   it('the line under the sample names the fixture docs/captures/quick-start.json records', () => {
     const lines = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf-8').split('\n');
     const provenance = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'docs', 'captures', 'quick-start.json'), 'utf-8'));
-    expect(provenance.fixture).toContain('holding an empty .claude/ directory');
+    expect(provenance.fixture).toBe('a new empty project directory, and a new empty home directory');
 
     const fences = lines.flatMap((line, i) => (line.startsWith('```') ? [i] : []));
     // The first block runs `init`, the second is its sample; the line after
     // the sample's closing fence, past one blank line, is the one under it.
     const under = lines[fences[3] + 2];
     expect(lines[fences[0] + 1]).toBe('npx secretless-ai init');
-    expect(under).toMatch(/^Captured in a project holding an empty `\.claude\/` directory\. /);
+    expect(under).toMatch(/^Captured in an empty folder: /);
   });
 });
 

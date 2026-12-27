@@ -1,5 +1,11 @@
 {
   "//": "What each cryptographic use protects, and where the data it produces names the algorithm. Read by scripts/generate-cbom.mjs. Keys are `<enclosing function>/<function called>`; a record covers every such call in that function. `namedIn` says where the algorithm is named; `kept: false` says nothing the call makes is read back later; neither means the data depends on the algorithm and does not name it.",
+  "scripts/draw-first-run.mjs": {
+    "sha256/createHash": {
+      "protects": "the digests in the record of the README's picture: the picture, the script that drew it and the quick-start capture",
+      "namedIn": "the names of the record's fields, `sha256`, `scriptSha256` and `quickStartCaptureSha256`"
+    }
+  },
   "src/aws-sigv4.ts": {
     "sha256Hex/createHash": {
       "protects": "the body and canonical form of a signed AWS request",

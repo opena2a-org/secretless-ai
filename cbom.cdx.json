@@ -15,6 +15,64 @@
   "components": [
     {
       "type": "cryptographic-asset",
+      "bom-ref": "crypto:scripts/draw-first-run.mjs:68:24",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "scripts/draw-first-run.mjs",
+            "line": 68,
+            "offset": 24,
+            "symbol": "sha256",
+            "additionalContext": "createHash"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "hash"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the digests in the record of the README's picture: the picture, the script that drew it and the quick-start capture"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the names of the record's fields, `sha256`, `scriptSha256` and `quickStartCaptureSha256`"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "crypto:src/aws-sigv4.ts:42:10",
       "name": "SHA-256",
       "cryptoProperties": {
@@ -5716,6 +5774,7 @@
     {
       "ref": "pkg:npm/secretless-ai@0.23.1",
       "dependsOn": [
+        "crypto:scripts/draw-first-run.mjs:68:24",
         "crypto:src/aws-sigv4.ts:42:10",
         "crypto:src/aws-sigv4.ts:46:10",
         "crypto:src/backends/cache.ts:69:10",

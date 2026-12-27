@@ -35,12 +35,13 @@ const SIDECAR_WRITTEN = {
   wallClockSeconds: 27.1,
 };
 
-/** A README with the block the render rewrites, and text around it that a render leaves alone. */
-const README_BEFORE = [
+/** The page that shows the recording, docs/vhs/README.md: the block the render rewrites, and text around it that a render leaves alone. */
+const PAGE = 'docs/vhs/README.md';
+const PAGE_BEFORE = [
   '# Project',
   '',
   '<!-- demo:init:start -->',
-  '![an earlier recording](docs/vhs/init.gif)',
+  '![an earlier recording](init.gif)',
   'Recorded with secretless-ai 0.0.0 on 2026-01-01',
   '<!-- demo:init:end -->',
   '',
@@ -48,14 +49,14 @@ const README_BEFORE = [
   '',
 ].join('\n');
 
-/** The same README after a render whose sidecar has the given caption. */
-const readmeAfter = (caption: string) => [
+/** The same page after a render whose sidecar has the given caption. */
+const pageAfter = (caption: string) => [
   '# Project',
   '',
   '<!-- demo:init:start -->',
-  '![secretless-ai init sets up a project, then verify checks it](docs/vhs/init.gif)',
+  '![secretless-ai init sets up a project, then verify checks it](init.gif)',
   caption,
-  '[Text version](docs/vhs/init-capture.txt) · [How it was recorded](docs/vhs/init.json)',
+  '[Text version](init-capture.txt) · [How it was recorded](init.json)',
   '<!-- demo:init:end -->',
   '',
   'After the block.',
@@ -167,7 +168,7 @@ beforeEach(() => {
   write(path.join(repo, FIXTURE_SCRIPT), read(FIXTURE_SCRIPT), 0o755);
   write(path.join(repo, QUICK_START_CAPTURE), 'what init prints\n');
   write(path.join(repo, 'package.json'), '{ "version": "0.0.0" }\n');
-  write(path.join(repo, 'README.md'), README_BEFORE);
+  write(path.join(repo, PAGE), PAGE_BEFORE);
   write(path.join(repo, 'docs/vhs/docker/Dockerfile'), 'placeholder\n');
   write(path.join(repo, 'docs/vhs/docker/vhs-0.12.0-render-context.patch'), 'placeholder\n');
   git('init', '-q');
@@ -355,38 +356,38 @@ describe('docs/vhs/record-init.sh after the render', () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('record-init.sh: the render wrote no docs/vhs/init.json.');
     expect(result.stdout).not.toContain('sidecar: ');
-    expect(fs.readFileSync(path.join(repo, 'README.md'), 'utf-8')).toBe(README_BEFORE);
+    expect(fs.readFileSync(path.join(repo, PAGE), 'utf-8')).toBe(PAGE_BEFORE);
   });
 
-  it('rewrites the README block from the sidecar: the image, the caption with the version, the date and the pre-release note, and the links', () => {
+  it('rewrites the block of docs/vhs/README.md from the sidecar: the image, the caption with the version, the date and the pre-release note, and the links', () => {
     const result = record();
     expect(result.status, result.stderr).toBe(0);
-    expect(fs.readFileSync(path.join(repo, 'README.md'), 'utf-8')).toBe(
-      readmeAfter('Recorded with secretless-ai 0.0.0 on 2026-10-22 (pre-release build)'),
+    expect(fs.readFileSync(path.join(repo, PAGE), 'utf-8')).toBe(
+      pageAfter('Recorded with secretless-ai 0.0.0 on 2026-10-22 (pre-release build)'),
     );
   });
 
   it('writes no pre-release note under a recording of a release build', () => {
     const result = record({ STAND_IN_SIDECAR: JSON.stringify({ ...SIDECAR_WRITTEN, prerelease: false }) + '\n' });
     expect(result.status, result.stderr).toBe(0);
-    expect(fs.readFileSync(path.join(repo, 'README.md'), 'utf-8')).toBe(readmeAfter('Recorded with secretless-ai 0.0.0 on 2026-10-22'));
+    expect(fs.readFileSync(path.join(repo, PAGE), 'utf-8')).toBe(pageAfter('Recorded with secretless-ai 0.0.0 on 2026-10-22'));
   });
 
-  it('exits 1 and leaves the README as it was when the README holds no block to show the recording in', () => {
+  it('exits 1 and leaves the page as it was when it holds no block to show the recording in', () => {
     const without = '# Project\n\nNo recording here.\n';
-    write(path.join(repo, 'README.md'), without);
+    write(path.join(repo, PAGE), without);
     const result = record();
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('record-init.sh: README.md holds no single <!-- demo:init:start --> ... <!-- demo:init:end --> block');
+    expect(result.stderr).toContain('record-init.sh: docs/vhs/README.md holds no single <!-- demo:init:start --> ... <!-- demo:init:end --> block');
     expect(result.stdout).not.toContain('sidecar: ');
-    expect(fs.readFileSync(path.join(repo, 'README.md'), 'utf-8')).toBe(without);
+    expect(fs.readFileSync(path.join(repo, PAGE), 'utf-8')).toBe(without);
   });
 
-  it('exits 1 and leaves the README as it was when the sidecar gives no caption', () => {
+  it('exits 1 and leaves the page as it was when the sidecar gives no caption', () => {
     const result = record({ STAND_IN_SIDECAR: JSON.stringify({ version: '0.0.0', meteredCostUsd: 0, wallClockSeconds: 27.1 }) + '\n' });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('record-init.sh: docs/vhs/init.json names no tool, version, prerelease and ranAtUtc to caption the recording with');
-    expect(fs.readFileSync(path.join(repo, 'README.md'), 'utf-8')).toBe(README_BEFORE);
+    expect(fs.readFileSync(path.join(repo, PAGE), 'utf-8')).toBe(PAGE_BEFORE);
   });
 });
 

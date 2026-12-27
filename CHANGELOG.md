@@ -2,6 +2,43 @@
 
 ## [Unreleased]
 
+**`init` ends on one line that names the next command, and the README's first
+screen is captured in an empty folder.** After a set-up that succeeded, the
+last line `init` prints is `Next: npx secretless-ai status`. It is written
+through `npx`, as the README's first command is, so it runs where the package
+is not installed globally; under a host CLI it uses the host's own command.
+The `Next steps:` block above it is unchanged: it names `verify` first, and
+`verify` exits 1 while no API key is set in the environment, so the second
+command of a new user ended on a failure code; `status` exits 0 in a project
+just set up. Measured before the change
+with the built CLI and a new empty home directory: `init` exited 0 in an empty
+folder, in a folder holding only `package.json` and in a folder holding an
+empty `.claude/` directory, and it still does. No exit code changed, so no
+strict flag was added: `init` still exits 1 when a path it must write is
+refused, when `.claude/settings.json` cannot be merged into, and when a rules
+file is not in force, each with its cause and a `Fix:` line, and `verify`
+still exits 1 with no API key set. The README sample and
+`docs/captures/quick-start.txt` were taken again in an empty folder, and the
+sentence that said `init` "exits 1 when it leaves a tool not configured" left
+the first screen. The README shows a new picture under Quick start,
+`docs/images/first-run.svg`: the end of a real run of that first command in an
+empty folder, and `status`, which it names next, ending with exit 0.
+`scripts/draw-first-run.mjs` draws it from the built command as a still SVG
+file, with a text version and a record beside it, and needs no container;
+`src/recording-sidecar.test.ts` draws it again and fails when the committed
+file differs or shows an output line the run did not print. The recording it
+replaces there, `docs/vhs/init.gif`, stays in the repository because published
+READMEs name it. It shows a project holding `.claude/` and a `verify` that
+exits 1, and is now on `docs/vhs/README.md`, where `docs/vhs/record-init.sh`
+writes its block after a render. A test runs every
+command of the first screen (the fenced ones and the ones a sentence names) in
+an empty folder and fails when one does not exit 0, when the first one's last
+line is not `Next: <command>`, when the command that line names does not exit
+0, when the first command runs through `npx` and that line names the tool
+without it, or when a picture shown there has a command ending non-zero or has
+no record beside it; a non-zero exit the walk's table lists is accepted only below the
+first screen.
+
 **The broker can write each decision on an agent's call as an event named
 `gen_ai.tool.call.decision`, to a file the operator names.** The name is the
 one a proposal to the OpenTelemetry semantic conventions gives a tool call
