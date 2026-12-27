@@ -77,7 +77,9 @@ as before, also when a token in a new form is part of it. `scan-history` and
 `Authorization: Bearer` command as before when a token in a new form is part
 of it. In an MCP server's `env`, a finding in a new form is scored no lower
 than the value was scored before, so `--min-confidence` keeps every finding
-it kept. A test scans each form at
+it kept. `protect-mcp` moves an `env` value that holds a token in a new form to
+the store, and screens the value's text for prompt-injection patterns as it did
+before. A test scans each form at
 its minimum length, one over, well over and one under, and another compares
 the findings on lines of glued keys with the findings of the 57 patterns
 alone. New Relic `NRAK` keys are left as they were.
