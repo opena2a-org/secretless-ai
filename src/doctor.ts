@@ -577,11 +577,8 @@ export interface RemoteKeychainOptions {
  * Keychain. Nothing is unlocked and no password is asked for or read.
  */
 export function remoteKeychainFinding(options: RemoteKeychainOptions = {}): DoctorFinding | null {
-  if ((options.platform ?? os.platform()) !== 'darwin') return null;
-  if (!isRemoteSignIn(options.env ?? process.env)) return null;
-  if (!(options.usesKeychain ?? configuredStoreIsKeychain)()) return null;
-  const probe = (options.probe ?? (() => probeLoginKeychain(options.securityProgram ?? SECURITY_PROGRAM)))();
-  if (!probe || !probe.refused) return null;
+  const probe = remoteKeychainRefusal(options);
+  if (!probe) return null;
   const home = options.home ?? os.homedir();
   const unlock = unlockKeychainCommand(probe.defaultKeychain, home);
   return {
@@ -590,6 +587,21 @@ export function remoteKeychainFinding(options: RemoteKeychainOptions = {}): Doct
     verify: `security show-keychain-info ${keychainOperand(probe.defaultKeychain, home)}`,
     fix: `${unlock}  (asks for this Mac's login password, typed into the terminal; secretless-ai does not read it or store it)`,
   };
+}
+
+/**
+ * What the login keychain said to a remote sign-in, when it refused; null in
+ * every other case. This is the one question `doctor` and `verify` ask of the
+ * keychain, under the conditions `remoteKeychainFinding` names: macOS, a
+ * remote sign-in, the Keychain as the store in use. `verify` reads no stored
+ * secret, so this is the only way it meets the refusal.
+ */
+export function remoteKeychainRefusal(options: RemoteKeychainOptions = {}): RemoteKeychainProbe | null {
+  if ((options.platform ?? os.platform()) !== 'darwin') return null;
+  if (!isRemoteSignIn(options.env ?? process.env)) return null;
+  if (!(options.usesKeychain ?? configuredStoreIsKeychain)()) return null;
+  const probe = (options.probe ?? (() => probeLoginKeychain(options.securityProgram ?? SECURITY_PROGRAM)))();
+  return probe && probe.refused ? probe : null;
 }
 
 /**

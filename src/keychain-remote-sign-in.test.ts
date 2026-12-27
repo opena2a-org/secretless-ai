@@ -31,11 +31,23 @@ import {
 } from './backends/keychain-refusal';
 import { runBackend } from './commands/backend';
 import { runSecret } from './commands/secrets';
+import { runVerify } from './commands/core';
 import { remoteKeychainFinding } from './doctor';
 import { generateEnvExports } from './env';
-import { checkManifest } from './manifest';
 import { runWithSecrets } from './run';
 import { SecretStore } from './secret-store';
+import { runSetup } from './setup';
+import type { VerifyResult } from './verify';
+
+// `verify` reads the AI-context files and transcripts of the home directory.
+// Its result is stood in for where a test sets one, so the `verify` command
+// itself runs here (what it prints, what it asks the Keychain, what it
+// returns) without reading this machine's files.
+const fakeVerify = vi.hoisted(() => ({ result: null as VerifyResult | null }));
+vi.mock('./verify', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./verify')>();
+  return { ...actual, verify: (dir: string) => fakeVerify.result ?? actual.verify(dir) };
+});
 
 const REFUSAL_TEXT = 'security: SecKeychainItemCreateFromContent (<default>): User interaction is not allowed.';
 const UNLOCK_LOGIN = 'security unlock-keychain ~/Library/Keychains/login.keychain-db';
@@ -132,7 +144,7 @@ async function printed(action: () => Promise<number | unknown>): Promise<Printed
     if (typeof result === 'number') exit = result;
     else chunks.push(String(result));
   } catch (err) {
-    // `run`, `env` and `verify` hand the store's error to the CLI, which
+    // `run`, `env` and `setup` hand the store's error to the CLI, which
     // prints its message: the message is what the person reads.
     chunks.push(err instanceof Error ? err.message : String(err));
   } finally {
@@ -145,6 +157,7 @@ describe('the Keychain refusal "User interaction is not allowed" names the remot
   let standIn: StandIn;
   let storeDir: string;
   let workDir: string;
+  let homeDir: string;
   const saved: Record<string, string | undefined> = {};
 
   beforeAll(() => {
@@ -157,6 +170,7 @@ describe('the Keychain refusal "User interaction is not allowed" names the remot
   beforeEach(() => {
     storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'secretless-ssh-store-'));
     workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'secretless-ssh-work-'));
+    homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'secretless-ssh-home-'));
     // The suite may itself run in a remote sign-in: each test sets what it means.
     for (const name of REMOTE_VARIABLES) {
       saved[name] = process.env[name];
@@ -169,8 +183,10 @@ describe('the Keychain refusal "User interaction is not allowed" names the remot
       if (saved[name] === undefined) delete process.env[name];
       else process.env[name] = saved[name];
     }
+    fakeVerify.result = null;
     fs.rmSync(storeDir, { recursive: true, force: true });
     fs.rmSync(workDir, { recursive: true, force: true });
+    fs.rmSync(homeDir, { recursive: true, force: true });
   });
 
   function index(keys: string[]): void {
@@ -181,19 +197,64 @@ describe('the Keychain refusal "User interaction is not allowed" names the remot
   }
   const createStore = () => new SecretStore({ backend: backend() });
 
-  /** Every command that reads or writes the Keychain, as the person runs it. */
-  const COMMANDS: ReadonlyArray<{ command: string; run: () => Promise<number | unknown> }> = [
+  /**
+   * The `verify` command itself, `runVerify`, as `secretless-ai verify` runs
+   * it: a project with nothing exposed and one key in the environment, in a
+   * home of its own. It builds no store and reads no stored secret. What it
+   * asks the Keychain is the one question `doctor` asks, and here that
+   * question goes to the stand-in.
+   */
+  async function verifyCommand(): Promise<number> {
+    fakeVerify.result = {
+      envVars: { STAND_IN_KEY: true },
+      exposedInContext: [],
+      exposedInTranscripts: [],
+      placeholdersSuppressed: 0,
+      filesRead: [],
+      transcriptsRead: 0,
+      passed: true,
+    };
+    const savedHome = process.env.HOME;
+    process.env.HOME = homeDir;
+    try {
+      return runVerify(workDir, false, {
+        remoteKeychain: { platform: 'darwin', usesKeychain: () => true, securityProgram: standIn.program },
+      });
+    } finally {
+      if (savedHome === undefined) delete process.env.HOME;
+      else process.env.HOME = savedHome;
+    }
+  }
+
+  /**
+   * Every command that reads or writes the Keychain, as the person runs it.
+   * `exit`: what the command returns over a refusing Keychain, 1 unless said.
+   * `asksOnlyInRemoteSignIn`: the command reads no stored secret and asks the
+   * Keychain only in a remote sign-in, so outside one it prints no refusal.
+   */
+  const COMMANDS: ReadonlyArray<{
+    command: string;
+    run: () => Promise<number | unknown>;
+    exit?: number;
+    asksOnlyInRemoteSignIn?: true;
+  }> = [
     { command: 'secret set', run: () => runSecret(['set', `${NAME}=${VALUE}`], { createStore, afterSet: () => undefined }) },
     { command: 'secret get', run: () => runSecret(['get', NAME, '--force'], { createStore, env: {} }) },
     { command: 'secret list', run: () => runSecret(['list'], { createStore }) },
     { command: 'secret rm', run: () => runSecret(['rm', NAME], { createStore }) },
     { command: 'run', run: () => runWithSecrets(process.execPath, ['-e', ''], { backend: backend() }) },
     { command: 'env', run: () => generateEnvExports({ backend: backend() }) },
+    // `verify` reads no stored secret, so nothing it does is refused and its
+    // verdict stands: it exits as it does where the Keychain answers (0 here,
+    // PASS), and prints the one text above the verdict in a remote sign-in.
+    { command: 'verify', run: verifyCommand, exit: 0, asksOnlyInRemoteSignIn: true },
+    // `setup --check` is the command that checks the names of `.secretless`
+    // against the store.
     {
-      command: 'verify',
+      command: 'setup --check',
       run: () => {
         fs.writeFileSync(path.join(workDir, '.secretless'), `${NAME}\n`);
-        return checkManifest(workDir, { backend: backend() });
+        return runSetup(workDir, { check: true, backend: backend() });
       },
     },
     { command: 'backend list', run: () => runBackend(['list'], { createBackend: () => backend() }) },
@@ -203,12 +264,23 @@ describe('the Keychain refusal "User interaction is not allowed" names the remot
     { signIn: 'a remote sign-in (SSH_CONNECTION set)', remote: true },
     { signIn: 'no remote sign-in', remote: false },
   ])('in $signIn', ({ remote }) => {
-    it.each(COMMANDS)('`$command` prints the one text, with the unlock command on a line of its own and no value', async ({ run }) => {
+    it.each(COMMANDS)('`$command` prints the one text, with the unlock command on a line of its own and no value', async ({ run, exit: expectedExit = 1, asksOnlyInRemoteSignIn }) => {
       if (remote) process.env.SSH_CONNECTION = '192.0.2.10 50000 192.0.2.20 22';
       index([`secret/${NAME}`]);
       const expected = keychainRefusalAdvice({ remote });
 
       const { text, exit } = await printed(run);
+
+      if (asksOnlyInRemoteSignIn && !remote) {
+        // Outside a remote sign-in the command asked the Keychain nothing,
+        // so it was refused nothing and prints no refusal.
+        expect(standIn.calls()).toEqual([]);
+        expect(text).not.toContain('security unlock-keychain');
+        expect(text).not.toContain(REMOTE_SIGN_IN_CAUSE);
+        expect(text).not.toContain(LOCAL_CAUSE);
+        expect(exit).toBe(expectedExit);
+        return;
+      }
 
       // The same text, whichever command met the refusal.
       expect(text).toContain(expected);
@@ -223,8 +295,41 @@ describe('the Keychain refusal "User interaction is not allowed" names the remot
       // No value, and not its hex either.
       expect(text).not.toContain(VALUE);
       expect(text).not.toContain(Buffer.from(VALUE, 'utf-8').toString('hex'));
-      // A command that returns a code returns a failing one.
-      if (exit !== undefined) expect(exit).toBe(1);
+      // A command that returns a code returns a failing one; `verify`, which
+      // read no stored secret, returns what its verdict gives.
+      if (exit !== undefined) expect(exit).toBe(expectedExit);
+    });
+  });
+
+  describe('`verify`', () => {
+    it('in a remote sign-in asks whether the keychain answers, reads no entry and no value, and unlocks nothing', async () => {
+      process.env.SSH_CONNECTION = '192.0.2.10 50000 192.0.2.20 22';
+      index([`secret/${NAME}`]);
+      const { text, exit } = await printed(verifyCommand);
+      expect(text).toContain(`You are ${DOCTOR_REMOTE_KEYCHAIN_TITLE}, so a stored secret cannot be read or written from this shell.`);
+      expect(text).toContain(keychainRefusalAdvice({ remote: true }));
+      // The text stands above the verdict, and the verdict is what it was.
+      expect(text.indexOf(REMOTE_SIGN_IN_CAUSE)).toBeLessThan(text.indexOf('PASS'));
+      expect(exit).toBe(0);
+      expect(standIn.calls().map((argv) => argv[0])).toEqual(['default-keychain', 'show-keychain-info']);
+    });
+
+    it('CONTROL: where the keychain answers a remote sign-in, prints nothing of it and exits the same', async () => {
+      process.env.SSH_CONNECTION = '192.0.2.10 50000 192.0.2.20 22';
+      standIn.set({ refuse: [], defaultKeychain: null });
+      const { text, exit } = await printed(verifyCommand);
+      expect(text).toContain('PASS');
+      expect(text).not.toContain('security unlock-keychain');
+      expect(text).not.toContain(DOCTOR_REMOTE_KEYCHAIN_TITLE);
+      expect(exit).toBe(0);
+    });
+
+    it('names the keychain `security default-keychain` returns when it is not the login keychain', async () => {
+      process.env.SSH_TTY = '/dev/ttys004';
+      standIn.set({ refuse: ['*'], defaultKeychain: '/Volumes/work/team.keychain-db' });
+      const { text } = await printed(verifyCommand);
+      expect(text.split('\n').map((line) => line.trim())).toContain('security unlock-keychain /Volumes/work/team.keychain-db');
+      expect(text).not.toContain(UNLOCK_LOGIN);
     });
   });
 
