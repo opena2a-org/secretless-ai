@@ -74,6 +74,16 @@ from your network address. No event field, default, switch or request changed.
 The README's word budget in `src/readme-budget.test.ts` is 905, where it was
 896, for that sentence. `src/readme-value-claims.test.ts` covers the wording.
 
+**`docs/scanning.md` says what a dry run of `clean` exits when it finds a
+credential, and a test runs the page's commands.** The page gives exit 1 for
+"credentials found" and shows `clean --dry-run --path ./transcripts` under
+that line without the exit of a dry run that reports one. It exits 0, as a dry
+run that finds none does, and the page now says so and points a script to the
+`Found:` line for the count. `src/docs-scanning-commands.test.ts` runs every
+`secretless-ai` line of the page's shell fences against the built CLI, each in
+an empty project and in one holding a planted credential, and fails on an exit
+the page does not state. No command, flag, exit code or output changed.
+
 **`doctor` no longer tells a bash user to move an export line from
 `~/.bashrc` to `~/.bashrc`.** With bash, `~/.bashrc` is the profile `doctor`
 recommends and also the one it reports, so for a key exported there the fix

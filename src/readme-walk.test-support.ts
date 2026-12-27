@@ -1,7 +1,7 @@
 /**
  * Reading the commands a Markdown page tells a user to type, running them
  * against the built CLI in a fresh project, and holding the exits to a table,
- * for readme-walk.test.ts.
+ * for readme-walk.test.ts and docs-scanning-commands.test.ts.
  *
  * The fences are read by `fencedBlocks` of docs-pages.test-support.ts and a
  * line is split into words by `shellWords` of shell-words.test-support.ts;
@@ -44,7 +44,7 @@ const TOOL = /^secretless-ai(?:@\S+)?$/;
 const INVOKES = /(?:^|[|&;(])\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:npx\s+(?:-\S+\s+)*)?secretless-ai(?:@\S+)?(?=\s|$)/;
 
 /** The words after the tool's name, for a line that is the tool and its arguments and nothing else. */
-function argvOf(command: string): { argv: string[] } | { refused: string } {
+export function argvOf(command: string): { argv: string[] } | { refused: string } {
   const split = shellWords(command, 'end');
   if ('refused' in split) return { refused: split.refused };
   const { words } = split;
@@ -109,13 +109,18 @@ export interface WalkDirs {
  * terminal's. The child leads its own process group, so it has no terminal to
  * open a prompt on, and at the timeout that group, which holds the CLI and
  * whatever it started, is ended by the pid this call got from `spawn`.
+ *
+ * With `stdoutFile`, standard output goes to that file instead, as a shell
+ * sends it for `> file` or into a pipe, and `output` is standard error alone.
  */
-function start(
+export function start(
   cliPath: string, argv: string[], cwd: string, env: NodeJS.ProcessEnv, outFile: string, timeoutMs: number,
+  stdoutFile?: string,
 ): Promise<{ status: number | null; output: string }> {
   return new Promise((resolve, reject) => {
     const fd = fs.openSync(outFile, 'w');
-    const child = spawn(process.execPath, [cliPath, ...argv], { cwd, env, stdio: ['ignore', fd, fd], detached: true });
+    const out = stdoutFile === undefined ? fd : fs.openSync(stdoutFile, 'w');
+    const child = spawn(process.execPath, [cliPath, ...argv], { cwd, env, stdio: ['ignore', out, fd], detached: true });
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -126,6 +131,7 @@ function start(
     const done = (): void => {
       clearTimeout(timer);
       fs.closeSync(fd);
+      if (out !== fd) fs.closeSync(out);
     };
     child.once('error', (err) => { done(); reject(err); });
     child.once('exit', (status) => {
@@ -136,23 +142,19 @@ function start(
 }
 
 /**
- * Run each command that has an argv and is not under 'not run', in the page's
- * order, in one project. Nothing but the CLI is started: a line is never given
- * to a shell.
+ * The environment a walk gives each command.
  *
- * The environment is built from nothing, so no key variable, vault address or
+ * It is built from nothing, so no key variable, vault address or
  * configuration directory of this machine reaches a command. PATH is one
  * directory that holds node and nothing else: `run -- node ...` finds node as
  * a user's shell does, and `--from-clipboard` finds no clipboard tool, so what
  * was last copied on this machine, which may be a credential, is never read.
  */
-export async function walk(
-  commands: PageCommand[], table: Table, cliPath: string, dirs: WalkDirs, timeoutMs: number,
-): Promise<Map<number, Run>> {
+export function walkEnv(dirs: WalkDirs): NodeJS.ProcessEnv {
   const bin = path.join(dirs.scratch, 'bin');
   fs.mkdirSync(bin, { recursive: true });
   if (!fs.existsSync(path.join(bin, 'node'))) fs.symlinkSync(process.execPath, path.join(bin, 'node'));
-  const env: NodeJS.ProcessEnv = {
+  return {
     HOME: dirs.home,
     XDG_CONFIG_HOME: path.join(dirs.home, '.config'),
     PATH: bin,
@@ -161,6 +163,17 @@ export async function walk(
     OPENA2A_TELEMETRY: 'off',
     SECRETLESS_OS_KEYCHAIN: 'off',
   };
+}
+
+/**
+ * Run each command that has an argv and is not under 'not run', in the page's
+ * order, in one project, with the environment of `walkEnv`. Nothing but the
+ * CLI is started: a line is never given to a shell.
+ */
+export async function walk(
+  commands: PageCommand[], table: Table, cliPath: string, dirs: WalkDirs, timeoutMs: number,
+): Promise<Map<number, Run>> {
+  const env = walkEnv(dirs);
   const notRun = new Set(table['not run'].map(e => e.command));
   const runs = new Map<number, Run>();
   for (const { line, command, argv } of commands) {
