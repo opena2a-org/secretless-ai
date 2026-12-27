@@ -83,7 +83,7 @@ The `Stop` entry `init` writes in `.claude/settings.json`, which runs `clean --l
 
 ## Tier-1 telemetry
 
-The anonymous usage data Secretless sends unless something turns it off. "Tier-1" is the label of the `@opena2a/telemetry` package it uses, and an event holds only the tool name, version, command name, success, duration, platform, Node major version and the `install_id`. It is off for a run with `OPENA2A_TELEMETRY=off` or `DO_NOT_TRACK=1`, off for every run after `secretless-ai telemetry off`, and never sent from CI or a test runner. `secretless-ai telemetry status` shows the state. It has nothing to do with the Tier 1, 2 and 3 of [How it works: Architecture](how-it-works.md#architecture), which name ways to hand a credential to an agent. More in [Run with telemetry off](use-cases/telemetry-off.md) and the README's [Telemetry](../README.md#telemetry) section.
+The usage data Secretless sends unless something turns it off. "Tier-1" is the label of the `@opena2a/telemetry` package it uses, and an event holds only the tool name, version, command name, success, duration, platform, Node major version and the `install_id`. It is off for a run with `OPENA2A_TELEMETRY=off` or `DO_NOT_TRACK=1`, off for every run after `secretless-ai telemetry off`, and never sent from CI or a test runner. `secretless-ai telemetry status` shows the state. It has nothing to do with the Tier 1, 2 and 3 of [How it works: Architecture](how-it-works.md#architecture), which name ways to hand a credential to an agent. More in [Run with telemetry off](use-cases/telemetry-off.md) and the README's [Telemetry](../README.md#telemetry) section.
 
 ## Transcript watcher
 

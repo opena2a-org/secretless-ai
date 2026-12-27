@@ -23,7 +23,10 @@ import { DEMO_START, demoCaption } from './tape.test-support';
 const REPO_ROOT = path.resolve(__dirname, '..');
 const README_PATH = path.join(REPO_ROOT, 'README.md');
 const README_LINE_BUDGET = 400;
-const README_WORD_BUDGET = 896;
+// 905 since the Telemetry section says an event holds no IP address field and
+// that the request comes from the reader's network address, where it said
+// "no IPs". Nothing else was added with it.
+const README_WORD_BUDGET = 905;
 const README_SECTION_BUDGET = 8;
 const PARAGRAPH_WORD_CAP = 69;
 const LONG_PARAGRAPH_WORDS = 60;

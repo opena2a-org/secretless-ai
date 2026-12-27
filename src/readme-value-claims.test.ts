@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { PUSH_TARGETS, type PushTargetType } from './secret-push';
 
@@ -74,7 +76,7 @@ describe('README statements about reading and sending credential values', () => 
     const at = README.indexOf('\n## Telemetry\n');
     expect(at, 'README.md must keep its "## Telemetry" section').toBeGreaterThan(-1);
     const telemetry = README.slice(at);
-    expect(telemetry).toMatch(/No content is collected\.[^\n]*no env-var values/);
+    expect(telemetry).toMatch(/An event holds no scanned secret, no file path, no env-var value, no rule content and no IP address field\./);
   });
 
   it('names only commands the CLI dispatches, and every store `secret push` writes to', () => {
@@ -89,5 +91,126 @@ describe('README statements about reading and sending credential values', () => 
     for (const target of PUSH_TARGETS) {
       expect(line, `the line must name the store \`--to ${target}\` writes to`).toContain(PUSH_TARGET_NAMES[target]);
     }
+  });
+});
+
+/**
+ * The README called the usage data "anonymous" in the sentence that lists "a
+ * stable per-machine `install_id`" among its fields. A value that is the same
+ * on every run from one machine links those runs to each other, so the word
+ * did not fit what is sent. Three docs pages, the page on removal and the help
+ * for `telemetry` used it for the same data. The README also said "no IPs":
+ * an event has no such field, but the request reaches the Registry from the
+ * user's network address like any other. These tests keep that word, and the
+ * other words that state more than the code shows, out of every text that
+ * describes the usage data, and hold the README to the fields it names.
+ */
+
+/** Words that say more about the usage data than the list of fields does. */
+const OVERSTATED = /anonymous|anonymized|anonymised|prevents|guarantees|compliant|identifies no one|sees nothing sensitive/i;
+
+/** What the README says an event holds, each as the README writes it. */
+const EVENT_FIELDS = [
+  'tool name (`secretless-ai`)',
+  'version',
+  'command name (`scan`, `init`, etc.',
+  'sent as `unknown`',
+  'success',
+  'duration',
+  'platform',
+  'Node major version',
+  'a stable per-machine `install_id`',
+];
+
+/** The docs lines that describe the usage data: the page, and the words each line holds. */
+const USAGE_DATA_LINES: Array<[string, string]> = [
+  ['docs/glossary.md', 'The usage data Secretless sends unless something turns it off.'],
+  ['docs/llm-instructions.md', 'turns usage telemetry off for that run'],
+  ['docs/use-cases/telemetry-off.md', 'Secretless sends usage data unless something turns it off.'],
+  ['docs/use-cases/remove-from-machine.md', 'while telemetry is on, a per-machine `installId`'],
+];
+
+/** The README's Telemetry section, from its heading to the next one. */
+function telemetrySection(): string {
+  const at = README.indexOf('\n## Telemetry\n');
+  expect(at, 'README.md must keep its "## Telemetry" section').toBeGreaterThan(-1);
+  const rest = README.slice(at + 1);
+  const next = rest.indexOf('\n## ');
+  return next === -1 ? rest : rest.slice(0, next);
+}
+
+/** Lines of `text` that hold one of the overstated words. */
+function overstated(text: string): string[] {
+  return text.split('\n').filter((l) => OVERSTATED.test(l));
+}
+
+describe('statements about the usage data name what is sent', () => {
+  const CLI_PATH = path.join(REPO_ROOT, 'dist', 'cli.js');
+
+  /** What the built CLI prints for `args`, run in an empty directory with telemetry off. */
+  function help(args: string[]): string {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-data-help-'));
+    try {
+      const env: NodeJS.ProcessEnv = { ...process.env, OPENA2A_TELEMETRY: 'off', NO_COLOR: '1', HOME: tmp, XDG_CONFIG_HOME: path.join(tmp, '.config') };
+      delete env.SECRETLESS_CLI_PREFIX;
+      const res = spawnSync(process.execPath, [CLI_PATH, ...args], { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'], cwd: tmp, env });
+      expect(res.status, res.stderr).toBe(0);
+      return res.stdout;
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+
+  it('the pattern finds each overstated word in any letter case, and none in a plain list of fields', () => {
+    for (const word of ['anonymous', 'Anonymized', 'ANONYMISED', 'Prevents', 'guarantees', 'Compliant', 'Identifies No One', 'sees nothing sensitive']) {
+      expect(overstated(`The usage data is ${word}.`), word).toHaveLength(1);
+    }
+    expect(overstated('An event holds the tool name, version and the `install_id`.')).toEqual([]);
+  });
+
+  it('the README Telemetry section holds none of the overstated words', () => {
+    expect(overstated(telemetrySection())).toEqual([]);
+  });
+
+  it('the README Telemetry section names `install_id` and every field of an event', () => {
+    const section = telemetrySection();
+    const sentence = section.split('\n').find((l) => l.startsWith('Secretless sends ') && l.includes('usage data to the OpenA2A Registry: '));
+    expect(sentence, 'the section must keep the sentence that lists what an event holds').toBeDefined();
+    for (const field of EVENT_FIELDS) {
+      expect(sentence, `the sentence must name: ${field}`).toContain(field);
+    }
+    expect(section).toContain('`install_id`');
+  });
+
+  it('the README says an event has no IP address field, and that the request comes from a network address', () => {
+    const section = telemetrySection();
+    expect(section).toMatch(/no env-var value\b[^\n]*\bno IP address field\./);
+    expect(section).toContain('Like any request, it reaches the Registry from your network address.');
+    expect(section).not.toMatch(/\bno IPs\b/i);
+  });
+
+  it.each(USAGE_DATA_LINES)('%s describes the usage data without an overstated word', (page, words) => {
+    const lines = read(page).split('\n');
+    const line = lines.find((l) => l.includes(words));
+    expect(line, `${page} must keep a line holding "${words}"`).toBeDefined();
+    expect(overstated(line!)).toEqual([]);
+    const about = lines.filter((l) => /telemetry|usage data|install_?id/i.test(l));
+    expect(about).toContain(line);
+    expect(about.filter((l) => OVERSTATED.test(l))).toEqual([]);
+  });
+
+  it('the general help describes the telemetry command without an overstated word', () => {
+    const out = help(['--help']);
+    const line = out.split('\n').find((l) => l.includes('telemetry [on|off|status]'));
+    expect(line, 'the general help must list the telemetry command').toBeDefined();
+    expect(line).toContain('Show or change usage telemetry');
+    expect(overstated(out)).toEqual([]);
+  });
+
+  it('the help for the telemetry command says each event carries the per-machine install ID', () => {
+    const out = help(['telemetry', '--help']);
+    expect(out).toContain('Show or change usage telemetry.');
+    expect(out).toMatch(/^\s+on\s+Send usage events, each with the per-machine install ID$/m);
+    expect(overstated(out)).toEqual([]);
   });
 });

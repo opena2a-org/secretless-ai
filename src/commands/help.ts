@@ -169,7 +169,7 @@ ${banner}${description}
 
   Other:
     ${CLI} feedback        Star, file an issue, or join the discussion
-    ${CLI} telemetry [on|off|status]  Show or change anonymous usage telemetry
+    ${CLI} telemetry [on|off|status]  Show or change usage telemetry
     ${CLI} ignore <path>   Append a path or glob to .secretlessignore
     ${CLI} ignore --pattern '*.golden.txt'
     ${CLI} trust           Follow this repository's .secretless profile: line

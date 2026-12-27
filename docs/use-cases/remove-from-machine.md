@@ -124,7 +124,7 @@ If you answered yes when `secret set` asked, a hook in `~/.zshenv` or `~/.bashrc
 
 ## 4. The telemetry setting file
 
-`~/.config/opena2a/telemetry.json`, or `$XDG_CONFIG_HOME/opena2a/telemetry.json` when that variable is set, holds the on or off setting and, while telemetry is on, an anonymous `installId`. It holds no secret and nothing about your projects. After `secretless-ai telemetry off` it held this:
+`~/.config/opena2a/telemetry.json`, or `$XDG_CONFIG_HOME/opena2a/telemetry.json` when that variable is set, holds the on or off setting and, while telemetry is on, a per-machine `installId`. It holds no secret and nothing about your projects. After `secretless-ai telemetry off` it held this:
 
 ```
 {

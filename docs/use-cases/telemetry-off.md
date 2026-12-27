@@ -3,7 +3,7 @@
 **Time:** 2 minutes
 **Prerequisites:** Node.js 20.19+, `secretless-ai`
 
-Secretless sends anonymous usage data unless something turns it off. This page answers one question: how do I make sure secretless-ai sends nothing, and how do I check it. The README's [Telemetry](../../README.md#telemetry) section lists what an event holds.
+Secretless sends usage data unless something turns it off. This page answers one question: how do I make sure secretless-ai sends nothing, and how do I check it. The README's [Telemetry](../../README.md#telemetry) section lists what an event holds.
 
 There are three ways to turn it off: a variable for one run, a stored setting for every run, and CI or a test runner, which needs no setting. `npx secretless-ai telemetry status` shows which one is in effect.
 
