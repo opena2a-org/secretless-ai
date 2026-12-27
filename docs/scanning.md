@@ -42,11 +42,13 @@ npx secretless-ai clean --dry-run --path ./transcripts   # reports findings with
 
 `--path` takes a directory, which is walked for `.jsonl` transcripts and `session-memory/summary.md` files, or one `.jsonl` or `.md` file. Any other target reads nothing: a path that is not there prints `Error: <path> was not found. Nothing was read.`, and a file such as `transcript.log` prints `Error: <path> is not a transcript (.jsonl or .md). Nothing was read.`, each at exit 1. A directory holding no transcript prints `Scanned: 0 files — nothing to report.` rather than calling it clean. A dry run that finds a credential names its file and line and counts it on the `Found:` line.
 
-Finding a credential does not set the exit of a dry run, so the exit is not a verdict on the transcripts. It is 1 when a transcript file or directory could not be opened or a symbolic link was not followed, each listed under `Not read:`. It can also be 1 when a credential was found and the stored secrets could not be read to compare it with, which a `Not checked:` line says in each of these three cases:
+Finding a credential does not set the exit of a dry run, so the exit is not a verdict on the transcripts. It is 1 when a transcript file or directory could not be opened or a symbolic link was not followed, each listed under `Not read:`. It can also be 1 when a credential was found and the stored secrets could not be read to compare it with, which a `Not checked:` line says each time. The exit, and the lines beside that one, turn on whether `~/.secretless-ai/config.json` defines a profile:
 
-- `~/.secretless-ai/config.json` names a backend this version does not implement: exit 1, and a `Fix:` line under `Not checked:` gives `secretless-ai backend set local`.
-- That file defines a profile, and the configured store or a profile's store could not be read: exit 1, and a `Not compared:` line on standard error names each such store.
-- That file defines no profile, and the store could not be read for another reason, such as a local store that cannot be decrypted: exit 0. Only the `Not checked:` line and the `Reason:` line under it tell a script that the comparison was not made.
+- No profile defined, and the file names a backend this version does not implement: exit 1, and a `Fix:` line under `Not checked:` gives `secretless-ai backend set local`.
+- No profile defined, and the store could not be read for another reason, such as a local store that cannot be decrypted: exit 0. Only the `Not checked:` line and the `Reason:` line under it tell a script that the comparison was not made.
+- A profile defined, and the configured store or a profile's store could not be read, for either reason above or because this version cannot use the profile: exit 1, and a `Not compared:` line on standard error names each such store. There is no `Fix:` line here, even when the file names a backend this version does not implement: the `Reason:` line names that backend, and the line under it is `Verify: secretless-ai secret list --profile NAME`.
+
+A profile is defined when the `profiles` key of that file holds an entry, whether or not this version can use it, or holds something other than an object or `null`, such as a list; an empty object and `null` define none.
 
 The stored secrets are read only when a credential was found, so a dry run that finds none prints no `Not checked:` line, whatever state the store is in. In every other case a dry run of a target it reads exits 0, with a credential found or with none.
 
