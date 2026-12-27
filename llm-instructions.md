@@ -79,6 +79,7 @@ These tests hold the README and the docs to what the tool does, so a change to a
 
 - [src/docs-commands.test.ts](src/docs-commands.test.ts): the commands the README and docs name are ones the CLI accepts.
 - [src/docs-sample-output.test.ts](src/docs-sample-output.test.ts): sample output in the README and guides is compared with what the command prints.
+- [src/docs-install-commands.test.ts](src/docs-install-commands.test.ts): each command of [Install](docs/install.md) that starts the tool is run in a fresh project, and a non-zero exit is one the page states.
 - [src/first-run-checklist.test.ts](src/first-run-checklist.test.ts): each check of the [first-run checklist](docs/first-run-checklist.md) is run after `init` and prints the lines the page shows.
 - [src/readme-budget.test.ts](src/readme-budget.test.ts): the README stays within its length, and relative links and anchors in it and the docs resolve.
 - [src/readme-scan-claims.test.ts](src/readme-scan-claims.test.ts), [src/readme-tier-claims.test.ts](src/readme-tier-claims.test.ts) and [src/readme-value-claims.test.ts](src/readme-value-claims.test.ts): what the pages say about scan coverage, `vault exec` and the handling of values.
