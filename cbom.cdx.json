@@ -1518,7 +1518,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/audit.ts:67:10",
+      "bom-ref": "crypto:src/broker/audit.ts:68:10",
       "name": "SHA-256",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -1536,7 +1536,7 @@
         "occurrences": [
           {
             "location": "src/broker/audit.ts",
-            "line": 67,
+            "line": 68,
             "offset": 10,
             "symbol": "sha256Hex",
             "additionalContext": "createHash"
@@ -1576,7 +1576,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/audit.ts:117:11",
+      "bom-ref": "crypto:src/broker/audit.ts:118:11",
       "name": "Ed25519",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -1593,7 +1593,7 @@
         "occurrences": [
           {
             "location": "src/broker/audit.ts",
-            "line": 117,
+            "line": 118,
             "offset": 11,
             "symbol": "parseSigningKey",
             "additionalContext": "createPrivateKey"
@@ -1633,7 +1633,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/audit.ts:136:37",
+      "bom-ref": "crypto:src/broker/audit.ts:137:37",
       "name": "Ed25519",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -1651,7 +1651,7 @@
         "occurrences": [
           {
             "location": "src/broker/audit.ts",
-            "line": 136,
+            "line": 137,
             "offset": 37,
             "symbol": "loadOrCreateSigningKey",
             "additionalContext": "generateKeyPairSync"
@@ -1691,7 +1691,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/audit.ts:165:43",
+      "bom-ref": "crypto:src/broker/audit.ts:166:43",
       "name": "Ed25519",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -1708,7 +1708,7 @@
         "occurrences": [
           {
             "location": "src/broker/audit.ts",
-            "line": 165,
+            "line": 166,
             "offset": 43,
             "symbol": "verifyAuditLog",
             "additionalContext": "createPublicKey"
@@ -1748,7 +1748,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/audit.ts:227:10",
+      "bom-ref": "crypto:src/broker/audit.ts:228:10",
       "name": "Ed25519",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -1765,7 +1765,7 @@
         "occurrences": [
           {
             "location": "src/broker/audit.ts",
-            "line": 227,
+            "line": 228,
             "offset": 10,
             "symbol": "verifyAuditLog",
             "additionalContext": "verify"
@@ -1805,7 +1805,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/audit.ts:271:17",
+      "bom-ref": "crypto:src/broker/audit.ts:286:17",
       "name": "Ed25519",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -1822,7 +1822,7 @@
         "occurrences": [
           {
             "location": "src/broker/audit.ts",
-            "line": 271,
+            "line": 286,
             "offset": 17,
             "symbol": "AuditLogger.log",
             "additionalContext": "sign"
@@ -1862,7 +1862,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/audit.ts:338:12",
+      "bom-ref": "crypto:src/broker/audit.ts:366:12",
       "name": "Ed25519",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -1879,7 +1879,7 @@
         "occurrences": [
           {
             "location": "src/broker/audit.ts",
-            "line": 338,
+            "line": 366,
             "offset": 12,
             "symbol": "AuditLogger.publicKeyPem",
             "additionalContext": "createPublicKey"
@@ -1919,7 +1919,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/audit.ts:346:37",
+      "bom-ref": "crypto:src/broker/audit.ts:374:37",
       "name": "Ed25519",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -1936,7 +1936,7 @@
         "occurrences": [
           {
             "location": "src/broker/audit.ts",
-            "line": 346,
+            "line": 374,
             "offset": 37,
             "symbol": "AuditLogger.verify",
             "additionalContext": "createPublicKey"
@@ -2949,7 +2949,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/grant-resolver.ts:178:10",
+      "bom-ref": "crypto:src/broker/grant-resolver.ts:179:10",
       "name": "SHA-256",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -2967,7 +2967,7 @@
         "occurrences": [
           {
             "location": "src/broker/grant-resolver.ts",
-            "line": 178,
+            "line": 179,
             "offset": 10,
             "symbol": "operationCommitment",
             "additionalContext": "createHash"
@@ -3007,7 +3007,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/grant-resolver.ts:235:28",
+      "bom-ref": "crypto:src/broker/grant-resolver.ts:258:28",
       "name": "Ed25519",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -3025,7 +3025,7 @@
         "occurrences": [
           {
             "location": "src/broker/grant-resolver.ts",
-            "line": 235,
+            "line": 258,
             "offset": 28,
             "symbol": "GrantResolver.resolve",
             "additionalContext": "this.deps.verifier.verify"
@@ -3065,7 +3065,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/grant-resolver.ts:341:16",
+      "bom-ref": "crypto:src/broker/grant-resolver.ts:364:16",
       "name": "platform random generator",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -3082,7 +3082,7 @@
         "occurrences": [
           {
             "location": "src/broker/grant-resolver.ts",
-            "line": 341,
+            "line": 364,
             "offset": 16,
             "symbol": "GrantResolver.resolve",
             "additionalContext": "randomBytes"
@@ -3179,7 +3179,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/server.ts:231:22",
+      "bom-ref": "crypto:src/broker/server.ts:233:22",
       "name": "platform random generator",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -3196,7 +3196,7 @@
         "occurrences": [
           {
             "location": "src/broker/server.ts",
-            "line": 231,
+            "line": 233,
             "offset": 22,
             "symbol": "BrokerServer.start",
             "additionalContext": "randomBytes"
@@ -3236,7 +3236,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/server.ts:440:12",
+      "bom-ref": "crypto:src/broker/server.ts:443:12",
       "name": "constant-time comparison",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -3253,7 +3253,7 @@
         "occurrences": [
           {
             "location": "src/broker/server.ts",
-            "line": 440,
+            "line": 443,
             "offset": 12,
             "symbol": "BrokerServer.verifyAuth",
             "additionalContext": "timingSafeEqual"
@@ -5742,14 +5742,14 @@
         "crypto:src/broker/answer-fields.ts:159:19",
         "crypto:src/broker/answer-labels.ts:272:40",
         "crypto:src/broker/answer-labels.ts:304:17",
-        "crypto:src/broker/audit.ts:67:10",
-        "crypto:src/broker/audit.ts:117:11",
-        "crypto:src/broker/audit.ts:136:37",
-        "crypto:src/broker/audit.ts:165:43",
-        "crypto:src/broker/audit.ts:227:10",
-        "crypto:src/broker/audit.ts:271:17",
-        "crypto:src/broker/audit.ts:338:12",
-        "crypto:src/broker/audit.ts:346:37",
+        "crypto:src/broker/audit.ts:68:10",
+        "crypto:src/broker/audit.ts:118:11",
+        "crypto:src/broker/audit.ts:137:37",
+        "crypto:src/broker/audit.ts:166:43",
+        "crypto:src/broker/audit.ts:228:10",
+        "crypto:src/broker/audit.ts:286:17",
+        "crypto:src/broker/audit.ts:366:12",
+        "crypto:src/broker/audit.ts:374:37",
         "crypto:src/broker/connect.ts:174:45",
         "crypto:src/broker/cpi/assertion.ts:68:26",
         "crypto:src/broker/cpi/assertion.ts:123:17",
@@ -5767,12 +5767,12 @@
         "crypto:src/broker/grant-config.ts:459:5",
         "crypto:src/broker/grant-config.ts:692:28",
         "crypto:src/broker/grant-config.ts:722:18",
-        "crypto:src/broker/grant-resolver.ts:178:10",
-        "crypto:src/broker/grant-resolver.ts:235:28",
-        "crypto:src/broker/grant-resolver.ts:341:16",
+        "crypto:src/broker/grant-resolver.ts:179:10",
+        "crypto:src/broker/grant-resolver.ts:258:28",
+        "crypto:src/broker/grant-resolver.ts:364:16",
         "crypto:src/broker/issuer.ts:249:18",
-        "crypto:src/broker/server.ts:231:22",
-        "crypto:src/broker/server.ts:440:12",
+        "crypto:src/broker/server.ts:233:22",
+        "crypto:src/broker/server.ts:443:12",
         "crypto:src/broker/try.ts:94:37",
         "crypto:src/broker/try.ts:124:15",
         "crypto:src/broker/try.ts:370:9",

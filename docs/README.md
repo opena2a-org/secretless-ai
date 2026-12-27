@@ -47,6 +47,7 @@ The guides themselves are in [use-cases/](use-cases/):
 - [Broker terms](use-cases/broker-terms.md): what do grant file, binding, exchange provider, adapter, client assertion, refusal code, issuer, proxy route and policy file mean in the broker pages, and which page shows each in use?
 - [Check an exchange provider before you rely on it](use-cases/broker-check.md): does one exchange provider of my grant file work against its real token endpoint and the real API?
 - [Publish the broker's discovery document and key set](use-cases/broker-issuer-export.md): what does a verifier need to check the signature on the assertions the broker signs?
+- [Write the broker's decisions as `gen_ai.tool.call.decision` events](use-cases/broker-decision-events.md): how do I get each allowed or refused call as one event in a file, what does an event hold, and which names come from a proposal that may change?
 - [Grants checked against AIM](use-cases/broker-aim-grants.md): why is every grant refused after I turned AIM on, how do I recognise each case in my terminal and audit log, and what fixes it?
 - [Run with telemetry off](use-cases/telemetry-off.md): how do I make sure Secretless sends no usage data, with `OPENA2A_TELEMETRY=off`, `DO_NOT_TRACK`, `telemetry off` or CI, and which `telemetry status` line confirms it?
 - [The shell profile hook](use-cases/shell-profile-hook.md): which `secret set` runs add a hook to `~/.zshenv` or `~/.bashrc` that exports every stored secret, what lines it writes, how do I check for it, how do I remove it, and what do I use if I decline it?

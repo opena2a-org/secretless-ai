@@ -19,6 +19,7 @@ import { GrantResolver } from './grant-resolver';
 import { EphemeralWorker, HttpsDownstreamCaller } from './worker';
 import { loadGrantConfig, type GrantConfig } from './grant-config';
 import { assertAgentCredentialFile } from './proxy';
+import { assertDecisionEventsFile } from './decision-events';
 
 const SECRETLESS_DIR = path.join(os.homedir(), '.secretless-ai');
 const DEFAULT_PID_FILE = path.join(SECRETLESS_DIR, 'broker.pid');
@@ -152,7 +153,17 @@ export interface DaemonOptions {
    * `broker stop` read; a broker started on another path is not one they can reach.
    */
   tokenFile?: string;
+  /**
+   * A file each decision on an agent's call is also appended to, as one JSON line in the form of
+   * the `gen_ai.tool.call.decision` event. Falls back to the SECRETLESS_BROKER_DECISION_EVENTS
+   * env var. Left unset or empty, no decision event is written. A file named here must be one
+   * the broker can append to. Nothing is sent anywhere.
+   */
+  decisionEventsFile?: string;
 }
+
+/** The environment variable that names the decision events file of a broker started without one. */
+export const DECISION_EVENTS_ENV = 'SECRETLESS_BROKER_DECISION_EVENTS';
 
 /**
  * Start the broker daemon in the foreground.
@@ -186,6 +197,12 @@ export async function startDaemon(options?: DaemonOptions): Promise<BrokerServer
     fs.unlinkSync(pidFile);
   }
 
+  // Off unless named, by the option or the environment. A named file the broker cannot append
+  // to stops the start here, before a key, a PID file, a socket or a token exists.
+  const namedEvents = options?.decisionEventsFile ?? process.env[DECISION_EVENTS_ENV];
+  const decisionEventsFile = namedEvents === undefined || namedEvents === '' ? undefined : path.resolve(namedEvents);
+  if (decisionEventsFile !== undefined) assertDecisionEventsFile(decisionEventsFile);
+
   // Decided before the grant file loads, which can create the assertion key: a named policy
   // file that does not exist leaves no key behind.
   const resolve = resolveRoute(options);
@@ -198,6 +215,7 @@ export async function startDaemon(options?: DaemonOptions): Promise<BrokerServer
     ...('policyFile' in resolve ? { policyFile: resolve.policyFile } : {}),
     auditLog: options?.auditLog ?? DEFAULT_AUDIT_LOG,
     tokenFile: options?.tokenFile ?? TOKEN_FILE,
+    ...(decisionEventsFile !== undefined ? { decisionEventsFile } : {}),
   };
 
   // The policy file is loaded and validated here, before the grant file: loadGrants() creates
@@ -316,7 +334,7 @@ export function grantDependencies(
   config: BrokerConfig,
   grants: GrantConfig,
 ): NonNullable<ConstructorParameters<typeof BrokerServer>[1]> {
-  const audit = new AuditLogger(config.auditLog);
+  const audit = new AuditLogger(config.auditLog, { decisionEventsFile: config.decisionEventsFile });
   const aimClient = createAimClient(config, audit);
   const grantResolver = new GrantResolver({
     verifier: grants.verifier,

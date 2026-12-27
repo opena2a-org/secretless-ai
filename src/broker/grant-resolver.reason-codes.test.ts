@@ -5,7 +5,10 @@
  */
 
 import * as crypto from 'crypto';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   Atx,
   AtxVerificationResult,
@@ -13,7 +16,10 @@ import type {
   ResolutionContext,
 } from '@opena2a/atx-verify' with { 'resolution-mode': 'import' };
 import type { AgentLookup, AimClient } from './aim-client';
-import type { AuditLogger } from './audit';
+import { AuditLogger } from './audit';
+import { parseLabelMap } from './answer-labels';
+import { DECISION_EVENT_NAMES } from './decision-event-table';
+import type { DecisionEvent } from './decision-events';
 import { generateBrokerSigningKey } from './cpi/assertion';
 import { ExchangeProvider } from './cpi/exchange';
 import { TokenExchangeRefusedError } from './cpi/http-transport';
@@ -86,6 +92,21 @@ function refusedWith(status: number, errorCode: string | undefined): CredentialP
   };
 }
 
+/**
+ * Set by the decision event sweep at the end of this file: every policy a scenario builds from
+ * `bindingDoc` then reads its answers by label, through the label map `bank-api`.
+ */
+let labelled = false;
+const LABEL_MAPS = new Map([
+  ['bank-api', parseLabelMap({ version: 1, patterns: [{ path: 'paymentId', label: 'public' }] })],
+]);
+
+function policyOf(doc: Record<string, unknown>): GrantPolicy {
+  return labelled
+    ? new GrantPolicy([{ ...doc, labels: ['public'], labelMap: 'bank-api' }], { labelMaps: LABEL_MAPS })
+    : new GrantPolicy([doc]);
+}
+
 const verifying = (result: AtxVerificationResult): AtxVerifier => ({ verify: () => result });
 
 function aimSaying(verified: boolean): AimClient {
@@ -106,7 +127,7 @@ function aimAnswering(outcome: 'unknown' | 'unavailable'): AimClient {
 
 /** A loaded policy whose evaluation answers `answer` (or throws, when `answer` throws). */
 function policyAnswering(answer: () => GrantEvaluation): GrantPolicy {
-  const policy = new GrantPolicy([bindingDoc()]);
+  const policy = policyOf(bindingDoc());
   vi.spyOn(policy, 'evaluate').mockImplementation(answer);
   return policy;
 }
@@ -130,7 +151,7 @@ interface Ended {
   calls: number;
 }
 
-async function run(s: Scenario): Promise<Ended> {
+async function run(s: Scenario, audit?: AuditLogger): Promise<Ended> {
   const entries: AuditEntry[] = [];
   let calls = 0;
   const ctx = { ...CTX, ...s.context } as ResolutionContext;
@@ -149,10 +170,10 @@ async function run(s: Scenario): Promise<Ended> {
   if (s.provider !== null) providers.register('payments-idp', s.provider ?? exchange());
   const resolver = new GrantResolver({
     verifier: s.verifier ?? verifying({ valid: true, context: ctx }),
-    policy: s.policy ?? new GrantPolicy([bindingDoc(s.mode)]),
+    policy: s.policy ?? policyOf(bindingDoc(s.mode)),
     providers,
     worker: new EphemeralWorker(counting),
-    audit: { log: (entry: AuditEntry) => void entries.push(entry) } as unknown as AuditLogger,
+    audit: audit ?? ({ log: (entry: AuditEntry) => void entries.push(entry) } as unknown as AuditLogger),
     aimClient: s.aim ?? null,
   });
   await resolver.resolve({
@@ -419,5 +440,47 @@ describe('GrantPolicy: the code a denial names', () => {
     for (const other of ['grant://refunds', 'grant://payments ', 'GRANT://payments', 'payments', 42, null]) {
       expect(policy.configures(other)).toBe(false);
     }
+  });
+});
+
+describe('decision events: every way a grant resolution ends names the grant and its upstream', () => {
+  const N = DECISION_EVENT_NAMES;
+  let dir: string;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grant-endings-events-'));
+    labelled = true;
+  });
+
+  afterEach(() => {
+    labelled = false;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  // The endings are the ones above, which reach every code a grant record carries. Each runs on
+  // a logger that writes decision events, under a binding that names the label map `bank-api`.
+  it.each(ENDINGS)('%s: one event, with the grant and the upstream when the call named a configured grant', async (_label, scenario, code) => {
+    const eventsFile = path.join(dir, 'decisions.jsonl');
+    const s = scenario();
+
+    await run(s, new AuditLogger(path.join(dir, 'audit.log'), { decisionEventsFile: eventsFile }));
+
+    const events = fs
+      .readFileSync(eventsFile, 'utf-8')
+      .split('\n')
+      .filter((line) => line !== '')
+      .map((line) => JSON.parse(line) as DecisionEvent);
+    expect(events).toHaveLength(1);
+    const { attributes } = events[0];
+    expect(attributes[N.reason]).toBe(code);
+
+    // Two endings name no configured grant: a string that is not a grant reference, and a
+    // reference no binding governs. Every other ending is a call on `grant://payments`.
+    const configured = s.grant === undefined;
+    expect(attributes[N.grant]).toBe(configured ? 'grant://payments' : undefined);
+    // One ending builds its own binding, with a field list in place of labels: it names no label
+    // map, so there is no name to write.
+    const mapped = configured && code !== 'answer-unreadable';
+    expect(attributes[N.upstream]).toBe(mapped ? 'bank-api' : undefined);
   });
 });
