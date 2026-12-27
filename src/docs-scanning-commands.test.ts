@@ -5,6 +5,7 @@ import * as path from 'path';
 import { fencedBlocks, normalize } from './docs-pages.test-support';
 import { argvOf, pageCommands, start, unreadFences, walkEnv, walkProblems } from './readme-walk.test-support';
 import type { PageCommand, Run, Table, WalkDirs } from './readme-walk.test-support';
+import { MAX_LINE_SIZE } from './transcript';
 
 /**
  * docs/scanning.md is where the README sends a reader for what `scan` covers
@@ -33,6 +34,12 @@ import type { PageCommand, Run, Table, WalkDirs } from './readme-walk.test-suppo
  *   2. a table lists a command the page no longer holds;
  *   3. an entry of EXITS exits 0, or with another code than the one it gives.
  * So the tables can only shrink as the page and the tool are mended.
+ *
+ * The exit of a command says little by itself, so the page also says what the
+ * exit of `clean --dry-run` means, and DRY_RUN_CASES holds that to the tool:
+ * each case lays transcripts out, runs the page's own command on them, and
+ * names the words of the page that state the exit and the output it met. A
+ * case where the tool is the one that is wrong is listed in KNOWN_DEFECTS.
  */
 
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -77,6 +84,19 @@ const EXITS: { command: string; project: Scene; exit: number; reason: string }[]
   },
 ];
 
+/**
+ * The commands of the page the tool is wrong about, each with one line on what
+ * happens. The page is left to say what a reader meets, the tool is not mended
+ * here, and the case of DRY_RUN_CASES an entry names fails once the tool is.
+ */
+const KNOWN_DEFECTS: { command: string; defect: string; case: string }[] = [
+  {
+    command: 'npx secretless-ai clean --dry-run --path ./transcripts',
+    defect: 'A .jsonl line that is not valid JSON is skipped without a `Not read:` line, and the run prints `Transcripts are clean` at exit 0.',
+    case: 'a line that is not valid JSON',
+  },
+];
+
 /** The bin package.json names for the tool, as an absolute path. */
 function builtCli(): string {
   const { bin } = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf-8')) as { bin: Record<string, string> };
@@ -108,25 +128,218 @@ function tempDir(name: string): string {
  */
 const plantedValue = (): string => [['sk', 'ant', 'api03'].join('-'), 'aB3dE5gH7jK9mN1pQ'.repeat(5), 'AA'].join('-');
 
+/** One line of a `.jsonl` transcript: a user message that says `text`, with `more` beside it. */
+const transcriptLine = (text: string, more: Record<string, unknown> = {}): string => (
+  `${JSON.stringify({ type: 'user', message: { role: 'user', content: text }, ...more })}\n`
+);
+
 /** The files of the planted project, by path: what `scan` reads and what `clean --path ./transcripts` reads. */
 function plantedFiles(): Record<string, string> {
   const value = plantedValue();
   return {
     '.env': `ANTHROPIC_API_KEY=${value}\n`,
-    'transcripts/session.jsonl': `${JSON.stringify({ type: 'user', message: { role: 'user', content: `the key is ${value}` } })}\n`,
+    'transcripts/session.jsonl': transcriptLine(`the key is ${value}`),
   };
+}
+
+/** Write `files`, given by path under `root`, with the directories they need. */
+function write(root: string, files: Record<string, string>): void {
+  for (const [file, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), content);
+  }
 }
 
 /** A fresh project of `scene`, a second directory for HOME, and one for the run's own files. */
 function freshDirs(scene: Scene): WalkDirs {
   const dirs = { project: tempDir('project'), home: tempDir('home'), scratch: tempDir('scratch') };
-  if (scene === 'planted') {
-    for (const [file, content] of Object.entries(plantedFiles())) {
-      fs.mkdirSync(path.dirname(path.join(dirs.project, file)), { recursive: true });
-      fs.writeFileSync(path.join(dirs.project, file), content);
-    }
-  }
+  if (scene === 'planted') write(dirs.project, plantedFiles());
   return dirs;
+}
+
+// ---------------------------------------------------------------------------
+// What the exit of `clean --dry-run` says
+// ---------------------------------------------------------------------------
+
+/** The line cap as the page writes it. */
+const LINE_CAP = MAX_LINE_SIZE.toLocaleString('en-US');
+
+/**
+ * One state of ./transcripts a dry run can meet, with the exit and the output
+ * the tool gives for it and the words of the page that say so.
+ */
+interface DryRunCase {
+  name: string;
+  /** Lay the case out. `value` is the planted credential. */
+  lay: (dirs: WalkDirs, value: string) => void;
+  exit: number;
+  prints: RegExp[];
+  omits?: RegExp[];
+  /** Words of docs/scanning.md, in the paragraphs under the command, that state the case. */
+  page: string[];
+  /** A case the user this test runs as cannot lay out. */
+  skip?: boolean;
+}
+
+const FOUND_ONE = /Found:\s+1 credential\(s\) in 1 file\(s\)/;
+const withKey = (value: string): string => transcriptLine(`the key is ${value}`);
+
+const DRY_RUN_CASES: DryRunCase[] = [
+  {
+    name: 'a credential on a line that is read',
+    lay: (dirs, value) => write(dirs.project, { 'transcripts/session.jsonl': withKey(value) }),
+    exit: 0,
+    prints: [/session\.jsonl\n\s+Line 1:/, FOUND_ONE],
+    omits: [/Not read:/, /Not checked:/],
+    page: ['Finding a credential does not set the exit', 'counts it on the `Found:` line'],
+  },
+  {
+    name: 'no credential',
+    lay: dirs => write(dirs.project, { 'transcripts/session.jsonl': transcriptLine('nothing here') }),
+    exit: 0,
+    prints: [/No credentials found\. Transcripts are clean\./],
+    omits: [/Found:/, /Not read:/],
+    page: ['Finding a credential does not set the exit'],
+  },
+  {
+    name: 'a credential on a line over the length cap',
+    lay: (dirs, value) => write(dirs.project, {
+      'transcripts/session.jsonl': transcriptLine(`the key is ${value} ${'x'.repeat(MAX_LINE_SIZE)}`),
+    }),
+    exit: 0,
+    prints: [
+      new RegExp(`Not read: 1 line longer than ${MAX_LINE_SIZE} characters in 1 file`),
+      /session\.jsonl {2}line 1\n/,
+      /No credentials found in the lines that were read\./,
+    ],
+    omits: [/Found:/, /Transcripts are clean/],
+    page: [
+      'Exit 0 does not say that every line was read',
+      `a line longer than ${LINE_CAP} characters is not scanned, and is listed under \`Not read:\` with its file and line number without changing the exit`,
+    ],
+  },
+  {
+    name: 'a credential on a line over the length cap beside one on a line that is read',
+    lay: (dirs, value) => write(dirs.project, {
+      'transcripts/long.jsonl': transcriptLine(`the key is ${value} ${'x'.repeat(MAX_LINE_SIZE)}`),
+      'transcripts/session.jsonl': withKey(value),
+    }),
+    exit: 0,
+    prints: [FOUND_ONE, new RegExp(`Not read: 1 line longer than ${MAX_LINE_SIZE} characters in 1 file`), /long\.jsonl {2}line 1\n/],
+    page: ['so the `Found:` count is of the lines that were read'],
+  },
+  {
+    name: 'a line that is not valid JSON',
+    // The closing brace is left off, as on a line a stopped session did not finish.
+    lay: (dirs, value) => write(dirs.project, { 'transcripts/session.jsonl': withKey(value).replace(/\}\n$/, '\n') }),
+    exit: 0,
+    prints: [/No credentials found\. Transcripts are clean\./],
+    omits: [/Found:/, /Not read:/],
+    page: ['a line of a `.jsonl` file that is not valid JSON is not scanned and is not listed'],
+  },
+  {
+    name: 'a credential in a metadata field',
+    lay: (dirs, value) => write(dirs.project, { 'transcripts/session.jsonl': transcriptLine('nothing here', { signature: value }) }),
+    exit: 0,
+    prints: [/No credentials found\. Transcripts are clean\./],
+    omits: [/Found:/, /Not read:/],
+    page: ['the value of a metadata field such as `uuid`, `signature` or `hash` is not scanned and is not listed'],
+  },
+  {
+    name: 'a transcript under a tool-results directory',
+    lay: (dirs, value) => write(dirs.project, {
+      'transcripts/session.jsonl': transcriptLine('nothing here'),
+      'transcripts/tool-results/output.jsonl': withKey(value),
+    }),
+    exit: 0,
+    prints: [/Scanned: 1 files/, /No credentials found\. Transcripts are clean\./],
+    omits: [/Found:/, /Not read:/],
+    page: ['a directory named `tool-results` is not entered and is not listed'],
+  },
+  {
+    name: 'a credential beside a transcript file that cannot be opened',
+    lay: (dirs, value) => {
+      write(dirs.project, { 'transcripts/session.jsonl': withKey(value), 'transcripts/locked.jsonl': withKey(value) });
+      fs.chmodSync(path.join(dirs.project, 'transcripts/locked.jsonl'), 0o000);
+    },
+    exit: 1,
+    prints: [FOUND_ONE, /Not read: 1 path, so not known to be clean:\n.*locked\.jsonl {2}not read \(EACCES\)/],
+    page: ['It is 1 when a transcript file or directory could not be opened or a symbolic link was not followed, each listed under `Not read:`'],
+    // Root opens a file of mode 000.
+    skip: process.getuid?.() === 0,
+  },
+  {
+    name: 'no credential beside a directory that cannot be opened',
+    lay: (dirs) => {
+      write(dirs.project, { 'transcripts/session.jsonl': transcriptLine('nothing here'), 'transcripts/locked/session.jsonl': transcriptLine('nothing here') });
+      fs.chmodSync(path.join(dirs.project, 'transcripts/locked'), 0o000);
+    },
+    exit: 1,
+    prints: [/No credentials found in the files that were read\./, /Not read: 1 path, so not known to be clean:\n.*locked {2}not read \(EACCES\)/],
+    omits: [/Transcripts are clean/],
+    page: ['It is 1 when a transcript file or directory could not be opened or a symbolic link was not followed, each listed under `Not read:`'],
+    skip: process.getuid?.() === 0,
+  },
+  {
+    name: 'a credential beside a symbolic link',
+    lay: (dirs, value) => {
+      write(dirs.project, { 'transcripts/session.jsonl': withKey(value), 'elsewhere/session.jsonl': withKey(value) });
+      fs.symlinkSync(path.join(dirs.project, 'elsewhere'), path.join(dirs.project, 'transcripts/more'));
+    },
+    exit: 1,
+    prints: [FOUND_ONE, /Not read: 1 path, so not known to be clean:\n.*more {2}not followed \(symbolic link\)/],
+    page: ['It is 1 when a transcript file or directory could not be opened or a symbolic link was not followed, each listed under `Not read:`'],
+  },
+  {
+    name: 'a credential that cannot be compared with the stored secrets',
+    lay: (dirs, value) => {
+      write(dirs.project, { 'transcripts/session.jsonl': withKey(value) });
+      // A backend this version does not implement, as a newer version might have written.
+      write(dirs.home, { '.secretless-ai/config.json': JSON.stringify({ backend: 'quantum-vault' }) });
+    },
+    exit: 1,
+    prints: [FOUND_ONE, /Not checked: whether a redacted value is one of your stored secrets\./],
+    page: ['and when a credential was found and the stored secrets could not be read to compare it with, which a `Not checked:` line says'],
+  },
+  {
+    name: 'a directory that holds no transcript',
+    lay: dirs => write(dirs.project, { 'transcripts/notes.txt': 'nothing here\n' }),
+    exit: 0,
+    prints: [/Scanned: 0 files — nothing to report\./],
+    omits: [/clean\./],
+    page: ['A directory holding no transcript prints `Scanned: 0 files — nothing to report.` rather than calling it clean'],
+  },
+  {
+    name: 'a path that is not there',
+    lay: () => undefined,
+    exit: 1,
+    prints: [/Error: .*transcripts was not found\. Nothing was read\./],
+    page: ['a path that is not there prints `Error: <path> was not found. Nothing was read.`', 'each at exit 1'],
+  },
+  {
+    name: 'a path that is a file',
+    lay: dirs => write(dirs.project, { transcripts: 'nothing here\n' }),
+    exit: 1,
+    prints: [/Error: .*transcripts is not a transcript \(\.jsonl or \.md\)\. Nothing was read\./],
+    page: ['prints `Error: <path> is not a transcript (.jsonl or .md). Nothing was read.`', 'each at exit 1'],
+  },
+];
+
+/** The paragraphs of `text` from the page's `clean --dry-run` command to its next fence. */
+function dryRunProse(text: string): string {
+  const { lines } = fencedBlocks(text);
+  const at = lines.findIndex(line => /secretless-ai clean --dry-run/.test(line));
+  const next = lines.findIndex((line, i) => i > at + 1 && /^```/.test(line));
+  return at === -1 ? '' : lines.slice(at + 2, next === -1 ? undefined : next).join('\n');
+}
+
+/** Directories a case made unreadable, opened again so they can be removed. */
+function reopen(root: string): void {
+  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    fs.chmodSync(path.join(root, entry.name), 0o700);
+    reopen(path.join(root, entry.name));
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -399,19 +612,59 @@ describe.skipIf(process.platform === 'win32')('running the commands of docs/scan
     }
   }, budget(commands.length));
 
-  it('a dry run of `clean` that finds a credential counts it and exits 0, as the page says', async () => {
-    // The page's exit codes give 1 for "credentials found", which is `scan`; this sentence is where it gives the exit of `clean`.
-    expect(page).toContain('A dry run that finds a credential names its file and line, counts it on the `Found:` line and exits 0');
+  describe('what the page says the exit of `clean --dry-run` means', () => {
     const dryRuns = commands.filter(c => c.argv?.[0] === 'clean' && c.argv.includes('--dry-run'));
-    expect(dryRuns.length).toBeGreaterThan(0);
-    const runs = await runsIn('planted', dryRuns);
-    for (const { line, command } of dryRuns) {
-      const run = runs.get(line);
-      expect(run?.status, `${PAGE}:${line}: \`${command}\` printed:\n${run?.output}`).toBe(0);
-      expect(run?.output, command).toMatch(/session\.jsonl\n\s+Line 1:/);
-      expect(run?.output, command).toMatch(/Found:\s+1 credential\(s\) in 1 file\(s\)/);
+    const prose = dryRunProse(page);
+
+    /** Run each dry run of the page on `dryRunCase`, laid out afresh. */
+    async function outcomes(dryRunCase: DryRunCase): Promise<{ where: string; status: number | null; output: string }[]> {
+      const value = plantedValue();
+      const ran = [];
+      for (const { line, command, argv } of dryRuns) {
+        const dirs = { project: tempDir('project'), home: tempDir('home'), scratch: tempDir('scratch') };
+        dryRunCase.lay(dirs, value);
+        try {
+          const run = await start(builtCli(), argv ?? [], dirs.project, walkEnv(dirs), path.join(dirs.scratch, 'output'), COMMAND_TIMEOUT_MS);
+          // No dry run prints the value, read or not.
+          expect(run.output, command).not.toContain(value);
+          ran.push({ where: `${PAGE}:${line}: \`${command}\` on ${dryRunCase.name} printed:\n${run.output}`, ...run });
+        } finally {
+          reopen(dirs.project);
+        }
+      }
+      return ran;
     }
-  }, budget(commands.length));
+
+    it('the page holds a dry run of `clean`, and prose under it', () => {
+      // Guards the cases below against passing because nothing was run or read.
+      expect(dryRuns.length).toBeGreaterThan(0);
+      expect(prose).toContain('--path');
+    });
+
+    it('does not say the exit tells that the transcripts were read', () => {
+      // Exit 0 is given over lines, fields and directories the run did not read.
+      expect(prose).not.toMatch(/the exit says the transcripts were read/);
+      expect(prose).not.toMatch(/exits 0, as a dry run that finds none does:/);
+    });
+
+    it.each(DRY_RUN_CASES.filter(c => !c.skip))('$name: the exit and the output are the ones the page gives', async (dryRunCase) => {
+      for (const { where, status, output } of await outcomes(dryRunCase)) {
+        expect(status, where).toBe(dryRunCase.exit);
+        for (const printed of dryRunCase.prints) expect(output, where).toMatch(printed);
+        for (const omitted of dryRunCase.omits ?? []) expect(output, where).not.toMatch(omitted);
+      }
+      for (const words of dryRunCase.page) expect(prose, `${PAGE} states the case "${dryRunCase.name}"`).toContain(words);
+    }, budget(dryRuns.length));
+
+    it('a known defect names a command of the page and a case that still shows it, in one line', () => {
+      for (const { command, defect, case: name } of KNOWN_DEFECTS) {
+        expect(commands.map(c => c.command), `KNOWN_DEFECTS lists \`${command}\`, and it is no longer a command of ${PAGE}`).toContain(command);
+        expect(defect.trim(), command).not.toBe('');
+        expect(defect, command).not.toContain('\n');
+        expect(DRY_RUN_CASES.map(c => c.name), `KNOWN_DEFECTS names the case "${name}"`).toContain(name);
+      }
+    });
+  });
 
   it('the output the page shows under a `| jq` command is what the command gives in an empty project', async () => {
     const { lines } = fencedBlocks(page);
