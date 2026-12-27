@@ -3,7 +3,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import {
-  argvOfCommand, closingCommand, firstScreenCommands, firstScreenEnd, firstScreenProblems, pageCommands, unreadFences, walk, walkProblems,
+  argvOfCommand, closingCommand, firstScreenCommands, firstScreenEnd, firstScreenProblems, pageCommands, runnableAfter, unreadFences, walk,
+  walkProblems,
 } from './readme-walk.test-support';
 import type { FirstScreenRecording, FirstScreenRun, PageCommand, Run, Table, WalkDirs } from './readme-walk.test-support';
 import { DEMO_START } from './tape.test-support';
@@ -40,7 +41,9 @@ import { DEMO_START } from './tape.test-support';
  *   4. one of them does not exit 0;
  *   5. the first command's last line is not `Next: <command>`, or the command
  *      that line names does not exit 0 in the same folder;
- *   6. a recording embedded there shows a command ending non-zero.
+ *   6. a recording embedded there shows a command ending non-zero;
+ *   7. the first command runs the tool through `npx` and the command its last
+ *      line names does not, so a reader with no global install cannot run it.
  */
 
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -348,7 +351,7 @@ describe('holding the first screen to exit 0 and a closing line', () => {
   const init: PageCommand = { line: 17, command: 'npx secretless-ai init', argv: ['init'] };
   const status: PageCommand = { line: 40, command: 'npx secretless-ai status', argv: ['status'] };
   const ok = (output: string): Run => ({ status: 0, output });
-  const closed = ok('  Configured: Claude Code\n\n  Next: secretless-ai status\n');
+  const closed = ok('  Configured: Claude Code\n\n  Next: npx secretless-ai status\n');
 
   it('passes when every command exits 0, the first ends on a next command and that command exits 0', () => {
     expect(firstScreenProblems(README, [{ ...init, run: closed }, { ...status, run: ok('Protected') }], ok('Protected'))).toEqual([]);
@@ -380,14 +383,40 @@ describe('holding the first screen to exit 0 and a closing line', () => {
   });
 
   it('fails when the command the closing line names does not exit 0, or is not the tool', () => {
-    const toVerify = ok('  Next: secretless-ai verify\n');
+    const toVerify = ok('  Next: npx secretless-ai verify\n');
     expect(firstScreenProblems(README, [{ ...init, run: toVerify }], { status: 1, output: 'WARN No API keys found' })).toEqual([
-      'README.md:17: `npx secretless-ai init` ends on "Next: secretless-ai verify", and that command exited 1 in the same folder.'
+      'README.md:17: `npx secretless-ai init` ends on "Next: npx secretless-ai verify", and that command exited 1 in the same folder.'
       + ' It printed:\nWARN No API keys found',
     ]);
     expect(firstScreenProblems(README, [{ ...init, run: ok('  Next: read the docs\n') }], undefined)).toEqual([
       'README.md:17: `npx secretless-ai init` ends on "Next: read the docs", which is not the tool and its arguments, so it was not run',
     ]);
+  });
+
+  it('fails when the first command runs through npx and the closing line names the tool without it', () => {
+    // The run of the named command exits 0 here, as it does in the test of
+    // README.md: the built CLI is started with the command's arguments
+    // whatever the line calls the tool. A reader's shell is not so forgiving.
+    const bare = ok('  Configured: Claude Code\n\n  Next: secretless-ai status\n');
+    expect(firstScreenProblems(README, [{ ...init, run: bare }], ok('Protected'))).toEqual([
+      'README.md:17: `npx secretless-ai init` runs the tool through npx and ends on "Next: secretless-ai status", which names it without npx:'
+      + ' where the package is not installed globally that command is not found',
+    ]);
+    // A page that installs the tool first and runs it bare may be answered either way.
+    const installed: PageCommand = { line: 17, command: 'secretless-ai init', argv: ['init'] };
+    expect(firstScreenProblems(README, [{ ...installed, run: bare }], ok('Protected'))).toEqual([]);
+    expect(firstScreenProblems(README, [{ ...installed, run: closed }], ok('Protected'))).toEqual([]);
+  });
+
+  it('tells a next command a reader of the first one can run from one they cannot', () => {
+    expect(runnableAfter('npx secretless-ai init', 'npx secretless-ai status')).toBe(true);
+    expect(runnableAfter('npx -y secretless-ai@latest init', 'npx secretless-ai status')).toBe(true);
+    expect(runnableAfter('npx secretless-ai init', 'secretless-ai status')).toBe(false);
+    expect(runnableAfter('npx -y secretless-ai@latest init', 'secretless-ai status')).toBe(false);
+    expect(runnableAfter('secretless-ai init', 'secretless-ai status')).toBe(true);
+    expect(runnableAfter('secretless-ai init', 'npx secretless-ai status')).toBe(true);
+    // Not the tool: the rule that it "was not run" answers for it.
+    expect(runnableAfter('npx secretless-ai init', 'read the docs')).toBe(true);
   });
 
   it('fails on a recording embedded there that shows a command ending non-zero', () => {
@@ -426,4 +455,17 @@ describe.skipIf(process.platform === 'win32')('the first screen of README.md in 
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain('README.md:4: `npx secretless-ai init` is on the first screen and exited 1 in an empty folder; the only exit accepted there is 0.');
   }, budget(1));
+
+  it('fails, naming both commands, when the first command ends on a next command a reader who used npx cannot run', async () => {
+    // A stand-in that exits 0 for every command and ends on the tool's bare
+    // name, as `init` did: the named command runs and exits 0 here, and the
+    // page's reader, who has no global install, is told "command not found".
+    const scratch = tempDir('standin');
+    const standIn = path.join(scratch, 'cli.js');
+    fs.writeFileSync(standIn, "console.log('  Configured: Claude Code\\n\\n  Next: secretless-ai status\\n');\n");
+    expect(await firstScreenOf(bashFence('npx secretless-ai init'), standIn)).toEqual([
+      'README.md:4: `npx secretless-ai init` runs the tool through npx and ends on "Next: secretless-ai status", which names it without npx:'
+      + ' where the package is not installed globally that command is not found',
+    ]);
+  }, budget(2));
 });

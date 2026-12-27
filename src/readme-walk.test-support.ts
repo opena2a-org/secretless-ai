@@ -276,6 +276,21 @@ export function argvOfCommand(command: string): string[] | undefined {
   return 'argv' in split ? split.argv : undefined;
 }
 
+/**
+ * True when a reader who typed `first` can type `next` too. A page whose first
+ * command runs the tool through `npx` has put no `secretless-ai` on PATH, so a
+ * next command that names the tool bare ends on "command not found" there. A
+ * command that is not the tool is not judged here.
+ */
+export function runnableAfter(first: string, next: string): boolean {
+  const viaNpx = (command: string): boolean | undefined => {
+    const split = shellWords(command, 'end');
+    if ('refused' in split || !('argv' in argvOf(command))) return undefined;
+    return split.words[0] === 'npx';
+  };
+  return !(viaNpx(first) === true && viaNpx(next) === false);
+}
+
 /** A first-screen command and how its run in the empty folder ended; no `run` when it could not be started. */
 export interface FirstScreenRun extends PageCommand { run?: Run }
 
@@ -294,6 +309,9 @@ export interface FirstScreenRecording { line: number; commands: string[]; exitCo
  *      (`nextRun`; undefined when it could not be started).
  *   4. A recording embedded on the first screen shows a command ending
  *      non-zero.
+ *   5. The first command runs the tool through `npx` and the command its last
+ *      line names does not. The run of 3 starts the built CLI with the
+ *      command's arguments, so it passes whatever the line calls the tool.
  */
 export function firstScreenProblems(
   file: string, runs: FirstScreenRun[], nextRun: Run | undefined, recording?: FirstScreenRecording,
@@ -324,6 +342,12 @@ export function firstScreenProblems(
     } else if (nextRun.status !== 0) {
       problems.push(
         `${file}:${first.line}: \`${first.command}\` ends on "Next: ${next}", and that command ${how(nextRun)} in the same folder. It printed:\n${nextRun.output}`,
+      );
+    }
+    if (next !== null && !runnableAfter(first.command, next)) {
+      problems.push(
+        `${file}:${first.line}: \`${first.command}\` runs the tool through npx and ends on "Next: ${next}", which names it without npx:`
+        + ' where the package is not installed globally that command is not found',
       );
     }
   }

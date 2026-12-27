@@ -516,6 +516,8 @@ async function dispatch(args: string[], command: string | undefined, prepared: P
         // one that exits 0 in a project just set up. The block above it names
         // `verify` first, which exits 1 while no API key is set in the
         // environment, so a new user's second command ended on a failure code.
+        // The line names the command through `npx` (`CLI`), the way the
+        // README's first command is run, not by the bare binary name.
         console.log(initClosingLine());
         console.log();
       }

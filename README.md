@@ -35,13 +35,13 @@ What `npx secretless-ai init` prints, trimmed ([full output](docs/captures/quick
     Status: secretless-ai status
 ```
 
-Captured in an empty folder: exit 0, ending on `Next: secretless-ai status`. Needs Node.js 20.19 or later.
+Captured in an empty folder: exit 0, ending on `Next: npx secretless-ai status`. Needs Node.js 20.19 or later.
 
 `npx secretless-ai status` prints `Protected` only where the Claude Code hook or deny patterns apply. A project set up through instruction files alone reads `Advisory only`.
 
 ### Recording
 
-Project held `.claude/`; `verify` exits 1 with no API key.
+Project held `.claude/`; `verify` exits 1.
 
 <!-- demo:init:start -->
 ![secretless-ai init sets up a project, then verify checks it](docs/vhs/init.gif)

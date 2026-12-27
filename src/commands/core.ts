@@ -33,10 +33,13 @@ import { c, divider } from './colors';
 
 /**
  * The last line `init` prints after a set-up that succeeded: the one command
- * to run next. `status` reads what this run wrote and exits 0 on it.
+ * to run next. `status` reads what this run wrote and exits 0 on it. The
+ * command is written with `CLI`, the form that runs where the package is not
+ * installed globally: the README's first command is `npx secretless-ai init`,
+ * and after it a shell finds no `secretless-ai` of its own.
  */
 export function initClosingLine(): string {
-  return `  Next: ${CLI_BARE} status`;
+  return `  Next: ${CLI} status`;
 }
 
 export function runInit(projectDir: string): number {
