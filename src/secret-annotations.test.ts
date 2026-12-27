@@ -8,6 +8,8 @@ import * as os from 'os';
 import * as path from 'path';
 import { SecretStore } from './secret-store';
 import { LocalBackend } from './backends/local';
+import { ADDED_PATTERNS } from './added-patterns';
+import { ADDED_PATTERN_SAMPLES } from './pattern-samples.test-support';
 import { checkAnnotation, readAnnotations, SecretAnnotations, MAX_META_KEYS } from './secret-annotations';
 
 const VALUE = 'Wq8vN3kLz7RpT2xYc5Hd';
@@ -46,6 +48,15 @@ describe('checkAnnotation', () => {
     const reason = checkAnnotation({ meta: { accessToken: token } }, VALUE);
     expect(reason).toMatch(/--meta accessToken looks like a credential \(GitHub Token\)/);
     expect(reason).not.toContain(token);
+  });
+
+  it('refuses a field in a format added after the shared catalog without echoing it', () => {
+    for (const pattern of ADDED_PATTERNS) {
+      const token = ADDED_PATTERN_SAMPLES[pattern.id];
+      const reason = checkAnnotation({ meta: { note: token } }, VALUE);
+      expect(reason, pattern.id).toContain('--meta note looks like a credential');
+      expect(reason, pattern.id).not.toContain(token);
+    }
   });
 
   it('refuses a bad key, a control character and an oversized field', () => {

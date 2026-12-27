@@ -2,20 +2,25 @@
  * Credential patterns used across all Secretless integrations.
  * Shared between scanner, hooks, and MCP server.
  *
- * `CREDENTIAL_PATTERNS` is not written here: it is read at run time from the
+ * `SHARED_PATTERNS` is not written here: it is read at run time from the
  * `@opena2a/credential-patterns` package (src/shared-catalog.ts), so a pattern
  * corrected there is corrected here by moving the version pin in package.json.
- * The patterns the package does not hold are in `LOCAL_PATTERNS` below, and
- * src/no-duplicate-patterns.test.ts fails when one of them repeats a pattern
- * of the package.
+ * `CREDENTIAL_PATTERNS` is that catalog and then the credential formats the
+ * pinned version does not match (src/added-patterns.ts). The other patterns
+ * the package does not hold are in `LOCAL_PATTERNS` below.
+ * src/no-duplicate-patterns.test.ts fails when a pattern kept in this
+ * repository repeats a pattern of the package.
  *
  * ORDERING RULE: More specific prefixes (e.g. sk-ant-, sk-proj-, sk-or-v1-)
  * MUST precede catch-all patterns (e.g. openai-legacy sk-[a-zA-Z0-9]{48,})
  * because scan.ts and transcript.ts break on first match. The package keeps
  * that order and it is used as loaded.
  */
+import { ADDED_PATTERNS } from './added-patterns';
 import { BUNDLE_TOKEN } from './bundle';
 import { sharedPatterns } from './shared-catalog';
+
+export { ADDED_PATTERNS };
 
 export interface CredentialPattern {
   id: string;
@@ -25,8 +30,15 @@ export interface CredentialPattern {
   category?: string;
 }
 
-/** The catalog of `@opena2a/credential-patterns`, in the package's order. */
-export const CREDENTIAL_PATTERNS: CredentialPattern[] = sharedPatterns();
+/**
+ * The catalog of `@opena2a/credential-patterns`, in the package's order. Every
+ * scanner runs these first, over the whole line, exactly as before
+ * `ADDED_PATTERNS` existed.
+ */
+export const SHARED_PATTERNS: CredentialPattern[] = sharedPatterns();
+
+/** Every pattern the scanners run: the shared catalog, then `ADDED_PATTERNS`. */
+export const CREDENTIAL_PATTERNS: CredentialPattern[] = [...SHARED_PATTERNS, ...ADDED_PATTERNS];
 
 /** A pattern kept in this repository, with the reason it is not in the package. */
 export interface LocalPattern {

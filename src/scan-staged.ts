@@ -11,7 +11,7 @@ import { CREDENTIAL_PATTERNS, SECRET_FILE_PATTERNS, CREDENTIAL_PREFIX_QUICK_CHEC
 import { findRealMatch, matchUnderMarker } from './scan';
 import { buildMatcher, defaultIgnoreLines, loadSecretlessIgnore, type IgnoreMatcher } from './secretlessignore';
 import { BUNDLE_EXTENSION } from './bundle';
-import { MCP_ENV_SECRET_NAME, envFindingsOnLine, homeMcpConfigPaths, isProjectMcpConfig, mcpEnvSecretsByLine, type LineSpan } from './mcp/env-secrets';
+import { MCP_ENV_SECRET_NAME, envCountedSpans, envFindingsOnLine, homeMcpConfigPaths, isProjectMcpConfig, mcpEnvSecretsByLine, type LineSpan } from './mcp/env-secrets';
 import { mcpConfigLocations } from './mcp/discover';
 
 export interface ScanStagedOptions {
@@ -284,8 +284,9 @@ export function scanStagedFiles(options?: ScanStagedOptions): ScanStagedResult {
         continue;
       }
 
+      const lineOpts = { ...matchOpts, countedElsewhere: envCountedSpans(env?.get(i + 1)) };
       for (const pattern of CREDENTIAL_PATTERNS) {
-        const real = findRealMatch(line, pattern, matchOpts);
+        const real = findRealMatch(line, pattern, lineOpts);
         if (!real) continue;
         // The credential the preview's marker over the match names, as `scan`
         // names it: a PyPI token whose body holds a Hugging Face token shape
