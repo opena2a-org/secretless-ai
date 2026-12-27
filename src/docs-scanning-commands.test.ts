@@ -184,6 +184,12 @@ interface DryRunCase {
 const FOUND_ONE = /Found:\s+1 credential\(s\) in 1 file\(s\)/;
 const withKey = (value: string): string => transcriptLine(`the key is ${value}`);
 
+/** The page's lead to the three cases of a credential that was not compared with the stored secrets. */
+const NOT_CHECKED_CASES = 'It can also be 1 when a credential was found and the stored secrets could not be read to compare it with, which a `Not checked:` line says in each of these three cases:';
+
+/** Under HOME: a file where the local backend keeps its store, of bytes no key of it decrypts. */
+const UNDECRYPTABLE_STORE = { '.secretless-ai/store/secrets.enc': 'not a store '.repeat(8) };
+
 const DRY_RUN_CASES: DryRunCase[] = [
   {
     name: 'a credential on a line that is read',
@@ -298,8 +304,73 @@ const DRY_RUN_CASES: DryRunCase[] = [
       write(dirs.home, { '.secretless-ai/config.json': JSON.stringify({ backend: 'quantum-vault' }) });
     },
     exit: 1,
-    prints: [FOUND_ONE, /Not checked: whether a redacted value is one of your stored secrets\./],
-    page: ['and when a credential was found and the stored secrets could not be read to compare it with, which a `Not checked:` line says'],
+    prints: [FOUND_ONE, /Not checked: whether a redacted value is one of your stored secrets\./, /\n\s+Fix:\s+secretless-ai backend set local\n/],
+    omits: [/Not compared:/],
+    page: [
+      NOT_CHECKED_CASES,
+      '- `~/.secretless-ai/config.json` names a backend this version does not implement: exit 1, and a `Fix:` line under `Not checked:` gives `secretless-ai backend set local`.',
+    ],
+  },
+  {
+    name: 'a credential beside a local store that cannot be decrypted, with no profile defined',
+    lay: (dirs, value) => {
+      write(dirs.project, { 'transcripts/session.jsonl': withKey(value) });
+      write(dirs.home, { '.secretless-ai/config.json': JSON.stringify({ backend: 'local' }), ...UNDECRYPTABLE_STORE });
+    },
+    // The read failed and the exit does not say so: only the two lines do.
+    exit: 0,
+    prints: [
+      FOUND_ONE,
+      /Not checked: whether a redacted value is one of your stored secrets\.\n\s+Reason:\s+The local secret store could not be decrypted\./,
+    ],
+    omits: [/Not compared:/, /\bFix:/],
+    page: [
+      NOT_CHECKED_CASES,
+      '- That file defines no profile, and the store could not be read for another reason, such as a local store that cannot be decrypted: exit 0.',
+      'Only the `Not checked:` line and the `Reason:` line under it tell a script that the comparison was not made.',
+    ],
+  },
+  {
+    name: 'a credential beside a local store that cannot be decrypted, with a profile defined',
+    lay: (dirs, value) => {
+      write(dirs.project, { 'transcripts/session.jsonl': withKey(value) });
+      write(dirs.home, {
+        '.secretless-ai/config.json': JSON.stringify({ backend: 'local', profiles: { work: { backend: 'local' } } }),
+        ...UNDECRYPTABLE_STORE,
+      });
+    },
+    exit: 1,
+    prints: [
+      FOUND_ONE,
+      /Not checked: whether a redacted value is one of the secrets these stores hold\./,
+      /Not compared: the configured store \(The local secret store could not be decrypted\.\); profile work \(/,
+    ],
+    page: [
+      NOT_CHECKED_CASES,
+      "- That file defines a profile, and the configured store or a profile's store could not be read: exit 1, and a `Not compared:` line on standard error names each such store.",
+    ],
+  },
+  {
+    name: 'a credential beside a profile that names a backend this version does not implement',
+    lay: (dirs, value) => {
+      write(dirs.project, { 'transcripts/session.jsonl': withKey(value) });
+      write(dirs.home, { '.secretless-ai/config.json': JSON.stringify({ backend: 'local', profiles: { work: { backend: 'quantum-vault' } } }) });
+    },
+    exit: 1,
+    prints: [FOUND_ONE, /Not checked: whether a redacted value is one of the secrets these stores hold\./, /Not compared: profile work \(/],
+    omits: [/Not compared: the configured store/],
+    page: ["the configured store or a profile's store could not be read: exit 1"],
+  },
+  {
+    name: 'no credential beside a local store that cannot be decrypted',
+    lay: (dirs) => {
+      write(dirs.project, { 'transcripts/session.jsonl': transcriptLine('nothing here') });
+      write(dirs.home, { '.secretless-ai/config.json': JSON.stringify({ backend: 'local' }), ...UNDECRYPTABLE_STORE });
+    },
+    exit: 0,
+    prints: [/No credentials found\. Transcripts are clean\./],
+    omits: [/Not checked:/, /Not compared:/],
+    page: ['The stored secrets are read only when a credential was found, so a dry run that finds none prints no `Not checked:` line, whatever state the store is in.'],
   },
   {
     name: 'a directory that holds no transcript',
@@ -645,6 +716,15 @@ describe.skipIf(process.platform === 'win32')('running the commands of docs/scan
       // Exit 0 is given over lines, fields and directories the run did not read.
       expect(prose).not.toMatch(/the exit says the transcripts were read/);
       expect(prose).not.toMatch(/exits 0, as a dry run that finds none does:/);
+    });
+
+    it('lists the three cases of stored secrets left unread, each with its exit and each run by a case below', () => {
+      // With no profile defined, a store that cannot be decrypted leaves the exit at 0.
+      expect(prose).not.toMatch(/It is 1 when[^.]*stored secrets could not be read/);
+      const listed = prose.split('\n').filter(line => line.startsWith('- '));
+      expect(listed.map(line => /: exit (\d)\b/.exec(line)?.[1])).toEqual(['1', '1', '0']);
+      const held = DRY_RUN_CASES.filter(c => !c.skip).flatMap(c => c.page);
+      for (const line of listed) expect(held.some(words => words.startsWith('- ') && line.startsWith(words)), line).toBe(true);
     });
 
     it.each(DRY_RUN_CASES.filter(c => !c.skip))('$name: the exit and the output are the ones the page gives', async (dryRunCase) => {
