@@ -149,6 +149,14 @@ function walk(args: readonly string[], options: Options): Walked | undefined {
   return { values, rest: [] };
 }
 
+/**
+ * How many commands may start the next one, `env` or `cmd /c` inside
+ * another, before the program is left unread. A config file gives the
+ * arguments, so their number bounds nothing: without this a long chain is
+ * read to the end of the stack.
+ */
+export const MAX_NESTED_COMMANDS = 8;
+
 const UNKNOWN_OPTION = (runner: string): string => `${runner} is given an option this version does not know, so the program it starts was not worked out`;
 
 /** A tag or range a reason quotes. Any other text after the name is not printed. */
@@ -213,7 +221,7 @@ export function resolveMcpProgram(command: string, args: readonly string[], cont
     const hash = hashFile(found);
     if ('sha256' in hash) program.executable = { path: found, sha256: hash.sha256 };
   }
-  const reason = readCommand(program, command, args, context);
+  const reason = readCommand(program, command, args, context, 0);
   if (reason !== undefined) program.unpinnable = reason;
   else if (program.files.length + program.packages.length === 0) {
     program.unpinnable = 'the command names no program file and no package';
@@ -221,8 +229,12 @@ export function resolveMcpProgram(command: string, args: readonly string[], cont
   return program;
 }
 
-/** Add what the command names to `program`, or return why it cannot be pinned. */
-function readCommand(program: McpProgram, command: string, args: readonly string[], context: ProgramContext): string | undefined {
+/**
+ * Add what the command names to `program`, or return why it cannot be pinned.
+ * `nested` counts the commands that led to this one (see MAX_NESTED_COMMANDS).
+ */
+function readCommand(program: McpProgram, command: string, args: readonly string[], context: ProgramContext, nested: number): string | undefined {
+  if (nested > MAX_NESTED_COMMANDS) return `its command starts another through more than ${MAX_NESTED_COMMANDS} env or cmd commands, one inside the other`;
   if ([command, ...args].some((part) => /\$\{[^}]*\}/.test(part))) return 'the command holds a ${...} variable the client fills in at each start';
   const byPath = /[\\/]/.test(command);
   const name = (byPath ? command.split(/[\\/]/).pop()! : command).toLowerCase().replace(/\.(?:exe|cmd|bat|com)$/, '');
@@ -236,7 +248,7 @@ function readCommand(program: McpProgram, command: string, args: readonly string
     const reason = addFile(program, command, context, byPath ? 'the command' : undefined);
     if (reason !== undefined) return reason;
   }
-  return reader?.read({ program, name, args, context });
+  return reader?.read({ program, name, args, context, nested });
 }
 
 /**
@@ -261,6 +273,8 @@ interface Read {
   name: string;
   args: readonly string[];
   context: ProgramContext;
+  /** The commands that led to this one, each started by the one before. */
+  nested: number;
 }
 
 /** Add each package, or return the first reason one is not a name and exact version. */
@@ -437,12 +451,12 @@ function readEnv(read: Read): string | undefined {
   // `env PATH=... command` looks for the command there, not on this PATH.
   const given = read.args.slice(0, at).filter((arg) => arg.startsWith('PATH=')).pop();
   const context = given === undefined ? read.context : { ...read.context, env: { ...read.context.env, PATH: given.slice('PATH='.length) } };
-  return readCommand(read.program, read.args[at], read.args.slice(at + 1), context);
+  return readCommand(read.program, read.args[at], read.args.slice(at + 1), context, read.nested + 1);
 }
 
 function readCmd(read: Read): string | undefined {
   if (!/^\/c$/i.test(read.args[0] ?? '') || read.args[1] === undefined) return 'cmd is started without /c and a command';
-  return readCommand(read.program, read.args[1], read.args.slice(2), read.context);
+  return readCommand(read.program, read.args[1], read.args.slice(2), read.context, read.nested + 1);
 }
 
 /** The runtimes and runners whose arguments name the program, by the name of the command. */

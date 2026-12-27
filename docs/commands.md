@@ -111,7 +111,7 @@ Look at the change. If you expect it, such as after an update, `npx secretless-a
 | `npx`, `npm exec`, `pnpm dlx`, `yarn dlx`, `bunx`, `uvx`, `uv tool run`, `pipx run` with an exact version, as `pkg@1.2.3` or `pkg==1.2.3` | the package name and version |
 | `docker run`, `podman run` with `image@sha256:...` | the image name and digest |
 
-These cannot be pinned, and `mcp-status` says why for each: a package with no version, a tag such as `latest` or a range; an image without its digest; a git reference or URL; a module name (`python -m`); a shell line (`bash -c`); a package script (`npm start`); a relative path in a home config; and a command with an option this version does not know. Such a server starts without a check of its program. To pin a package, write its exact version in the config and run `protect-mcp` again.
+These cannot be pinned, and `mcp-status` says why for each: a package with no version, a tag such as `latest` or a range; an image without its digest; a git reference or URL; a module name (`python -m`); a shell line (`bash -c`); a package script (`npm start`); a relative path in a home config; a command started through more than eight `env` or `cmd /c` commands, one inside the other; and a command with an option this version does not know. Such a server starts without a check of its program. To pin a package, write its exact version in the config and run `protect-mcp` again.
 
 What a pin does not see:
 

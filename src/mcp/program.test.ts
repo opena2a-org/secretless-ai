@@ -3,7 +3,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { resolveMcpProgram } from './program';
+import { MAX_NESTED_COMMANDS, resolveMcpProgram } from './program';
 
 /**
  * Which program a server's command names, form by form: the files hashed, the
@@ -132,5 +132,40 @@ describe('a command that leaves its program open', () => {
     ] as Array<[string, string[]]>) {
       expect(JSON.stringify(resolve(command, args)), command).not.toContain(planted);
     }
+  });
+});
+
+describe('a command that starts another, env or cmd /c inside the next', () => {
+  const NOT_READ = `its command starts another through more than ${MAX_NESTED_COMMANDS} env or cmd commands, one inside the other`;
+  const envs = (count: number) => Array.from({ length: count }, () => 'env');
+
+  it('is read through as many as the bound allows', () => {
+    // `env` is the command, so the arguments hold one fewer.
+    const program = resolve('env', [...envs(MAX_NESTED_COMMANDS - 1), 'node', script]);
+    expect(program.unpinnable).toBeUndefined();
+    expect(program.files).toEqual([{ path: script, sha256: sha256(script) }]);
+  });
+
+  it('is not read past the bound, and names no file', () => {
+    const program = resolve('env', [...envs(MAX_NESTED_COMMANDS), 'node', script]);
+    expect(program.unpinnable).toBe(NOT_READ);
+    expect(program.files).toEqual([]);
+    const mixed = resolve('cmd', ['/c', ...envs(MAX_NESTED_COMMANDS - 1), 'cmd', '/C', 'node', script]);
+    expect(mixed.unpinnable).toBe(NOT_READ);
+  });
+
+  // Read one command inside the next to its end, each of these needs more
+  // stack than a process has: without the bound the call throws a RangeError.
+  it.each([
+    ['env', () => envs(20_000)],
+    ['env with a name set', () => envs(20_000).flatMap((env) => ['MODE=x', env])],
+    ['cmd /c', () => envs(20_000).flatMap(() => ['/c', 'cmd'])],
+  ])('a chain of %s longer than the stack is given its reason, not thrown', (_name, chain) => {
+    const args = [...chain(), 'node', script];
+    let program: ReturnType<typeof resolve> | undefined;
+    expect(() => { program = resolve(args[0] === '/c' ? 'cmd' : 'env', args); }).not.toThrow();
+    expect(program?.unpinnable).toBe(NOT_READ);
+    expect(program?.files).toEqual([]);
+    expect(program?.notCompared.length).toBeLessThanOrEqual(MAX_NESTED_COMMANDS + 1);
   });
 });

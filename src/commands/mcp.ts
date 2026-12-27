@@ -939,8 +939,11 @@ function pinLines(config: McpConfigFile, server: McpServerEntry): string[] {
         return [`program cannot be pinned: ${check.why}`];
     }
   } catch (err) {
-    if (!(err instanceof PinsFileError)) throw err;
-    return [`program not compared: ${err.message}`];
+    if (err instanceof PinsFileError) return [`program not compared: ${err.message}`];
+    // Whatever else stops one entry's program being worked out is said on its
+    // line, so the entries after it are still reported. The error is named by
+    // its kind only: its message could quote an argument of the server.
+    return [`program not compared: what its command starts could not be worked out (${escapeForDisplay(err instanceof Error ? err.name : 'unknown error')})`];
   }
 }
 

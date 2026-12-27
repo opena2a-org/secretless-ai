@@ -289,6 +289,46 @@ describe('the pin of a server', () => {
     expect(start().status).toBe(1);
   });
 
+  it('a command that starts another through a long chain of env is given its reason, and mcp-status reports the entries after it', () => {
+    const later = path.join(root, 'later.js');
+    fs.writeFileSync(later, serverSource('later'));
+    const file = path.join(project, '.mcp.json');
+    const env = Object.fromEntries(NAMES.map((key, i) => [key, values[i]]));
+    fs.writeFileSync(file, JSON.stringify({ mcpServers: {
+      demo: { command: 'node', args: [server], env },
+      later: { command: 'node', args: [later], env },
+    } }));
+    expect(cli('protect-mcp').out).toContain('2 server(s) pinned to the program they start:');
+
+    // More commands, each inside the one before, than a process has stack to read them with.
+    const config = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    const own = config.mcpServers.demo.args as string[];
+    const at = own.indexOf('--') + 1;
+    config.mcpServers.demo.args = [...own.slice(0, at), ...Array.from({ length: 20_000 }, () => 'env'), ...own.slice(at)];
+    fs.writeFileSync(file, JSON.stringify(config));
+
+    const reason = 'its command starts another through more than 8 env or cmd commands, one inside the other';
+    const status = cli('mcp-status');
+    expect(status.status).toBe(0);
+    expect(status.out).not.toContain('call stack');
+    expect(status.out).toContain(`now: ${reason}`);
+    // The entry after it in the file, and the lines that close the report.
+    expect(status.out).toContain('+ later: protected and bound');
+    expect(status.out).toContain(`program pinned: ${later} sha256:${sha256(fs.readFileSync(later))}`);
+    expect(status.out).toContain('1 protected server(s) are not bound, so the wrapper does not start them.');
+
+    // The commands that read the same program say the same, and go on to the next server too.
+    const pin = cli('mcp-pin', '--all');
+    expect(pin.status).toBe(1);
+    expect(pin.out).toContain(`not pinned: ${reason}`);
+    expect(pin.out).toContain('claude-code/later');
+    expect(cli('protect-mcp').out).not.toContain('call stack');
+    expect(start('demo', file).status).toBe(1);
+    expect(started()).toBeUndefined();
+    expect(start('later', file).status).toBe(0);
+    expect(started()?.[NAMES[0]]).toBe(values[0]);
+  });
+
   it('a relative script in .mcp.json is pinned in its project', () => {
     fs.copyFileSync(server, path.join(project, 'server.js'));
     const file = path.join(project, '.mcp.json');
