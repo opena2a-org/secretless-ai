@@ -27,6 +27,8 @@ npm run build && npm test
 node dist/cli.js verify
 ```
 
+In a shell where no known API key variable is set, `node dist/cli.js verify` exits 1 and prints `WARN No API keys found in env vars.` That is expected before you store a key: the build works, and [step 2 of Getting started](getting-started.md#step-2-confirm-the-setup) says which line to read.
+
 Next: [Getting started](getting-started.md) takes a project from `init` to a first command that receives a stored secret, one confirmed step at a time. [Troubleshooting](troubleshooting.md) covers a first-run message that page does not show, and the command that fixes it.
 
 ## Upgrade
@@ -176,6 +178,8 @@ secretless-ai hook install                       # with npx: npx secretless-ai@l
 ```
 
 When the hook there is one Secretless wrote, in any of the three forms, `hook install` writes the whole file again, prints `Pre-commit hook updated.` and exits 0. It keeps no copy of the old file, so a line you added to the hook is gone. It does the same when the hook is already the one it writes. `hook install` tells its own hook by a comment that 0.22.1 and this build both write on the second line of the file. A pre-commit hook without that comment is left as it is: `hook install` prints `A pre-commit hook already exists (not from secretless). Append this line to it:` with the line it would have written, and exits 1.
+
+Run it in the folder that holds the repository's `.git` directory. In a folder with no `.git`, a subfolder of the repository included, `hook install` exits 1, prints `Not a git repository (no .git directory).` and writes nothing.
 
 When the copy that a hook names by path is gone, the hook stops the commit with exit code 1 and one line. In a project whose hook named a copy that was then deleted:
 
