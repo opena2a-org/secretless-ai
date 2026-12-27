@@ -64,6 +64,68 @@ and said on the broker's standard error; its audit record stands. Nothing is
 sent anywhere: no exporter exists and no dependency was added. See
 `docs/use-cases/broker-decision-events.md`.
 
+**When the macOS Keychain refuses because the person is signed in over SSH,
+the command says so and gives the one command that unlocks it.** Measured on
+0.23.0 over SSH inside tmux, `secret set` ended with `User interaction is not
+allowed` and advice to "unlock the login keychain", and `secret list` stopped
+at the first entry with `security exit status: 36`; neither named the remote
+sign-in or the command to run. Where `security` answers "User interaction is
+not allowed" (its exit status 36, or that text), the cause now starts with
+`You are signed in over SSH: macOS does not let a remote shell use the login
+keychain until it is unlocked in that shell.` when `SSH_CONNECTION`, `SSH_TTY`
+or `SSH_CLIENT` is set, and with a line about a locked keychain when none is.
+Under it, on a line of its own, is
+`security unlock-keychain ~/Library/Keychains/login.keychain-db`, or the path
+`security default-keychain` returns when that is another keychain, with the
+note that it asks for the Mac's login password, typed into the terminal and
+never read or stored by secretless-ai, and that the same command is then run
+again. `backend set local` stays as the second advice and says what it
+changes: new entries go to the encrypted file, and entries already in the
+Keychain stay there until `migrate`. One function builds the text, and
+`secret set`, `secret get`, `secret list`, `secret rm`, `run`, `env` and
+`backend list` all stop with it, as does `setup`, which checks the names of
+`.secretless` against the store. `verify` reads no stored secret (it reads
+environment variables and AI-context files), so no Keychain call of its own is
+refused and it does not stop: in a remote sign-in it asks the one question
+`doctor` asks, and where the login keychain does not answer it prints the same
+text above its verdict. Its verdict and exit code are unchanged, and outside a
+remote sign-in it asks the Keychain nothing. `secret rm` over a refusing
+Keychain said `Secret not found` while the entry stayed stored; it now gives
+the refusal. On the macOS Keychain, `secret list` and `secret list
+--all-profiles` ask for each entry's attributes and not for its value. That
+holds for the macOS Keychain alone: the Linux keyring has no call that answers
+for an entry without its value, so there each value is looked up and dropped,
+and every other backend is read as before, its values with its names. On
+either keychain backend the listing goes on past an entry that cannot be read:
+it lists the others, names the ones not read, and exits 1 with their count
+(`--json` adds a `notRead` array in that case only). An entry whose attributes
+the macOS Keychain answers is listed, and the exit is 0, even where it would
+refuse the value or the value could not be decoded; before, that entry ended
+the listing with exit 1. The listing now ends with `Values not checked:` and
+the number of names listed without their value, with `secret show` as the
+command that checks one; `--json` gives the number as `valuesNotChecked`, and
+`--all-profiles` gives it for each profile. `secret list --all-profiles` goes
+on in the same way in each profile: the names read are listed, each
+entry not read is marked `NOT READ` under them, and the cause with the unlock
+command follows the profiles, once for each store; before, it read every value
+and gave a refused profile the error's first line alone. `doctor`
+reports "signed in over SSH and the login keychain does not answer" with the
+same command; its health value and exit code are unchanged. secretless-ai
+never runs the unlock command and never asks for the password. The same cause
+and command are given where the Keychain hands back a value shaped like hex
+and refuses the call that says how to read it; before, that refusal printed
+`Could not determine how the macOS Keychain stored` with the old advice.
+Which backend is chosen, where entries are stored, their names and the exit
+codes of commands that succeed are unchanged. With telemetry on, a run the
+Keychain refused this way is counted by whether the sign-in was remote: the
+`error` event, which a run that ends in an error already sent with the
+error's class after the command name, now has the class
+`KEYCHAIN_REFUSED_REMOTE` or `KEYCHAIN_REFUSED_LOCAL` (`run:KEYCHAIN_REFUSED_REMOTE`),
+and a command that prints the refusal and exits 1 sends it after its command
+event. The event has no new field, and no entry name, path or text from the
+Keychain is in it. `docs/troubleshooting.md` has a section
+"Over SSH on macOS" with the command and why, and names the event.
+
 **The repository carries an inventory of every cryptographic use in its code.**
 `node scripts/generate-cbom.mjs` reads the source with the TypeScript parser
 and lists every call into the platform crypto module and into a crypto

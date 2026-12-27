@@ -11,7 +11,8 @@ import { status, protection, USER_SETTINGS_PATH, type HookScript } from '../stat
 import { verify, type VerifyResult } from '../verify';
 import type { TranscriptNotRead } from '../transcript';
 import { toolDisplayName, toolEnforcement, AIDER_IGNORE_FILE, type AITool, type Enforcement } from '../detect';
-import { doctor, quickDiagnosis, fixProfiles, noKeysFinding, type StoreCount } from '../doctor';
+import { doctor, quickDiagnosis, fixProfiles, noKeysFinding, remoteKeychainFinding, remoteKeychainRefusal, type RemoteKeychainOptions, type StoreCount } from '../doctor';
+import { DOCTOR_REMOTE_KEYCHAIN_TITLE, keychainRefusalAdvice } from '../backends/keychain-refusal';
 import { SecretStore } from '../secret-store';
 import { describeUnsupportedBackend, notReadLine, UnsupportedBackendError, readConfiguredBackend, resolveBackendType, unsupportedBackend, type SelectableBackendType, type UnsupportedBackend } from '../backends/config';
 import { effectiveBackendName } from '../backends/factory';
@@ -2278,7 +2279,31 @@ export async function runStatus(projectDir: string, options?: { json?: boolean }
   return unsupported ? 1 : 0;
 }
 
-export function runVerify(projectDir: string, showAll = false): number {
+export interface RunVerifyDeps {
+  /** How the login keychain is asked in a remote sign-in. Default: this machine's. For DI/testing. */
+  remoteKeychain?: RemoteKeychainOptions;
+}
+
+/**
+ * What `verify` prints of a remote sign-in whose login keychain does not
+ * answer: one line saying so, then the cause and the unlock command every
+ * command gives for that refusal (keychain-refusal.ts). `verify` reads no
+ * stored secret, so nothing it does is refused; it asks the one question
+ * `doctor` asks, only in a remote sign-in, and its verdict and exit code stay
+ * what they were. Empty when that is not the case.
+ */
+function remoteKeychainLines(options: RemoteKeychainOptions = {}): string[] {
+  const refusal = remoteKeychainRefusal(options);
+  if (!refusal) return [];
+  return [
+    '',
+    `  You are ${DOCTOR_REMOTE_KEYCHAIN_TITLE}, so a stored secret cannot be read or written from this shell.`,
+    '',
+    keychainRefusalAdvice({ remote: true, defaultKeychain: refusal.defaultKeychain, home: options.home }),
+  ];
+}
+
+export function runVerify(projectDir: string, showAll = false, deps: RunVerifyDeps = {}): number {
   if (refuseMissingTarget(projectDir, 'verify')) return 1;
   console.log(`\n  ${c.boldWhite('Secretless Verify')}\n`);
 
@@ -2361,6 +2386,10 @@ export function runVerify(projectDir: string, showAll = false): number {
     console.log(`  ${c.dim(`${n} value${n > 1 ? 's' : ''} in AI context looked like a placeholder and ${n > 1 ? 'were' : 'was'} not counted.`)}`);
     console.log(`  ${c.dim('Confirm none are real: npx secretless-ai scan --show-placeholders')}`);
   }
+
+  // A remote sign-in whose login keychain does not answer, before the
+  // verdict: the same text every command gives for that refusal.
+  for (const line of remoteKeychainLines(deps.remoteKeychain)) console.log(line);
 
   // Verdict
   console.log();
@@ -2626,6 +2655,11 @@ export async function runDoctor(autoFix: boolean): Promise<number> {
   // list` would show (#418).
   const store = result.health === 'empty' ? await countStoredSecrets() : undefined;
   const findings = result.findings.map((f) => (f.kind === 'no-keys' ? noKeysFinding(store) : f));
+  // A remote sign-in whose login keychain does not answer is reported with
+  // the command that unlocks it. It is printed with the findings and changes
+  // neither the health value nor the exit code.
+  const remoteKeychain = remoteKeychainFinding();
+  if (remoteKeychain) findings.push(remoteKeychain);
 
   // Platform & shell
   console.log(`  Platform: ${result.platform}`);

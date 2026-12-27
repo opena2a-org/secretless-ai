@@ -21,6 +21,37 @@ export interface SecretBackend {
    * printed. A backend without it is scoped by its kind alone.
    */
   describeStore?(): StoreScopeLine[];
+
+  /**
+   * The keys stored at `prefix` and under `prefix/`, without handing back any
+   * value, and one entry at a time: an entry the store would not answer for
+   * is named in `unread` with the error it gave, and the listing goes on to
+   * the next. Only an error that is about the store as a whole (the OS
+   * keychain switched off, a keychain that does not answer an unattended run)
+   * is thrown. Optional: a backend that reads its entries in one request
+   * leaves it out, and its names are taken from `resolve`.
+   */
+  listEntryKeys?(prefix: string): Promise<KeyListing>;
+}
+
+/** What `listEntryKeys` found. */
+export interface KeyListing {
+  /** Keys the store holds. */
+  keys: string[];
+  /** Keys the index names that the store would not answer for, each with why. */
+  unread: UnreadKey[];
+  /**
+   * Whether the value of each of `keys` was looked up to list it. False: the
+   * store was asked for names alone, so a key whose value it would refuse is
+   * in `keys` too, and the command that prints the names says so.
+   */
+  valuesLookedUp: boolean;
+}
+
+/** One key `listEntryKeys` could not settle, and the error the store gave for it. */
+export interface UnreadKey {
+  key: string;
+  error: Error;
 }
 
 /** One tagged line a backend names for the value cache's scope. */

@@ -52,12 +52,17 @@ function refuseUnknownSubcommand(verb: string, token: string, known: string[]): 
   return EXIT_USAGE;
 }
 
-export async function runBackend(args: string[]): Promise<number> {
+export interface RunBackendDeps {
+  /** Builds the backend `backend list` reads. Default: the factory. For DI/testing. */
+  createBackend?: typeof createBackend;
+}
+
+export async function runBackend(args: string[], deps: RunBackendDeps = {}): Promise<number> {
   const subcommand = args[0];
 
   if (subcommand === 'list') {
     const backendType = resolveBackendType();
-    const backend = createBackend(backendType);
+    const backend = (deps.createBackend ?? createBackend)(backendType);
 
     try {
       const [mcpEntries, secretEntries] = await Promise.all([
@@ -94,7 +99,8 @@ export async function runBackend(args: string[]): Promise<number> {
       console.log(`  Total: ${total} ${total === 1 ? 'entry' : 'entries'}\n`);
       return 0;
     } catch (err) {
-      console.error(`\n  Error: ${err instanceof Error ? err.message : String(err)}\n`);
+      // The one layout every command prints a store's refusal in.
+      console.error(formatCommandError(err));
       return 1;
     }
   }

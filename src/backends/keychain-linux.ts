@@ -18,11 +18,13 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import type { WritableSecretBackend, BackendHealth, ResolveOptions, StoreScopeLine } from './types';
+import type { WritableSecretBackend, BackendHealth, ResolveOptions, StoreScopeLine, KeyListing, UnreadKey } from './types';
 import { readKeyIndex } from './key-index';
 import {
   BACKEND_CHILD_TIMEOUT_MS,
   KeychainChildren,
+  KeychainNoAnswerError,
+  OsKeychainRefusedError,
   runBoundedChild,
   type BoundedChildResult,
   type KeychainFirstCall,
@@ -234,6 +236,41 @@ export class LinuxKeychainBackend implements WritableSecretBackend {
       }
     }
     return results;
+  }
+
+  /**
+   * The keys under `prefix`, one entry at a time. `secret-tool` has no call
+   * that answers for an entry without its value, so each is looked up as
+   * `resolve` does and the value is dropped here. An entry the keyring would
+   * not answer for is named in `unread`, and the listing goes on to the next.
+   * A refusal that is about the store as a whole is thrown as it is: the
+   * switch that keeps `secret-tool` from starting, and a keyring that does
+   * not answer a run no one can attend.
+   */
+  async listEntryKeys(prefix: string): Promise<KeyListing> {
+    const keys: string[] = [];
+    const unread: UnreadKey[] = [];
+    // Set once a call ran out its bound: a keyring that waits on an unlock
+    // dialog would hold every later entry for the same bound, so the rest are
+    // not asked and are named as not read for the same reason.
+    let noAnswer: Error | undefined;
+    for (const key of this.readIndex().filter(k => k === prefix || k.startsWith(prefix + '/'))) {
+      if (noAnswer) {
+        unread.push({ key, error: noAnswer });
+        continue;
+      }
+      try {
+        const found = (await this.lookupSecret(serviceNameFor(key), key))
+          ?? (await this.lookupSecret(LEGACY_SERVICE_NAME, key));
+        if (found) keys.push(key);
+      } catch (err) {
+        if (err instanceof OsKeychainRefusedError || err instanceof KeychainNoAnswerError) throw err;
+        const error = err instanceof Error ? err : new Error(String(err));
+        if (/did not respond within/.test(error.message)) noAnswer = error;
+        unread.push({ key, error });
+      }
+    }
+    return { keys, unread, valuesLookedUp: true };
   }
 
   async delete(key: string): Promise<boolean> {

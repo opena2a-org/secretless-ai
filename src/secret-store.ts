@@ -219,6 +219,33 @@ export class SecretStore {
     return result[key];
   }
 
+  /**
+   * The stored secret names for `secret list`, and the names the store would
+   * not answer for. Where the backend lists its keys entry by entry
+   * (`listEntryKeys`), no value is handed back and one entry that cannot be read
+   * does not hide the others: it is named in `unread` with the error the
+   * store gave. Any other backend is read as `listSecrets` reads it.
+   *
+   * `valuesNotChecked` counts the names listed without their value being
+   * looked up: the store may still refuse one of those values.
+   */
+  async listSecretNames(): Promise<SecretNameListing> {
+    if (typeof this.backend.listEntryKeys !== 'function') {
+      return { names: await this.listSecrets(), unread: [], valuesNotChecked: 0 };
+    }
+    const nameOf = (fullKey: string) => fullKey.slice(SECRET_PREFIX.length + 1);
+    const listing = await this.backend.listEntryKeys(SECRET_PREFIX);
+    const names = listing.keys.map(nameOf).filter((name) => name).sort();
+    return {
+      names,
+      valuesNotChecked: listing.valuesLookedUp ? 0 : names.length,
+      unread: listing.unread
+        .map(({ key, error }) => ({ name: nameOf(key), error }))
+        .filter((entry) => entry.name)
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
+    };
+  }
+
   /** List all stored secret names (no values). */
   async listSecrets(): Promise<string[]> {
     const all = await this.backend.resolve(SECRET_PREFIX);
@@ -327,6 +354,20 @@ function namedProfile(name: string) {
   throw new ProfileSelectionError(config.invalid[name]
     ? `Profile "${name}" cannot be used: it ${config.invalid[name]}.`
     : `Profile "${name}" is not defined.`);
+}
+
+/** A stored name `listSecretNames` could not read, and the error the store gave for it. */
+export interface UnreadSecret {
+  name: string;
+  error: Error;
+}
+
+/** What `listSecretNames` found. */
+export interface SecretNameListing {
+  names: string[];
+  unread: UnreadSecret[];
+  /** How many of `names` were listed without their value being looked up. */
+  valuesNotChecked: number;
 }
 
 /** What `setSecret` did about an open exposure (#236). */

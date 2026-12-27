@@ -4,6 +4,7 @@ import { SecretStore, isSettableSecretName, isValidSecretName, notSettableReason
 import { detectAgentRuntime, planShellHook, writeShellHook, SHELL_HOOK_MARKER } from '../env';
 import type { InstallShellHookOptions } from '../env';
 import { CLI, CLI_BARE, formatCommandError } from './utils';
+import { KeychainInteractionRefusedError } from '../backends/keychain-refusal';
 import { escapeForDisplay, escapePathForDisplay, hasDisplayHazard } from '../display-safe';
 import { describeSecretShape } from '../secret-value';
 import { isEmptyUpdate } from '../secret-annotations';
@@ -25,7 +26,7 @@ import { VaultBackend } from '../backends/vault';
 import { GCPSecretManagerBackend } from '../backends/gcp-sm';
 import { needsRotation, parseExposureTime } from '../secret-exposure';
 import type { NeedsRotation } from '../secret-exposure';
-import type { RotationOutcome } from '../secret-store';
+import type { RotationOutcome, UnreadSecret } from '../secret-store';
 import { fixCommand, NAME_PLACEHOLDER, PLACEHOLDER_NAME } from '../fix-command';
 import type { FixNames } from '../fix-command';
 import { openProfileStore, profileHintLines, profilesHolding } from '../profile-hints';
@@ -253,6 +254,13 @@ function settable(name: string): FixNames {
  * `secret list --all-profiles` (#181): the names each profile's store holds,
  * whichever profile is selected. A store that cannot be read is named with
  * the reason, the others are still listed, and the exit is 1.
+ *
+ * Each store is asked as `secret list` asks its own (`listSecretNames`): no
+ * value is handed back where the backend lists names alone, and one entry
+ * the store would not answer for does not hide the rest of its profile. The
+ * names that were read are listed, the entry is named NOT READ under them,
+ * and the store's reason is printed after the profiles, once for each store:
+ * for a Keychain refusal, the cause and the command that unlocks it.
  */
 async function listAllProfiles(open: OpenProfileStore, json: boolean): Promise<number> {
   const config = readProfiles();
@@ -263,22 +271,35 @@ async function listAllProfiles(open: OpenProfileStore, json: boolean): Promise<n
   } catch {
     // A selection that cannot be resolved marks none; every profile is listed.
   }
-  const rows: Array<{ profile: string; backend: string | null; selected: boolean; secrets: string[] | null; error: string | null }> = [];
+  const rows: Array<{ profile: string; backend: string | null; selected: boolean; secrets: string[] | null; unread: UnreadSecret[]; valuesNotChecked: number; error: string | null }> = [];
+  // What is printed after the profiles: the reason a store gave. Two profiles
+  // on one store give the same text, and it is printed once.
+  const reasons: string[] = [];
+  const addReason = (text: string) => { if (!reasons.includes(text)) reasons.push(text); };
   for (const profile of names) {
     const spec = config.profiles[profile];
-    const row = { profile, backend: spec?.backend ?? null, selected: profile === selected, secrets: null as string[] | null, error: null as string | null };
+    const row = { profile, backend: spec?.backend ?? null, selected: profile === selected, secrets: null as string[] | null, unread: [] as UnreadSecret[], valuesNotChecked: 0, error: null as string | null };
     if (!spec) {
       row.error = `it ${config.invalid[profile]}`;
     } else {
       try {
-        row.secrets = await open(profile).listSecrets();
+        const store = open(profile);
+        const listing = await store.listSecretNames();
+        row.secrets = listing.names;
+        row.unread = listing.unread;
+        row.valuesNotChecked = listing.valuesNotChecked;
+        if (listing.unread.length > 0) addReason(unreadEntriesMessage(listing.unread, store.backendName));
       } catch (err) {
         row.error = firstLine(err);
+        // A Keychain that refused the whole listing: the row keeps the first
+        // line, and the cause and the unlock command follow the profiles.
+        if (err instanceof KeychainInteractionRefusedError) addReason(`\n${err.advice}\n`);
       }
     }
     rows.push(row);
   }
-  const failed = rows.some((r) => r.error !== null);
+  const unreadCount = rows.reduce((n, r) => n + r.unread.length, 0);
+  const failed = rows.some((r) => r.error !== null) || unreadCount > 0;
 
   if (json) {
     console.log(JSON.stringify({
@@ -289,9 +310,15 @@ async function listAllProfiles(open: OpenProfileStore, json: boolean): Promise<n
         selected: r.selected,
         count: r.secrets === null ? null : r.secrets.length,
         secrets: r.secrets,
+        // Present only when an entry could not be read, so the output of a
+        // listing that read everything is what it was.
+        ...(r.unread.length > 0 ? { notRead: r.unread.map((entry) => entry.name) } : {}),
+        // Present only when names were listed without their values.
+        ...(r.valuesNotChecked > 0 ? { valuesNotChecked: r.valuesNotChecked } : {}),
         error: r.error,
       })),
     }, null, 2));
+    for (const reason of reasons) console.error(reason);
     return failed ? 1 : 0;
   }
 
@@ -303,19 +330,30 @@ async function listAllProfiles(open: OpenProfileStore, json: boolean): Promise<n
   console.log();
   for (const r of rows) {
     const label = `Profile ${r.profile}${r.backend ? ` (${r.backend} backend${r.selected ? ', selected' : ''})` : ''}`;
+    const notRead = r.unread.length === 0 ? '' : `, ${r.unread.length} ${r.unread.length === 1 ? 'entry' : 'entries'} NOT READ`;
     if (r.error !== null) {
       console.log(`  ${label}: NOT READ: ${escapeForDisplay(r.error)}`);
-    } else if (r.secrets!.length === 0) {
+    } else if (r.secrets!.length === 0 && r.unread.length === 0) {
       console.log(`  ${label}: no secrets stored`);
     } else {
-      console.log(`  ${label}: ${r.secrets!.length} secret(s)`);
+      console.log(`  ${label}: ${r.secrets!.length} secret(s)${notRead}`);
       for (const n of r.secrets!) console.log(`    ${escapeForDisplay(n)}`);
+      for (const entry of r.unread) console.log(`    NOT READ: ${escapeForDisplay(entry.name)}`);
     }
     console.log();
   }
   console.log('  Names only; values are never printed.');
-  if (failed) console.log('  A profile marked NOT READ was not listed, so this list is incomplete.');
+  if (rows.some((r) => r.error !== null)) console.log('  A profile marked NOT READ was not listed, so this list is incomplete.');
+  if (unreadCount > 0) {
+    console.log(`  ${unreadCount} ${unreadCount === 1 ? 'entry' : 'entries'} marked NOT READ could not be read, so this list is incomplete.`);
+  }
+  const notChecked = rows.filter((r) => r.valuesNotChecked > 0);
+  for (const line of valuesNotCheckedLines(
+    notChecked.reduce((n, r) => n + r.valuesNotChecked, 0),
+    notChecked.map((r) => ({ profile: r.profile, count: r.valuesNotChecked })),
+  )) console.log(line);
   console.log();
+  for (const reason of reasons) console.error(reason);
   return failed ? 1 : 0;
 }
 
@@ -644,7 +682,11 @@ export async function runSecret(args: string[], options: RunSecretOptions = {}):
       }
       const store = createStore();
       try {
-        const names = await store.listSecrets();
+        // Names, and the entries the store would not answer for. One entry
+        // that cannot be read no longer hides the others: the names that were
+        // read are listed, the ones that were not are named after them, and
+        // the exit is 1.
+        const { names, unread, valuesNotChecked } = await store.listSecretNames();
         // Descriptions and metadata are read only when asked for, so a plain
         // `secret list` behaves exactly as it did before they existed.
         const annotations = long || json || app !== undefined ? store.listAnnotations() : new Map<string, SecretAnnotation>();
@@ -657,8 +699,25 @@ export async function runSecret(args: string[], options: RunSecretOptions = {}):
             filter: app === undefined ? null : { app },
             count: shown.length,
             secrets: shown.map((n) => annotationJson(n, annotations.get(n))),
+            // Present only when an entry could not be read, so the output of
+            // a listing that read everything is what it was.
+            ...(unread.length > 0 ? { notRead: unread.map((entry) => entry.name) } : {}),
+            // Present only when names were listed without their values. It
+            // counts every name the store gave, as `--app` filters after.
+            ...(valuesNotChecked > 0 ? { valuesNotChecked } : {}),
           }, null, 2));
-          return 0;
+          if (unread.length > 0) console.error(unreadEntriesMessage(unread, store.backendName));
+          return unread.length > 0 ? 1 : 0;
+        }
+        if (unread.length > 0) {
+          if (shown.length > 0) {
+            console.log(`\n  ${shown.length} secret(s) read:\n`);
+            for (const n of shown) console.log(`    ${n}`);
+          }
+          if (valuesNotChecked > 0) console.log();
+          for (const line of valuesNotCheckedLines(valuesNotChecked)) console.log(line);
+          console.error(unreadEntriesMessage(unread, store.backendName));
+          return 1;
         }
 
         // Scope disclosure: the store is machine-global (one backend per machine
@@ -687,6 +746,7 @@ export async function runSecret(args: string[], options: RunSecretOptions = {}):
           console.log(`\n  No stored secret has app=${app} (${names.length} secret(s) stored).`);
           console.log(apps.length > 0 ? `  Apps recorded: ${printable(apps.join(', '))}` : '  No secret has an app recorded.');
           console.log(scopeNote);
+          for (const line of valuesNotCheckedLines(valuesNotChecked)) console.log(line);
           console.log(`  Record one:   ${CLI} secret set NAME --meta app=${app}\n`);
           return 0;
         }
@@ -702,6 +762,7 @@ export async function runSecret(args: string[], options: RunSecretOptions = {}):
         console.log();
         console.log(scopeNote);
         if (long) console.log('  Values are never printed. Descriptions and metadata are not secrets.');
+        for (const line of valuesNotCheckedLines(valuesNotChecked)) console.log(line);
         console.log();
         return 0;
       } catch (err) {
@@ -915,6 +976,46 @@ export async function runSecret(args: string[], options: RunSecretOptions = {}):
       console.log(`         ${CLI_BARE} secret push NAME[,NAME2] --to <azure-kv|vault|gcp-sm> [--vault <name>] [--as <names>]\n`);
       return 2;
   }
+}
+
+/**
+ * What `secret list` says of the names it listed without their values: how
+ * many, that a value the store would refuse is not seen here, and the command
+ * that reads one entry's value and prints none of it. Empty when every value
+ * was looked up. `profiles` gives the count of each, for `--all-profiles`.
+ */
+function valuesNotCheckedLines(count: number, profiles: ReadonlyArray<{ profile: string; count: number }> = []): string[] {
+  if (count === 0) return [];
+  const each = profiles.length === 0 ? '' : ` (${profiles.map((p) => `${escapeForDisplay(p.profile)} ${p.count}`).join(', ')})`;
+  const inProfile = profiles.length === 0 ? [] : ['--profile', profiles[0].profile];
+  return [
+    `  Values not checked: ${count}${each}. The store was asked for names only, so an entry whose value cannot be read is listed too.`,
+    `  Check one:  ${fixCommand(['secret', 'show', NAME_PLACEHOLDER, ...inProfile], CLI_BARE)}`,
+  ];
+}
+
+/**
+ * What `secret list` says of the entries the store would not answer for: how
+ * many, each by name, and the store's own reason once. The reason is the
+ * first entry's error with its first line (which names that entry) left out,
+ * so a Keychain refusal reads here as it does from every other command.
+ * Names only: no value is in an entry's error.
+ */
+export function unreadEntriesMessage(unread: readonly UnreadSecret[], backendName: string): string {
+  const count = unread.length;
+  const [, ...reason] = unread[0].error.message.split('\n');
+  while (reason.length > 0 && reason[0] === '') reason.shift();
+  const lines = [
+    '',
+    `  Error: Could not read ${count} ${count === 1 ? 'entry' : 'entries'} from the ${backendName} store:`,
+    '',
+    ...unread.map((entry) => `    ${printable(entry.name)}`),
+    '',
+    `  The store would not answer for ${count === 1 ? 'it' : 'them'}. Every entry it did answer for is listed above.`,
+  ];
+  if (reason.length > 0) lines.push('', ...reason.map((line) => (line === '' || /^\s/.test(line) ? line : `  ${line}`)));
+  lines.push('');
+  return lines.join('\n');
 }
 
 /**
