@@ -41,7 +41,8 @@
  * operation's path, query and body are read before a credential is asked for: a match is sent
  * as a stand-in or the request is refused, as the binding says, and a match in the path is
  * always refused, because a path with a stand-in in it names another resource. The path is read
- * as written and as the upstream decodes it, and one that does not percent-decode is refused.
+ * as written, as it is sent and as the upstream decodes it, and one that does not percent-decode
+ * is refused. Each member of the query is read once more as it is sent, `name=value`.
  * Inbound, the answer is read after the field rules, and a match leaves as a stand-in. An answer
  * the downstream encoded, or whose bytes are not UTF-8, is refused. A guard that fails, takes
  * longer than its bound, or is handed something it cannot read whole is a refusal in either
@@ -78,7 +79,10 @@ import { TokenExchangeRefusedError } from './cpi/http-transport';
 import { parseGrantRef } from '../grant';
 import { filterAnswer } from './answer-fields';
 import { filterByLabels, type LabelCount } from './answer-labels';
-import { decodedPathForms, guardValues, type GuardCounts, type GuardDirection, type GuardFault } from './proxy-guard';
+import {
+  decodedPathForms, guardValues, queryMembersAsSent,
+  type GuardCounts, type GuardDirection, type GuardFault,
+} from './proxy-guard';
 
 export interface GrantResolverDeps {
   verifier: AtxVerifier;
@@ -368,12 +372,13 @@ export class GrantResolver {
         if (matched && (binding.guard.outbound === 'refuse' || read.changed[0])) {
           return refusedForMatch(read.matches);
         }
-        // The path as the upstream reads it. It travels percent-encoded and is sent as written,
-        // so a value written `%3D` for `=` is a value to the upstream and other characters to a
-        // rule: the guard reads each decoded form too. A path that does not decode cannot be
-        // read as the upstream would read it, and a match in a decoded form is a match in the
-        // path. Each form is read alone, and only when the path as written matched nothing, so
-        // one value is not counted once for each form that shows it.
+        // The path as the upstream reads it. It is resolved as a URL, which removes a tab or a
+        // line break inside it, and travels percent-encoded, so a value written with a line
+        // break in it, or with `%3D` for `=`, is a value to the upstream and other characters
+        // to a rule: the guard reads the path as it is sent and each decoded form too. A path
+        // that does not decode cannot be read as the upstream would read it, and a match in a
+        // form is a match in the path. Each form is read alone, and only when the path as
+        // written matched nothing, so one value is not counted once for each form that shows it.
         const forms = decodedPathForms(op.path);
         if (forms === undefined) return refusedByGuard('outbound', 'unreadable');
         for (const form of forms) {
@@ -383,13 +388,45 @@ export class GrantResolver {
             return refusedForMatch(sumByClass(read.matches, decoded.matches));
           }
         }
-        guarded.outbound = { replaced: read.matches, refused: {}, faults: 0 };
-        if (matched) {
-          const [, query, body] = read.values;
+        // The query as the upstream reads it. A member is sent as `name=value`, and its name
+        // and its value were read above as two texts, so a rule that describes the two together
+        // matched neither: each member is read once more as one text. Only a member the reading
+        // above left as it was is read again, so one value is not counted twice. A match here
+        // follows the binding: refused, or the member's value replaced whole by the stand-in.
+        let query = read.changed[1] ? read.values[1] : op.query;
+        let replaced = read.matches;
+        const asSent = queryMembersAsSent(op.query);
+        const kept = read.changed[1] ? queryMembersAsSent(query) : asSent;
+        if (asSent === undefined || kept === undefined) return refusedByGuard('outbound', 'unreadable');
+        const keptTexts = new Set(kept.map(([name, value]) => `${name}=${value}`));
+        const members = asSent.filter(([name, value]) => keptTexts.has(`${name}=${value}`));
+        let queryChanged = read.changed[1];
+        if (members.length > 0) {
+          const together = await guardValues(
+            guard, 'outbound', members.map(([name, value]) => `${name}=${value}`), true,
+          );
+          if (!together.ok) return refusedByGuard('outbound', together.fault);
+          if (Object.keys(together.matches).length > 0) {
+            if (binding.guard.outbound === 'refuse') return refusedForMatch(together.matches);
+            const standIns = new Map<string, unknown>();
+            members.forEach(([name], i) => {
+              if (together.changed[i]) standIns.set(name, together.values[i]);
+            });
+            // Object.fromEntries defines each name as an own property, `__proto__` included.
+            query = Object.fromEntries(
+              Object.entries(query as Record<string, unknown>)
+                .map(([name, value]) => [name, standIns.has(name) ? standIns.get(name) : value]),
+            );
+            replaced = sumByClass(read.matches, together.matches);
+            queryChanged = true;
+          }
+        }
+        guarded.outbound = { replaced, refused: {}, faults: 0 };
+        if (queryChanged || read.changed[2]) {
           operation = {
             ...op,
-            ...(read.changed[1] ? { query: query as Record<string, string> } : {}),
-            ...(read.changed[2] ? { body } : {}),
+            ...(queryChanged ? { query: query as Record<string, string> } : {}),
+            ...(read.changed[2] ? { body: read.values[2] } : {}),
           };
         }
       }

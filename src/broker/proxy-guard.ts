@@ -6,8 +6,10 @@
  * that field. A binding may name a GUARD beside them. The guard reads text:
  *
  *   outbound  the agent's request: its path, its query and its body, before anything is sent
- *             to the upstream and before a credential is asked for. The path is read as written
- *             and as the upstream decodes it (`decodedPathForms`)
+ *             to the upstream and before a credential is asked for. The path is read as written,
+ *             as it is sent and as the upstream decodes it (`decodedPathForms`), and each
+ *             member of the query is read once more as it is sent, `name=value`
+ *             (`queryMembersAsSent`)
  *   inbound   the upstream's answer, after the field rules, before it is returned to the agent
  *
  * THE SEAM DOES NOT KNOW THE GUARD. `guardValues` collects every text of what it is handed
@@ -39,6 +41,7 @@
  */
 
 import { spawn } from 'child_process';
+import { resolveDownstreamUrl } from './worker';
 
 /** Which way the text is travelling. */
 export type GuardDirection = 'inbound' | 'outbound';
@@ -232,6 +235,8 @@ function spansByText(findings: unknown, texts: readonly string[]): Map<number, S
  *
  * A value is what the broker forwards or returns: a JSON value, text, or nothing. A number in
  * which a span is found is replaced whole. Booleans and nulls hold no text and are not read.
+ * With `whole`, a string in which a span is found is replaced whole too, by the stand-in of
+ * the class of its first span, and counted once.
  *
  * Never throws. Nothing of a value, and nothing a guard threw or printed, is in what it returns
  * on a fault.
@@ -240,6 +245,7 @@ export async function guardValues(
   guard: Guard,
   direction: GuardDirection,
   values: readonly unknown[],
+  whole = false,
 ): Promise<GuardReading> {
   const texts: string[] = [];
   try {
@@ -279,12 +285,12 @@ export async function guardValues(
   const counts = new Map<string, number>();
   let next = 0;
   let changedHere = false;
-  const replaceIn = (text: string, whole: boolean): string => {
+  const replaceIn = (text: string, asOne: boolean): string => {
     const found = spans.get(next);
     next += 1;
     if (found === undefined) return text;
     changedHere = true;
-    if (whole) {
+    if (asOne) {
       counts.set(found[0].class, (counts.get(found[0].class) ?? 0) + 1);
       return guardStandIn(found[0].class);
     }
@@ -300,7 +306,7 @@ export async function guardValues(
   // The same walk as `collect`, so the nth text met here is the nth text the guard was handed.
   const rebuild = (value: unknown): unknown => {
     if (value === null || value === undefined || typeof value === 'boolean') return value;
-    if (typeof value === 'string') return replaceIn(value, false);
+    if (typeof value === 'string') return replaceIn(value, whole);
     if (typeof value === 'number') {
       const text = JSON.stringify(value);
       const written = replaceIn(text, true);
@@ -336,20 +342,39 @@ export async function guardValues(
   }
 }
 
+/** A host no audience has: the path is resolved against it as the worker resolves it. */
+const ANY_AUDIENCE = 'http://upstream.invalid';
+
+/**
+ * The path as the worker sends it: resolved as a URL (`resolveDownstreamUrl`), which removes
+ * every tab and line break, reads a backslash as a slash, folds `.` and `..` segments and
+ * percent-encodes what a URL does not carry as written. Undefined for a path the worker
+ * refuses, which is never sent.
+ */
+function pathAsSent(path: string): string | undefined {
+  try {
+    const url = resolveDownstreamUrl(ANY_AUDIENCE, path);
+    return url.pathname + url.search;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The forms of a request path that the upstream reads and the path as written does not show.
  *
- * A path is forwarded as the agent wrote it, percent-encoded, and the upstream decodes it. A
- * rule describes the value, not its encoding, so the guard is handed the path as written and
- * each form here:
+ * A path is resolved as a URL and sent percent-encoded, and the upstream decodes it. A rule
+ * describes the value, not its writing, so the guard is handed the path as written and each
+ * form here that differs from it:
  *
- *   - the path percent-decoded once, when that differs from the path as written;
- *   - when the path carries a query of its own with a `+` in it, that query decoded as a form
+ *   - the path as it is sent (`pathAsSent`), so a value written with a tab or a line break
+ *     inside it is read joined, as it is sent;
+ *   - the path as written and the path as sent, each percent-decoded once;
+ *   - when either carries a query of its own with a `+` in it, that query decoded as a form
  *     is, with `+` read as a space.
  *
  * Decoded once, as an upstream decodes it: a value encoded twice reaches the upstream encoded.
- * An operation's `query` member is not a form of the path. It is held decoded, the guard reads
- * it as it is, and the downstream caller encodes it.
+ * An operation's `query` member is not a form of the path (see `queryMembersAsSent`).
  *
  * Undefined when the path does not decode: a `%` that is not followed by two hexadecimal
  * digits, or bytes that are not UTF-8. A path that is not text has no forms; the resolver
@@ -358,18 +383,42 @@ export async function guardValues(
 export function decodedPathForms(path: unknown): string[] | undefined {
   if (typeof path !== 'string') return [];
   const forms: string[] = [];
+  const add = (form: string): void => {
+    if (form !== path && !forms.includes(form)) forms.push(form);
+  };
+  const sent = pathAsSent(path);
   try {
-    const decoded = decodeURIComponent(path);
-    if (decoded !== path) forms.push(decoded);
-    const mark = path.indexOf('?');
-    if (mark !== -1 && path.indexOf('+', mark) !== -1) {
-      const asForm = decodeURIComponent(path.slice(mark + 1).replace(/\+/g, ' '));
-      if (!forms.includes(asForm)) forms.push(asForm);
+    for (const written of sent === undefined || sent === path ? [path] : [path, sent]) {
+      add(written);
+      add(decodeURIComponent(written));
+      const mark = written.indexOf('?');
+      if (mark !== -1 && written.indexOf('+', mark) !== -1) {
+        add(decodeURIComponent(written.slice(mark + 1).replace(/\+/g, ' ')));
+      }
     }
   } catch {
     return undefined;
   }
   return forms;
+}
+
+/**
+ * The members of an operation's query as the worker sends them: for each, its name and the
+ * text of its value, which the upstream reads as `name=value`.
+ *
+ * The seam reads a member's name and its value as two texts, so a rule that describes a name
+ * and a value together matches neither. The resolver reads each member once more as one text,
+ * `name=value`, decoded, as the upstream reads it.
+ *
+ * Undefined when a value has no text to send (the worker fails on it and sends nothing).
+ */
+export function queryMembersAsSent(query: unknown): Array<[string, string]> | undefined {
+  try {
+    // The walk and the text of a value are the worker's own (`HttpsDownstreamCaller.call`).
+    return Object.entries((query ?? {}) as Record<string, unknown>).map(([name, value]) => [name, String(value)]);
+  } catch {
+    return undefined;
+  }
 }
 
 /** One expression of a patterns guard, and the class its matches are counted under. */

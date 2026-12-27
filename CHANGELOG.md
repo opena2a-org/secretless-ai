@@ -78,7 +78,9 @@ request is refused, as the binding's `guard.outbound` says. A guard that fails,
 exceeds its time bound, or is handed something it cannot read whole (an answer
 that states a `Content-Encoding`, an answer whose bytes are not UTF-8, a path
 that does not percent-decode, text past 1 MiB) is a refusal. A path is read as
-written and percent-decoded, and a match in either reading is refused. A refusal by a
+written, as the broker sends it (a tab or a line break inside it removed) and
+percent-decoded, and a match in any reading is refused. A query parameter is
+read by its name, by its value, and by the two together as `name=value`. A refusal by a
 guard answers `403 {"error":"denied","reason":"guard-..."}`, the one denial
 with a reason, and is recorded under the same code; seven `guard-` codes join
 the grant audit reasons. The `grant` record gains `guardOutbound` and

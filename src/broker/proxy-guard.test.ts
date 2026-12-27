@@ -25,11 +25,13 @@ import { GrantPolicy } from './grant-policy';
 import { loadGrantConfig } from './grant-config';
 import { CREDENTIAL_PATTERNS, TRANSCRIPT_LOCAL_PATTERNS } from '../patterns';
 import { armChannelSpies, type ChannelSpies } from './audit-record.test-support';
+import { resolveDownstreamUrl } from './worker';
 import {
   GUARD_STAND_IN,
   commandGuard,
   credentialPatternsGuard,
   decodedPathForms,
+  queryMembersAsSent,
   guardStandIn,
   guardValues,
   patternsGuard,
@@ -56,6 +58,10 @@ const fixtureKey = (): string => join(FIXTURE_PREFIX, crypto.randomBytes(12).toS
 const randomPart = (): string => crypto.randomBytes(16).toString('hex');
 /** A secret-named variable assignment around `random`: what the built-in guard matches. */
 const assignment = (random: string): string => join('SERVICE_', 'TOK', 'EN', '=', random);
+/** The same assignment written with `gap` inside the variable's name. */
+const brokenAssignment = (random: string, gap: string): string => join('SERVICE_', 'TOK', gap, 'EN', '=', random);
+/** The variable's name alone, as a query parameter's name carries it. */
+const ASSIGNED_NAME = join('SERVICE_', 'TOK', 'EN');
 
 const has = (haystack: string, needle: string): boolean => haystack.includes(needle);
 
@@ -180,6 +186,17 @@ describe('guardValues: the seam', () => {
     }
   });
 
+  it('asked to replace whole, a string that holds a match is one stand-in, counted once, and others are kept', async () => {
+    const [a, b] = [fixtureKey(), fixtureKey()];
+    const read = await guardValues(guard, 'outbound', [`name=${a} and ${b}`, 'name=plain'], true);
+    expect(read).toEqual({
+      ok: true,
+      values: ['stand-in:guard:fixture-key', 'name=plain'],
+      changed: [true, false],
+      matches: { 'fixture-key': 1 },
+    });
+  });
+
   it('overlapping findings are one replacement, under the class of the first', async () => {
     const overlapping: Guard = {
       timeoutMs: 100,
@@ -211,10 +228,45 @@ describe('decodedPathForms: a path as the upstream reads it', () => {
     expect(decodedPathForms('/a+b/orders')).toEqual([]);
   });
 
+  it('a path the worker sends otherwise than written is also read as it is sent, and that decoded', () => {
+    // A tab or a line break inside a path is removed when the path is resolved as a URL.
+    expect(decodedPathForms('/orders/a\nb')).toEqual(['/orders/ab']);
+    expect(decodedPathForms('/orders/a\r\nb\tc')).toEqual(['/orders/abc']);
+    expect(decodedPathForms('/orders/a\tb%3Dc')).toEqual(['/orders/a\tb=c', '/orders/ab%3Dc', '/orders/ab=c']);
+    expect(decodedPathForms('/orders?no\nte=a+b')).toEqual(['no\nte=a b', '/orders?note=a+b', 'note=a b']);
+    // A backslash is sent as a slash, and a space percent-encoded.
+    expect(decodedPathForms('/orders\\41')).toEqual(['/orders/41']);
+    expect(decodedPathForms('/orders/a b')).toEqual(['/orders/a%20b']);
+    // Every one of them is what the worker's own resolving makes of the path.
+    for (const written of ['/orders/a\nb', '/orders/a\r\nb\tc', '/orders\\41', '/orders/a b']) {
+      const url = resolveDownstreamUrl('https://api.example.test', written);
+      expect(decodedPathForms(written)![0], JSON.stringify(written)).toBe(url.pathname + url.search);
+    }
+    // A path the worker refuses is not sent, and has no form as sent.
+    expect(decodedPathForms('//other.example.test/a\nb')).toEqual([]);
+  });
+
   it('a path that does not decode has no forms to read, which is not the same as none', () => {
     for (const path of ['/orders/%', '/orders/%Z1', '/orders/%4', '/orders/%FF', '/orders/%C3%28', '/orders?q=%E0%A4']) {
       expect(decodedPathForms(path), path).toBeUndefined();
     }
+  });
+});
+
+describe('queryMembersAsSent: a query as the worker sends it', () => {
+  it('is each member by its name and the text of its value, as the worker writes them', () => {
+    expect(queryMembersAsSent(undefined)).toEqual([]);
+    expect(queryMembersAsSent({ status: 'open', page: 2, tags: ['a', 'b'] })).toEqual([
+      ['status', 'open'], ['page', '2'], ['tags', 'a,b'],
+    ]);
+    // The worker's own writing of the same query.
+    const url = new URL('https://api.example.test/orders');
+    for (const [k, v] of Object.entries({ status: 'open', page: 2, tags: ['a', 'b'] })) url.searchParams.set(k, v as string);
+    expect([...url.searchParams]).toEqual(queryMembersAsSent({ status: 'open', page: 2, tags: ['a', 'b'] }));
+  });
+
+  it('a value with no text to send has no members to read, which is not the same as none', () => {
+    expect(queryMembersAsSent({ q: { toString: 1 } })).toBeUndefined();
   });
 });
 
@@ -519,6 +571,13 @@ describe('the guard on a broker started by startDaemon', () => {
   }
 
   const JSON_BODY = { 'Content-Type': 'application/json' };
+
+  /** A call to `POST /grant` with the agent's credential: the operation exactly as given. */
+  function granted(grant: string, operation: Record<string, unknown>): Promise<Answer> {
+    const atx = JSON.parse(fs.readFileSync(path.join(dir, 'agent.atx.json'), 'utf-8')) as Atx;
+    const body = JSON.stringify({ agentId: atx.agentId, grant: `grant://${grant}`, atx, operation });
+    return proxied('POST', '/grant', { headers: JSON_BODY, body });
+  }
 
   function grantRecords(): Array<Record<string, any>> {
     return fs.readFileSync(auditFile(), 'utf-8').split('\n').filter((line) => line.trim() !== '')
@@ -865,6 +924,130 @@ describe('the guard on a broker started by startDaemon', () => {
         guardOutbound: { replaced: {}, refused: { 'secret-assignment': 1 }, faults: 0 },
       });
       expectWrittenNowhere(random);
+    });
+
+    it('a value written with a tab or a line break inside it in the path of an operation is sent joined with no guard, and refused under either choice with one', async () => {
+      const random = randomPart();
+      const gaps = ['\n', '\t', '\r', '\r\n'];
+      await startProxy();
+
+      for (const gap of gaps) {
+        const open = await granted('orders-db', { method: 'GET', path: `/orders/${brokenAssignment(random, gap)}` });
+        expect(open.status, JSON.stringify(gap)).toBe(200);
+      }
+      expect(apiUrls, 'with no guard the path is sent with the gap removed').toEqual(
+        gaps.map(() => `/orders/${assignment(random)}`),
+      );
+      const asked = tokenRequests;
+
+      for (const grant of ['orders-refusing', 'orders-replacing']) {
+        for (const gap of gaps) {
+          const res = await granted(grant, { method: 'GET', path: `/orders/${brokenAssignment(random, gap)}` });
+          expect(res.status, `${grant} ${JSON.stringify(gap)}`).toBe(403);
+          expect(res.json, `${grant} ${JSON.stringify(gap)}`).toEqual({ error: 'denied', reason: 'guard-outbound-refused' });
+        }
+      }
+      expect(apiUrls).toHaveLength(gaps.length);
+      expect(tokenRequests).toBe(asked);
+      const records = grantRecords().slice(gaps.length);
+      expect(records).toHaveLength(2 * gaps.length);
+      for (const record of records) {
+        expect([record.result, record.reason, record.guardOutbound]).toEqual(
+          ['denied', 'guard-outbound-refused', { replaced: {}, refused: { 'secret-assignment': 1 }, faults: 0 }],
+        );
+        expect('guardInbound' in record).toBe(false);
+      }
+      expectWrittenNowhere(random);
+    });
+
+    it('a path with a line break in it and no match is sent under a guard as it is with none', async () => {
+      await startProxy();
+
+      const res = await granted('orders-refusing', { method: 'GET', path: '/orders/4\n1' });
+      expect(res.status).toBe(200);
+      expect(apiUrls).toEqual(['/orders/41']);
+      expect(grantRecords()[0]).toMatchObject({
+        result: 'allowed',
+        guardOutbound: { replaced: {}, refused: {}, faults: 0 },
+      });
+    });
+
+    it('a query parameter whose name and value together are a match is sent with no guard, refused under a grant that refuses, and sent with a stand-in for its value under one that replaces', async () => {
+      const random = randomPart();
+      const query = `${ASSIGNED_NAME}=${random}`;
+      expect(query).toBe(assignment(random));
+      await startProxy();
+
+      const open = await proxied('GET', `/g/orders-db/orders?${query}`);
+      expect(open.status).toBe(200);
+      expect(apiUrls, 'with no guard the parameter is sent').toEqual([`/orders?${query}`]);
+      const asked = tokenRequests;
+
+      const refused = await proxied('GET', `/g/orders-refusing/orders?${query}`);
+      expect(refused.status).toBe(403);
+      expect(refused.json).toEqual({ error: 'denied', reason: 'guard-outbound-refused' });
+      expect(apiUrls).toHaveLength(1);
+      expect(tokenRequests).toBe(asked);
+
+      const replaced = await proxied('GET', `/g/orders-replacing/orders?page=2&${query}`);
+      expect(replaced.status).toBe(200);
+      expect(apiUrls[1]).toBe(`/orders?page=2&${ASSIGNED_NAME}=stand-in%3Aguard%3Asecret-assignment`);
+
+      const records = grantRecords().slice(1);
+      expect(records.map((r) => [r.result, r.reason, r.guardOutbound])).toEqual([
+        ['denied', 'guard-outbound-refused', { replaced: {}, refused: { 'secret-assignment': 1 }, faults: 0 }],
+        ['allowed', 'resolved-exchange', { replaced: { 'secret-assignment': 1 }, refused: {}, faults: 0 }],
+      ]);
+      expect('guardInbound' in records[0]).toBe(false);
+      expectWrittenNowhere(random);
+    });
+
+    it('a value the guard replaced alone in a query is not read again with its name, and is counted once', async () => {
+      const [first, second] = [randomPart(), randomPart()];
+      await startProxy();
+
+      // `q` holds a whole assignment as its value; the second parameter is one by its name and value.
+      const res = await proxied(
+        'GET',
+        `/g/orders-replacing/orders?q=${encodeURIComponent(assignment(first))}&${ASSIGNED_NAME}=${second}`,
+      );
+      expect(res.status).toBe(200);
+      expect(apiUrls).toEqual([
+        `/orders?q=stand-in%3Aguard%3Asecret-assignment&${ASSIGNED_NAME}=stand-in%3Aguard%3Asecret-assignment`,
+      ]);
+      expect(grantRecords()[0]).toMatchObject({
+        result: 'allowed',
+        guardOutbound: { replaced: { 'secret-assignment': 2 }, refused: {}, faults: 0 },
+      });
+      expectWrittenNowhere(first);
+      expectWrittenNowhere(second);
+    });
+
+    it('the query of an operation is read as it is sent: a number or a list as a value is read with its name', async () => {
+      const digits = String(crypto.randomInt(10 ** 9, 10 ** 10));
+      const halves = [randomPart(), randomPart()];
+      await startProxy();
+
+      const queries = [{ [ASSIGNED_NAME]: Number(digits) }, { [ASSIGNED_NAME]: halves }];
+      for (const query of queries) await granted('orders-db', { method: 'GET', path: '/orders', query });
+      expect(apiUrls, 'with no guard each is sent as one parameter').toEqual([
+        `/orders?${ASSIGNED_NAME}=${digits}`,
+        `/orders?${ASSIGNED_NAME}=${halves.join('%2C')}`,
+      ]);
+
+      for (const query of queries) {
+        const res = await granted('orders-refusing', { method: 'GET', path: '/orders', query });
+        expect(res.json).toEqual({ error: 'denied', reason: 'guard-outbound-refused' });
+      }
+      const sent = await granted('orders-replacing', { method: 'GET', path: '/orders', query: queries[1] });
+      expect(sent.status).toBe(200);
+      expect(apiUrls.slice(2)).toEqual([`/orders?${ASSIGNED_NAME}=stand-in%3Aguard%3Asecret-assignment`]);
+      expect(grantRecords().slice(2).map((r) => [r.reason, r.guardOutbound])).toEqual([
+        ['guard-outbound-refused', { replaced: {}, refused: { 'secret-assignment': 1 }, faults: 0 }],
+        ['guard-outbound-refused', { replaced: {}, refused: { 'secret-assignment': 1 }, faults: 0 }],
+        ['resolved-exchange', { replaced: { 'secret-assignment': 1 }, refused: {}, faults: 0 }],
+      ]);
+      for (const value of [digits, ...halves]) expectWrittenNowhere(value);
     });
 
     it('a path that does not percent-decode is refused under a guard as unreadable, and forwarded as written with none', async () => {

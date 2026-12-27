@@ -466,8 +466,14 @@ A guard sees what one of its rules describes and nothing else. A value no rule d
 - **Inbound**, a match is replaced in place by `stand-in:guard:<class>`, and the rest of the text around it is kept. A number that matches is replaced whole. The answer is then returned.
 - **Outbound**, the binding chooses. With `"outbound": "replace"` the request is sent with `stand-in:guard:<class>` in place of the match. With `"outbound": "refuse"` the request is not sent, no token is asked for, and the agent receives `403 {"error":"denied","reason":"guard-outbound-refused"}`.
 - A match in the path is refused under either choice, because a path with a stand-in in it names another resource.
-- The path is read twice when it carries percent-encoding: as written, and percent-decoded once, the way the API decodes it. So `SERVICE_TOKEN%3D<value>` in a path segment is read as `SERVICE_TOKEN=<value>`, and a match in either reading is a match in the path. A query written inside an operation's path is also read with `+` as a space. The path is still forwarded as written. The query of a proxied call is decoded before the guard reads it.
-- Member names are read as well as values.
+- The path is read as written, and in each other form the API reads it in:
+  - **As it is sent.** The broker resolves the path as a URL before it sends it, with or without a guard. That removes every tab and line break, and a space or control character at the end. It turns a backslash into a slash, folds `.` and `..` segments, drops a `#` and what follows it, and percent-encodes a character a URL does not carry as written. So `SERVICE_TOK`, a line break, then `EN=<value>` in the path of a `POST /grant` operation is read as `SERVICE_TOKEN=<value>`, the way it is sent.
+  - **Percent-decoded once**, the way the API decodes it, both as written and as sent. So `SERVICE_TOKEN%3D<value>` in a path segment is read as `SERVICE_TOKEN=<value>`.
+  - A query written inside an operation's path is also read with `+` as a space.
+
+  A match in any of these readings is a match in the path.
+- The query of a proxied call is decoded before the guard reads it. Each parameter is read by its name, by its value, and then by the two together as `name=value`, the way it is sent. So `?SERVICE_TOKEN=<value>` is read as `SERVICE_TOKEN=<value>`. A match in the name or in the value alone is replaced in place or refused, as the binding says. A parameter with no such match is read together, and a match there is refused under `"outbound": "refuse"`; under `"outbound": "replace"` the parameter is sent with its name kept and `stand-in:guard:<class>` as its whole value, counted once. In the `query` of a `POST /grant` operation, a value that is a number or a list is read together with its name as the text the broker sends for it.
+- Member names are read as well as values. In a JSON body a name and its value are read as two texts, not together.
 
 ### A guard that cannot read is a refusal
 
@@ -493,7 +499,7 @@ A refusal on the inbound side comes after the API ran the operation. None of its
 
 ### A command as the guard
 
-A command guard is started once for each direction of a call that holds text to read, with no shell. It is given the `PATH` of the broker and no other environment variable. `timeoutMs` is its time bound, from 50 to 10000 milliseconds, and 2000 when omitted.
+A command guard is started with no shell, once for each reading. The request is one reading: its path, query and body together. Each other form of the path is one more reading, and the query's parameters read as `name=value` are one more when a parameter is left to read that way. The answer is one reading, and an answer that holds no text starts nothing. It is given the `PATH` of the broker and no other environment variable. `timeoutMs` is its time bound, from 50 to 10000 milliseconds, and 2000 when omitted.
 
 The broker writes one JSON object to the command's standard input:
 
