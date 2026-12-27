@@ -31,6 +31,7 @@ import type {
 import { PolicyEngine } from './policy';
 import { CredentialResolver } from './resolver';
 import { AuditLogger } from './audit';
+import type { DecisionSource } from './decision-events';
 import { AimClient } from './aim-client';
 import { lookUpScope } from '../scope';
 import { parseJsonRefusingDuplicates } from './strict-json';
@@ -38,7 +39,7 @@ import { parsedAgentId, unparsed } from './parsed-form';
 import type { GrantResolver, GrantResolveInput } from './grant-resolver';
 import type { AgentOperation, OperationResult } from './worker';
 import {
-  PROXY_METHODS, PROXY_PREFIX, isJsonContentType, parseProxyTarget, readAgentCredential,
+  PROXY_METHODS, PROXY_PREFIX, isJsonContentType, parseProxyTarget, proxyGrantRef, readAgentCredential,
 } from './proxy';
 
 /** Default path to the broker authentication token file. */
@@ -387,6 +388,7 @@ export class BrokerServer {
         'denied',
         transport === 'socket' ? 'auth-refused-socket' : 'auth-refused-http',
         0,
+        this.proxyDecision(req.url ?? '/'),
       );
       this.sendJson(res, 401, { error: 'Unauthorized' });
       return;
@@ -418,7 +420,7 @@ export class BrokerServer {
     // Reached only past verifyAuth above, like every route: the proxy route has no path that
     // answers without the broker token.
     if (url.startsWith(PROXY_PREFIX)) {
-      void this.handleProxy(req, res, url, method);
+      void this.handleProxy(req, res, url, method, this.proxyDecision(url));
       return;
     }
 
@@ -693,6 +695,7 @@ export class BrokerServer {
     res: http.ServerResponse,
     url: string,
     method: string,
+    decision: DecisionSource | undefined,
   ): Promise<void> {
     const grantResolver = this.grantResolver;
     const agentAtxFile = this.agentAtxFile;
@@ -738,7 +741,7 @@ export class BrokerServer {
         const scanned = await parseJsonRefusingDuplicates(body);
         if (!scanned.ok) {
           if (scanned.reason === 'scanner-unavailable') {
-            this.refuseProxyWithoutScanner(res);
+            this.refuseProxyWithoutScanner(res, decision);
           } else if (scanned.reason === 'duplicate-member') {
             this.sendJson(res, 400, {
               error: `Duplicate member "${scanned.member}" in request body (duplicate JSON names are parser-divergent and refused)`,
@@ -755,12 +758,12 @@ export class BrokerServer {
       const read = await readAgentCredential(agentAtxFile);
       if (!read.ok) {
         if (read.reason === 'scanner-unavailable') {
-          this.refuseProxyWithoutScanner(res);
+          this.refuseProxyWithoutScanner(res, decision);
           return;
         }
         // Fixed text and one code: the file's path, its content and the reason it could not be
         // read are written nowhere.
-        this.audit.logEvent('proxy', 'broker', '', '', 'denied', 'proxy-agent-credential-unreadable', 0);
+        this.audit.logEvent('proxy', 'broker', '', '', 'denied', 'proxy-agent-credential-unreadable', 0, decision);
         this.sendJson(res, 503, {
           error: 'The proxy route is unavailable on this broker (see the broker audit log)',
         });
@@ -788,9 +791,23 @@ export class BrokerServer {
     }
   }
 
+  /**
+   * What a decision event may say of a call on the proxy route besides its record: the grant its
+   * URL names and that grant's upstream, as `GrantResolver.decisionContext` gives them. Every
+   * record this server writes for such a call is handed it, the refusal of a call with no broker
+   * token among them, since none of those records holds the grant. Undefined for any other URL.
+   *
+   * It is a function the logger calls only when it writes decision events: with none written,
+   * the URL is not read here and the answer and the record are the ones given without it.
+   */
+  private proxyDecision(url: string): DecisionSource | undefined {
+    if (!url.startsWith(PROXY_PREFIX)) return undefined;
+    return () => this.grantResolver?.decisionContext(proxyGrantRef(url));
+  }
+
   /** The proxy route's answer when the duplicate-member scanner did not load, as on /grant. */
-  private refuseProxyWithoutScanner(res: http.ServerResponse): void {
-    this.audit.logEvent('error', 'broker', '', '', 'denied', 'scanner-unavailable-grant', 0);
+  private refuseProxyWithoutScanner(res: http.ServerResponse, decision: DecisionSource | undefined): void {
+    this.audit.logEvent('error', 'broker', '', '', 'denied', 'scanner-unavailable-grant', 0, decision);
     this.sendJson(res, 503, {
       error: 'Credential authorization is unavailable on this broker (see the broker audit log)',
     });

@@ -32,6 +32,8 @@ export {
   decisionEventFor,
   type DecisionEvent,
   type DecisionContext,
+  type DecisionSource,
+  type DecisionEventCounts,
 } from './decision-events';
 
 export { PolicyEngine, matchGlob, isWithinTimeWindow, type PolicyEvaluation } from './policy';

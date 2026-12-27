@@ -26,7 +26,7 @@ import * as os from 'os';
 import * as crypto from 'crypto';
 import { AUDIT_REASONS, type AuditEntry, type AuditReason, type CodedAuditEntry } from './types';
 import { unparsed } from './parsed-form';
-import { DecisionEventSink, type DecisionContext } from './decision-events';
+import { DecisionEventSink, type DecisionEventCounts, type DecisionSource } from './decision-events';
 
 const DEFAULT_AUDIT_LOG = path.join(os.homedir(), '.secretless-ai', 'broker-audit.log');
 
@@ -262,10 +262,11 @@ export class AuditLogger {
    * from JavaScript, is written as `unparsed:<length>` (its UTF-8 byte length, 0 for a value that
    * is not a string): the record is still written, and the value's text is written nowhere.
    *
-   * `decision` is read only by a logger built with a decision events file: it is what the caller
-   * knows about the decision that the record does not carry. It changes nothing in the record.
+   * `decision` is called only by a logger built with a decision events file: it gives what the
+   * caller knows about the decision that the record does not carry. It changes nothing in the
+   * record, and a logger that writes no decision events never calls it.
    */
-  log(entry: CodedAuditEntry, decision?: DecisionContext): AuditEntry {
+  log(entry: CodedAuditEntry, decision?: DecisionSource): AuditEntry {
     const dir = path.dirname(this.logPath);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 
@@ -302,6 +303,7 @@ export class AuditLogger {
    * Create an audit entry from individual fields, write it, and return it as written.
    * Convenience method that populates the timestamp automatically. `reason` is a code from
    * AUDIT_REASONS; any other value is written as `unparsed:<length>`, as {@link log} writes it.
+   * `decision` is the one {@link log} takes.
    */
   logEvent(
     eventType: string,
@@ -311,6 +313,7 @@ export class AuditLogger {
     result: 'allowed' | 'denied',
     reason: AuditReason,
     latencyMs: number,
+    decision?: DecisionSource,
   ): AuditEntry {
     return this.log({
       timestamp: new Date().toISOString(),
@@ -321,7 +324,15 @@ export class AuditLogger {
       result,
       reason,
       latencyMs,
-    });
+    }, decision);
+  }
+
+  /**
+   * How many decision events this logger appended to its events file, and how many it built and
+   * could not append. Null for a logger built without a decision events file.
+   */
+  decisionEventCounts(): DecisionEventCounts | null {
+    return this.decisionEvents === null ? null : this.decisionEvents.counts();
   }
 
   /**
@@ -364,9 +375,11 @@ export class AuditLogger {
   }
 
   /**
-   * Close the audit logger and release file handles.
+   * Close the audit logger and release file handles. A logger whose decision events could not
+   * be appended when it closes says on stderr how many were not written.
    */
   close(): void {
+    if (this.decisionEvents !== null) this.decisionEvents.close();
     if (this.fd !== null) {
       try {
         fs.closeSync(this.fd);

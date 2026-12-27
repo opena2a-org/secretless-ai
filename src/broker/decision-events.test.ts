@@ -34,6 +34,7 @@ import {
   DECISION_EVENT_NAMES, DECISION_EVENT_TABLE, reasonRow, reasonsWithoutRow,
 } from './decision-event-table';
 import { DecisionEventSink, decisionEventFor, type DecisionEvent } from './decision-events';
+import { parseProxyTarget, proxyGrantRef } from './proxy';
 import { saveBaseline } from '../scope';
 
 const N = DECISION_EVENT_NAMES;
@@ -171,6 +172,27 @@ describe('the page docs/use-cases/broker-decision-events.md', () => {
     expect(JSON.stringify(built)).toBe(shown[0]);
   });
 
+  it('quotes the line the broker says when an event cannot be appended, as the sink says it', () => {
+    const quoted = 'secretless-ai broker: a decision event could not be appended to';
+    expect(page).toContain(`\`${quoted}\``);
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'decision-events-page-'));
+    const said: string[] = [];
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation(((chunk: unknown) => {
+      said.push(String(chunk));
+      return true;
+    }) as typeof process.stderr.write);
+    try {
+      // A directory stands where the file is named, so the append fails.
+      new DecisionEventSink(dir).record(record('atx-expired'));
+    } finally {
+      write.mockRestore();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+    expect(said).toHaveLength(1);
+    expect(said[0].startsWith(`${quoted} ${dir} (`)).toBe(true);
+  });
+
   it('says the name follows a proposal that may change, and names every attribute', () => {
     expect(page).toContain('The proposal may change or be withdrawn');
     for (const row of DECISION_EVENT_TABLE.filter((r) => r.kind === 'attribute')) {
@@ -238,6 +260,41 @@ describe('the event a record becomes', () => {
       [N.grant]: 'grant://orders-db',
       [N.upstream]: 'orders-api',
     });
+  });
+
+  it('carries the grant the caller says the call named, on a record that holds none', () => {
+    // The records the server writes for a proxied call it refuses before the grant checks.
+    for (const [eventType, reason] of [
+      ['proxy', 'proxy-agent-credential-unreadable'],
+      ['error', 'scanner-unavailable-grant'],
+      ['auth', 'auth-refused-socket'],
+    ] as const) {
+      const bare = record(reason, { eventType, agentId: 'broker', credentialName: '', policyId: '' });
+      expect(decisionEventFor(bare)!.attributes, reason).toEqual({ [N.decision]: N.deny, [N.reason]: reason });
+      expect(decisionEventFor(bare, { grant: 'grant://orders-db', upstream: 'orders-api' })!.attributes, reason).toEqual({
+        [N.decision]: N.deny,
+        [N.reason]: reason,
+        [N.grant]: 'grant://orders-db',
+        [N.upstream]: 'orders-api',
+      });
+    }
+  });
+
+  it('writes no grant from the caller that is not in the form of a grant reference', () => {
+    const bare = record('auth-refused-http', { eventType: 'auth', credentialName: '', policyId: '' });
+    for (const grant of ['orders-db', 'secret://vault/orders', 'grant://', '', 'Bearer something else']) {
+      expect(decisionEventFor(bare, { grant })!.attributes[N.grant], grant).toBeUndefined();
+    }
+  });
+
+  it('reads the grant of a proxied call from its path alone, as the route reads it', () => {
+    for (const url of ['/g/orders-db/orders', '/g/orders-db', '/g/orders-db/orders?a=1', '/g/orders-db?x=/y']) {
+      expect(proxyGrantRef(url), url).toBe('grant://orders-db');
+      expect(parseProxyTarget(url), url).toMatchObject({ grant: proxyGrantRef(url) });
+    }
+    // A query the route refuses does not hide the grant the path names.
+    expect('error' in parseProxyTarget('/g/orders-db/orders?a=1&a=2')).toBe(true);
+    expect(proxyGrantRef('/g/orders-db/orders?a=1&a=2')).toBe('grant://orders-db');
   });
 
   it('writes no upstream name that is not in the form the grant file holds one to', () => {
@@ -348,6 +405,105 @@ describe('the setting', () => {
 
     expect(written.reason).toBe('policy-no-binding');
     expect(logger.verify()).toEqual({ valid: true, records: 1 });
+  });
+
+  it('ON: an event that cannot be appended is counted and said on stderr, once when it starts and once with the count when it ends', () => {
+    const events = path.join(dir, 'events', 'decisions.jsonl');
+    const said: string[] = [];
+    vi.spyOn(process.stderr, 'write').mockImplementation(((chunk: unknown) => {
+      said.push(String(chunk));
+      return true;
+    }) as typeof process.stderr.write);
+    const logger = new AuditLogger(path.join(dir, 'audit.log'), { decisionEventsFile: events });
+    const refuse = () => logger.logEvent('grant', 'agent-1', 'grant://orders-db', '', 'denied', 'policy-no-binding', 1);
+
+    refuse();
+    expect(logger.decisionEventCounts()).toEqual({ written: 1, notWritten: 0 });
+    expect(said).toEqual([]);
+
+    // The file's place is taken by a directory: nothing can be appended to it.
+    fs.rmSync(events);
+    fs.mkdirSync(events);
+    refuse();
+    refuse();
+    refuse();
+    expect(logger.decisionEventCounts()).toEqual({ written: 1, notWritten: 3 });
+    // One line for the run of failures, not one per record. It names the file and the error's code.
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain(events);
+    expect(said[0]).toMatch(/EISDIR/);
+    expect(said[0]).toContain('audit log');
+
+    // A record that is not a decision on a call is no event, so it is no failure either.
+    logger.logEvent('startup', 'broker', '', '', 'allowed', 'broker-started', 0);
+    expect(logger.decisionEventCounts()).toEqual({ written: 1, notWritten: 3 });
+
+    fs.rmdirSync(events);
+    refuse();
+    expect(logger.decisionEventCounts()).toEqual({ written: 2, notWritten: 3 });
+    expect(said).toHaveLength(2);
+    expect(said[1]).toMatch(/\b3 decision events\b/);
+    expect(readEvents(events)).toHaveLength(1);
+
+    // Every record is in the signed log, whatever became of its event.
+    expect(logger.verify()).toEqual({ valid: true, records: 6 });
+  });
+
+  it('ON: a logger closed while events cannot be appended says how many were not written', () => {
+    const blocked = path.join(dir, 'a-directory');
+    fs.mkdirSync(blocked);
+    const said: string[] = [];
+    vi.spyOn(process.stderr, 'write').mockImplementation(((chunk: unknown) => {
+      said.push(String(chunk));
+      return true;
+    }) as typeof process.stderr.write);
+    const logger = new AuditLogger(path.join(dir, 'audit.log'), { decisionEventsFile: blocked });
+
+    logger.logEvent('grant', 'agent-1', 'grant://orders-db', '', 'denied', 'policy-no-binding', 1);
+    logger.logEvent('grant', 'agent-1', 'grant://orders-db', '', 'denied', 'atx-expired', 1);
+    logger.close();
+    logger.close();
+
+    expect(said).toHaveLength(2);
+    expect(said[1]).toMatch(/\b2 decision events\b/);
+  });
+
+  it('OFF: a logger built without the setting counts nothing and says nothing', () => {
+    const write = vi.spyOn(process.stderr, 'write');
+    const logger = new AuditLogger(path.join(dir, 'audit.log'));
+    logger.logEvent('grant', 'agent-1', 'grant://orders-db', '', 'denied', 'policy-no-binding', 1);
+    logger.close();
+
+    expect(logger.decisionEventCounts()).toBeNull();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('ON: a caller whose context cannot be read still gets its event, from the record alone', () => {
+    const events = path.join(dir, 'decisions.jsonl');
+    const logger = new AuditLogger(path.join(dir, 'audit.log'), { decisionEventsFile: events });
+
+    logger.logEvent('proxy', 'broker', '', '', 'denied', 'proxy-agent-credential-unreadable', 0, () => {
+      throw new Error('no context');
+    });
+
+    expect(readEvents(events).map((e) => e.attributes)).toEqual([
+      { [N.decision]: N.deny, [N.reason]: 'proxy-agent-credential-unreadable' },
+    ]);
+    expect(logger.decisionEventCounts()).toEqual({ written: 1, notWritten: 0 });
+  });
+
+  it('OFF: a logger built without the setting never calls for a decision\'s context', () => {
+    const source = vi.fn(() => ({ grant: 'grant://orders-db' }));
+    const logger = new AuditLogger(path.join(dir, 'audit.log'));
+
+    logger.logEvent('proxy', 'broker', '', '', 'denied', 'proxy-agent-credential-unreadable', 0, source);
+    logger.log({
+      timestamp: FIXED, eventType: 'grant', agentId: 'agent-1', credentialName: 'grant://orders-db',
+      policyId: '', result: 'denied', reason: 'atx-expired', latencyMs: 1,
+    }, source);
+
+    expect(source).not.toHaveBeenCalled();
+    expect(fs.readdirSync(dir).sort()).toEqual(['audit.log', 'audit.log.key', 'audit.log.pub']);
   });
 
   it('ON: a reason that is not a code is written as the marker, and its text is in no event', () => {

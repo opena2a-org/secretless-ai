@@ -331,15 +331,121 @@ describe('decision events on a broker started by startDaemon', () => {
     expectNoMarkerInEvents();
   });
 
-  it('PROXIED CALL REFUSED: an agent credential file that cannot be read is one event', async () => {
+  it('PROXIED CALL REFUSED: an agent credential file that cannot be read is one event, with the grant the URL named', async () => {
     await startBroker();
     fs.rmSync(atxFile());
 
     const res = await call('GET', '/g/orders-db/orders');
 
     expect(res.status).toBe(503);
+    // The record of this refusal holds no grant. The event does: the URL named a configured one.
+    expect(theOneEvent()).toEqual({
+      [N.decision]: N.deny,
+      [N.reason]: 'proxy-agent-credential-unreadable',
+      [N.grant]: 'grant://orders-db',
+    });
+    expect(grantRecords().map((r) => [r.reason, r.credentialName, r.policyId])).toEqual([
+      ['proxy-agent-credential-unreadable', '', ''],
+    ]);
+    expectNoMarkerInEvents();
+  });
+
+  it('PROXIED CALL REFUSED: the same refusal under a binding that names a label map carries the upstream too', async () => {
+    await startBroker();
+    fs.rmSync(atxFile());
+
+    const res = await call('POST', '/g/orders-labelled/orders', { note: marker });
+
+    expect(res.status).toBe(503);
+    expect(theOneEvent()).toEqual({
+      [N.decision]: N.deny,
+      [N.reason]: 'proxy-agent-credential-unreadable',
+      [N.grant]: 'grant://orders-labelled',
+      [N.upstream]: 'orders-api',
+    });
+    expectNoMarkerInEvents();
+  });
+
+  it('PROXIED CALL REFUSED: an unreadable credential on a grant the file does not name writes no grant', async () => {
+    await startBroker();
+    fs.rmSync(atxFile());
+
+    const res = await call('GET', `/g/${marker}/orders`);
+
+    expect(res.status).toBe(503);
     expect(theOneEvent()).toEqual({ [N.decision]: N.deny, [N.reason]: 'proxy-agent-credential-unreadable' });
     expectNoMarkerInEvents();
+  });
+
+  it.each([
+    ['expired', 'atx-expired', () => signedAtx(issuerKey, { issuedAt: isoSeconds(-7_200_000), expiresAt: isoSeconds(-3_600_000), contentHash: `sha256:${marker}` })],
+    ['signed by a key the grant file does not name', 'atx-signature-invalid', () => signedAtx(makeIssuerKey(), { contentHash: `sha256:${marker}` })],
+  ] as const)('PROXIED CALL REFUSED: a credential that is %s is refused before the policy is read, and the event still names the grant and its upstream', async (_what, code, atx) => {
+    await startBroker({}, atx());
+
+    const res = await call('POST', '/g/orders-labelled/orders', { note: marker });
+
+    expect(res.status).toBe(403);
+    expect(apiCalls).toHaveLength(0);
+    expect(theOneEvent()).toEqual({
+      [N.decision]: N.deny,
+      [N.reason]: code,
+      [N.grant]: 'grant://orders-labelled',
+      [N.upstream]: 'orders-api',
+    });
+    expectNoMarkerInEvents();
+  });
+
+  it('GRANT REFUSED: a credential refused before the policy is read names the grant and its upstream', async () => {
+    await startBroker();
+
+    const res = await call('POST', '/grant', {
+      agentId: AGENT_ID,
+      atx: signedAtx(makeIssuerKey(), { contentHash: `sha256:${marker}` }),
+      grant: 'grant://orders-labelled',
+      operation: { method: 'GET', path: '/orders', query: { customer: marker } },
+    });
+
+    expect(res.status).toBe(403);
+    const attributes = theOneEvent();
+    expect(String(attributes[N.reason]).startsWith('atx-')).toBe(true);
+    expect(attributes[N.grant]).toBe('grant://orders-labelled');
+    expect(attributes[N.upstream]).toBe('orders-api');
+    expectNoMarkerInEvents();
+  });
+
+  it('NO BROKER TOKEN: a proxied call names its grant in the URL, and the event carries it; a POST /grant does not', async () => {
+    await startBroker();
+    const wrong = { Authorization: `Bearer ${marker}`, 'X-Planted': marker };
+
+    expect((await request(socketPath(), 'GET', '/g/orders-labelled/orders', wrong)).status).toBe(401);
+    expect((await request(socketPath(), 'GET', `/g/${marker}/orders`, wrong)).status).toBe(401);
+    // The grant of a POST /grant is in its body, and the body of a call with no token is not read.
+    const body = JSON.stringify({ agentId: AGENT_ID, atx: signedAtx(issuerKey), grant: 'grant://orders-labelled', operation: { method: 'GET', path: '/orders' } });
+    expect((await request(socketPath(), 'POST', '/grant', { ...wrong, 'Content-Type': 'application/json' }, body)).status).toBe(401);
+
+    const refused = { [N.decision]: N.deny, [N.reason]: 'auth-refused-socket' };
+    expect(readEvents().map((e) => e.attributes)).toEqual([
+      { ...refused, [N.grant]: 'grant://orders-labelled', [N.upstream]: 'orders-api' },
+      refused,
+      refused,
+    ]);
+    expectNoMarkerInEvents();
+  });
+
+  it('a proxied call refused as malformed writes no record, and so no event', async () => {
+    await startBroker();
+
+    expect((await call('TRACE', '/g/orders-db/orders')).status).toBe(405);
+    expect((await call('GET', '/g/orders-db/orders?a=1&a=2')).status).toBe(400);
+    const text = await request(
+      socketPath(), 'POST', '/g/orders-db/orders',
+      { Authorization: `Bearer ${brokerToken()}`, 'Content-Type': 'text/plain' }, marker,
+    );
+    expect(text.status).toBe(415);
+
+    expect(grantRecords().filter((r) => r.result === 'denied')).toEqual([]);
+    expect(readEvents().filter((e) => e.attributes[N.decision] === N.deny)).toEqual([]);
   });
 
   it('GRANT REFUSED: a credential signed by a key the grant file does not name is one event', async () => {

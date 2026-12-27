@@ -28,6 +28,7 @@ A program that starts the broker with `startDaemon` passes the same path as `dec
 
 - The broker creates the file if it does not exist, readable and writable by you only, and appends to it. It does not rotate or empty it.
 - If the file cannot be opened for writing, the broker does not start, and the error names the file.
+- If the file stops being writable while the broker runs, the events of that time are lost: see [When an event cannot be written](#when-an-event-cannot-be-written).
 - Unset, or set to nothing, the broker builds no event and creates no file.
 - Nothing is sent anywhere. The events are lines in a file on this machine. secretless-ai has no exporter that sends them to a collector, and does not depend on an OpenTelemetry library.
 
@@ -49,8 +50,17 @@ Each line is one JSON object with three members:
 |-----------|---------------|
 | `secretless.broker.decision` | `allow` or `deny` |
 | `secretless.broker.reason` | The reason code of the audit record, such as `policy-trust-level-below-minimum`. The codes are the ones in the table below |
-| `secretless.broker.grant` | The grant, as `grant://<name>`, when the call named a grant of the grant file. Absent on a `/resolve` call and on a call that named no configured grant |
-| `secretless.broker.upstream` | The name you gave the upstream under `labelMaps` in the grant file, when the grant's binding names a label map. Absent otherwise |
+| `secretless.broker.grant` | The grant, as `grant://<name>`, when the broker read which grant the call named and the grant file holds it. See below for when it is absent |
+| `secretless.broker.upstream` | The name you gave the upstream under `labelMaps` in the grant file: the label map that grant's binding names. Present whenever the grant is present and its binding names a label map. Absent when the grant is absent, and under a binding that names no label map: a binding has no other name for its upstream |
+
+The grant and the upstream's name are read from the grant the call named, in its URL on the proxy route and in its body on `POST /grant`, and not from the check that decided. So a call refused before the grant's policy is read (an expired or revoked agent credential, an agent AIM does not know) carries the same two values as one refused or run after it. So does a proxied call the broker refuses before the grant checks start: with no broker token, with an agent credential file that cannot be read, or because the duplicate-member scanner did not load.
+
+The grant is absent, and the upstream's name with it, on:
+
+- a call that named no grant of the grant file. The name it sent is not written;
+- a `POST /grant` call refused before its body was read as JSON: with no broker token, or because the duplicate-member scanner did not load. The grant is in that body, and the broker did not read it;
+- a `/resolve` call, which names a credential and no grant;
+- a grant or a denial a program reports through `CredentialEventEmitter`, which names no grant.
 
 The audit record of the same refusal is unchanged by the setting. The event is made from that record after it is written and signed.
 
@@ -58,9 +68,11 @@ The audit record of the same refusal is unchanged by the setting. The event is m
 
 An event is built from the four values above and from nothing else. It holds no credential, no token, no header, no request or answer body, no field of an answer, no agent id, no credential name and no policy rule id. A grant name the grant file does not hold is not written. The tests plant one marker value in a credential, in headers and in bodies of a call, and then search the events file for it.
 
+The broker's signed audit log is not changed by any of this. Where an event holds a grant that the audit record of the same refusal does not (a proxied call refused with no broker token, for one), the grant is in the event only.
+
 ## Which decisions are written
 
-One event is written for each of these, and only one:
+One event is written for each of these, and only one, unless the file cannot be appended to at that moment ([below](#when-an-event-cannot-be-written)):
 
 - a grant, on `POST /grant` or on the proxy route `/g/<grant>/`, refused by any check or run;
 - a proxied call refused because the agent's credential file could not be read;
@@ -70,6 +82,19 @@ One event is written for each of these, and only one:
 - a grant or a denial a program reports through `CredentialEventEmitter`.
 
 No event is written for the broker starting or stopping, for an answer AIM gave to a lookup (the call the lookup was made for has its own event), or for the rest of a credential's life: requested, expired, revoked, rotated, leak detected.
+
+No event is written for a request the broker answers as malformed, because the audit log holds no record of one either: a method the proxy route does not serve (`405`), a body that is not JSON or repeats a member, a query that repeats a parameter (`400`), a body that is not `application/json` (`415`), and a path the broker does not serve (`404`).
+
+## When an event cannot be written
+
+An event is appended after its audit record is written and signed. If the append fails (the disk is full, the file was replaced by a directory, its permissions changed), the call is answered as it would have been, the audit record stands, and the event is lost: it is not kept and written later.
+
+The broker says so on its standard error, and counts:
+
+- one line when appending starts to fail, which begins `secretless-ai broker: a decision event could not be appended to`, names the file and gives the error's code, such as `ENOSPC`;
+- one line when appending works again, or when the broker stops, which says how many decision events were not written.
+
+A program that builds its own `AuditLogger` reads the two counts with `decisionEventCounts()`. They are not in `/status` and not in the events file. To find the decisions that have no event, read the audit log for that time: every one of them has a record there.
 
 ## The table
 
@@ -164,6 +189,7 @@ Every name an event is written with, and every reason code of the audit log. The
 
 - The proposal was not read at its source for this work. Its number, its attribute names and its values need reading there before anyone tells its authors that this broker emits their event.
 - There is no exporter. Sending the lines to a collector is a separate change.
+- An event that could not be appended is not written later, and the count of them is not in `/status`.
 - The file is not signed. The signed account of a decision is the audit log ([Run the broker: Audit log](run-broker.md#audit-log)).
 
 ## Related guides

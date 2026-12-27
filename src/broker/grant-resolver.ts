@@ -56,6 +56,7 @@ import {
   type OperationResult,
 } from './worker';
 import type { AuditLogger } from './audit';
+import type { DecisionContext } from './decision-events';
 import type { AimClient } from './aim-client';
 import { canonicalizeJson } from './jcs';
 import { GRANT_AUDIT_REASONS, type CodedAuditEntry, type GrantAuditReason } from './types';
@@ -181,6 +182,23 @@ function operationCommitment(salt: Uint8Array, canonical: string): string {
 export class GrantResolver {
   constructor(private readonly deps: GrantResolverDeps) {}
 
+  /**
+   * What a decision event may say of a call that named `grant`, besides the decision and its
+   * reason: the grant, when the policy configures it, and the name of the label map its binding
+   * names, the operator's name for the upstream. Undefined for a reference that names no
+   * configured grant, so text an agent chose is never written.
+   *
+   * Both are read from the grant reference alone, with no credential and before any check. Every
+   * record of a call that named a grant takes its context from here: the ones `resolve` writes,
+   * and the ones the server writes for a proxied call it refuses before `resolve` runs.
+   */
+  decisionContext(grant: unknown): DecisionContext | undefined {
+    const policy = this.deps.policy;
+    if (typeof grant !== 'string' || !policy.configures(grant)) return undefined;
+    const upstream = policy.labelMapNameFor(grant);
+    return upstream === undefined ? { grant } : { grant, upstream };
+  }
+
   async resolve(input: GrantResolveInput): Promise<GrantResolveOutcome> {
     const start = Date.now();
     // Until the ATX is verified the record has only the agent-supplied id, and writes it only in
@@ -200,9 +218,11 @@ export class GrantResolver {
     // The grant of the binding the policy matched, once it has matched: a step after the match
     // that throws is recorded against the binding it ran under.
     let matchedGrant = '';
-    // The label map that binding names, the operator's name for the upstream. It goes to a decision
-    // event, when the logger writes them, and never into the record.
-    let matchedUpstream: string | undefined;
+    // What a decision event says of the call besides the record: the grant it named and that
+    // grant's upstream, read from the grant reference alone. One source for every record below,
+    // so a refusal made before the policy is evaluated carries them like one made after. Only a
+    // logger that writes decision events calls it, and nothing of it goes into the record.
+    const decision = (): DecisionContext | undefined => this.decisionContext(input.grant);
     const audit = (result: 'allowed' | 'denied', reason: GrantAuditReason, policyId = '') => {
       const entry: CodedAuditEntry = {
         timestamp: new Date().toISOString(),
@@ -222,7 +242,7 @@ export class GrantResolver {
         entry.labelCounts = labelRead.labelCounts;
         entry.unlabelled = labelRead.unlabelled;
       }
-      this.deps.audit?.log(entry, matchedUpstream === undefined ? undefined : { upstream: matchedUpstream });
+      this.deps.audit?.log(entry, decision);
     };
 
     // The step in progress, recorded if it throws. Exception text can come from a provider or the
@@ -278,13 +298,11 @@ export class GrantResolver {
       failure = 'policy-error';
       const evaluation = this.deps.policy.evaluate(grantName, ctx);
       if (!evaluation.allowed || !evaluation.binding) {
-        matchedUpstream = evaluation.binding?.labelMap;
         audit('denied', policyDenial(evaluation.code), evaluation.binding?.grant ?? '');
         return DENIED;
       }
       const binding = evaluation.binding;
       matchedGrant = binding.grant;
-      matchedUpstream = binding.labelMap;
 
       // 4. Select the CPI provider and resolve a scoped credential (confined to the broker).
       failure = 'provider-error';

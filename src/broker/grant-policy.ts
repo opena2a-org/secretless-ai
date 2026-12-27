@@ -284,6 +284,16 @@ export class GrantPolicy {
   }
 
   /**
+   * The name of the label map the binding of `grant` names in `labelMap`: the operator's own
+   * name for the upstream, from the grant file. Undefined when no binding governs the grant, or
+   * its binding names no label map. A grant has one binding, so the name is known from the grant
+   * reference alone, before any check of the call.
+   */
+  labelMapNameFor(grant: string): string | undefined {
+    return this.bindings.find((b) => b.grant === grant)?.labelMap;
+  }
+
+  /**
    * Evaluate a grant name against the policy and a verified-ATX context. Default-deny.
    * `grantName` is the logical name (without the `grant://` scheme).
    */

@@ -15,11 +15,16 @@ and date; a reason code with no row fails a test. The setting is
 `decisionEventsFile` for `startDaemon`, and it is off unless set: with it off
 the broker builds no event, creates no file, and writes the same audit log.
 With it on, each record of a decision is followed by one JSON line in that
-file, made from the record: the decision, the reason code, the grant when the
-call named a configured one, and the upstream's name from the grant file when
-the binding names a label map. No credential, token, header, body, field of
-an answer or agent id is written. Nothing is sent anywhere: no exporter
-exists and no dependency was added. See
+file: the decision, the reason code, the grant when the broker read which
+grant the call named and the grant file holds it, and the name of the label
+map that grant's binding names, when it names one. The grant and that name
+are read from the grant the call named, so a call refused before the grant's
+policy is read, or refused on the proxy route before the grant checks start,
+carries them too. A `POST /grant` call refused before its body is read as
+JSON carries neither. No credential, token, header, body, field of an answer
+or agent id is written. An event that cannot be appended is lost, counted,
+and said on the broker's standard error; its audit record stands. Nothing is
+sent anywhere: no exporter exists and no dependency was added. See
 `docs/use-cases/broker-decision-events.md`.
 
 **The repository carries an inventory of every cryptographic use in its code.**

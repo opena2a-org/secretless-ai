@@ -55,6 +55,17 @@ export interface ProxyTarget {
  * A query key that appears twice is refused: an operation carries one value per key, and
  * keeping the first or the last would forward a request the agent's client did not build.
  */
+/**
+ * The grant reference a proxied call's URL names: its first path segment after the prefix, as
+ * `grant://<name>`. Read from the path alone, so a URL whose query is refused still names it.
+ */
+export function proxyGrantRef(url: string): string {
+  const mark = url.indexOf('?');
+  const afterPrefix = (mark === -1 ? url : url.slice(0, mark)).slice(PROXY_PREFIX.length);
+  const slash = afterPrefix.indexOf('/');
+  return `${GRANT_SCHEME}${slash === -1 ? afterPrefix : afterPrefix.slice(0, slash)}`;
+}
+
 export function parseProxyTarget(url: string): ProxyTarget | { error: string } {
   const mark = url.indexOf('?');
   const rawPath = mark === -1 ? url : url.slice(0, mark);
@@ -62,10 +73,9 @@ export function parseProxyTarget(url: string): ProxyTarget | { error: string } {
 
   const afterPrefix = rawPath.slice(PROXY_PREFIX.length);
   const slash = afterPrefix.indexOf('/');
-  const name = slash === -1 ? afterPrefix : afterPrefix.slice(0, slash);
   const rest = slash === -1 ? '' : afterPrefix.slice(slash + 1);
 
-  const target: ProxyTarget = { grant: `${GRANT_SCHEME}${name}`, path: `/${rest}` };
+  const target: ProxyTarget = { grant: proxyGrantRef(url), path: `/${rest}` };
 
   const pairs: Array<[string, string]> = [];
   const seen = new Set<string>();
