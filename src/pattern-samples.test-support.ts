@@ -1,7 +1,7 @@
 /**
- * One sample line for every credential pattern, of the shared package and of
- * the local list, for the tests that compare the two lists and run the samples
- * through the scan.
+ * One sample line for every credential pattern, of the shared package, of the
+ * local list and of the list added after the catalog, for the tests that
+ * compare the lists and run the samples through the scan.
  *
  * Every sample is put together when the test runs, from a prefix in pieces and
  * a body `run()` makes, so no file of this repository holds a whole value that
@@ -112,4 +112,12 @@ export const LOCAL_PATTERN_SAMPLES: Readonly<Record<string, string>> = {
   'cmd-secret-set': join('secretless-ai secret set SERVICE_', 'KEY=', run(12)),
   'secretless-bundle': join('secretless-bundle', '.v1.', run(20), '.', run(20), '.', run(40)),
   'secret-assignment': join('SERVICE_', 'PASSWORD=', run(16)),
+};
+
+/** A sample line for each pattern of `ADDED_PATTERNS` (src/added-patterns.ts), by id. */
+export const ADDED_PATTERN_SAMPLES: Readonly<Record<string, string>> = {
+  'azure-open': join('Account', 'Key=', run(86), '=='),
+  'slack-open': join('xox', 'p-', run(11, DIGITS), '-', run(11, DIGITS), '-', run(12, DIGITS), '-', run(32)),
+  'github-user-to-server': join('ghu', '_', run(36)),
+  'square-access-token': join('EA', 'AA', run(60)),
 };

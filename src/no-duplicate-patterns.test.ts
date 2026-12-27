@@ -2,20 +2,21 @@
  * No credential pattern is kept twice.
  *
  * The catalog the tool matches with is the one `@opena2a/credential-patterns`
- * exports, read when the tool starts. The patterns the package does not hold
- * are in `LOCAL_PATTERNS` (src/patterns.ts). These cases fail when a local
- * pattern repeats a pattern of the package, by id, by expression, or by
- * matching the same samples, and when a pattern of the package is not found
- * by the scan.
+ * exports, read when the tool starts, and then the credential formats its
+ * pinned version does not match, `ADDED_PATTERNS` (src/added-patterns.ts). The
+ * other patterns the package does not hold are in `LOCAL_PATTERNS`
+ * (src/patterns.ts). These cases fail when a pattern of either list repeats a
+ * pattern of the package, by id, by expression, or by matching the same
+ * samples, and when a pattern of the package is not found by the scan.
  */
 import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { CREDENTIAL_PATTERNS, LOCAL_PATTERNS } from './patterns';
+import { ADDED_PATTERNS, CREDENTIAL_PATTERNS, LOCAL_PATTERNS, SHARED_PATTERNS } from './patterns';
 import { scan } from './scan';
-import { LOCAL_PATTERN_SAMPLES, PACKAGE_PATTERN_SAMPLES } from './pattern-samples.test-support';
+import { ADDED_PATTERN_SAMPLES, LOCAL_PATTERN_SAMPLES, PACKAGE_PATTERN_SAMPLES } from './pattern-samples.test-support';
 
 type PkgModule = typeof import('@opena2a/credential-patterns', { with: { 'resolution-mode': 'import' } });
 type Pattern = { id: string; regex: RegExp };
@@ -28,6 +29,7 @@ function loadPkg(): Promise<PkgModule> {
 const ALL_SAMPLES: readonly string[] = [
   ...Object.values(PACKAGE_PATTERN_SAMPLES),
   ...Object.values(LOCAL_PATTERN_SAMPLES),
+  ...Object.values(ADDED_PATTERN_SAMPLES),
 ];
 
 /** Which of `samples` the pattern matches, as one comparable string. */
@@ -65,6 +67,14 @@ describe('no pattern is kept twice', () => {
     const pkg = await loadPkg();
     expect(LOCAL_PATTERNS.length).toBeGreaterThan(0);
     expect(duplicates(LOCAL_PATTERNS, pkg.CREDENTIAL_PATTERNS, ALL_SAMPLES)).toEqual([]);
+  });
+
+  it('no added pattern has the id, the expression or the sample set of a package pattern', async () => {
+    const pkg = await loadPkg();
+    expect(ADDED_PATTERNS.length).toBeGreaterThan(0);
+    expect(Object.keys(ADDED_PATTERN_SAMPLES).sort()).toEqual(ADDED_PATTERNS.map((p) => p.id).sort());
+    for (const p of ADDED_PATTERNS) expect(p.regex.test(ADDED_PATTERN_SAMPLES[p.id]), p.id).toBe(true);
+    expect(duplicates(ADDED_PATTERNS, pkg.CREDENTIAL_PATTERNS, ALL_SAMPLES)).toEqual([]);
   });
 
   it('the check reports a hand-kept copy of the package list, which is what src/patterns.ts held', async () => {
@@ -108,11 +118,12 @@ describe('no pattern is kept twice', () => {
 });
 
 describe('the catalog the tool uses is the package, read at run time', () => {
-  it('CREDENTIAL_PATTERNS is the package list: same order, ids, expressions and names', async () => {
+  it('CREDENTIAL_PATTERNS is the package list, same order, ids, expressions and names, then the added patterns', async () => {
     const pkg = await loadPkg();
     const shape = (p: PkgModule['CREDENTIAL_PATTERNS'][number]) =>
       ({ id: p.id, name: p.name, source: p.regex.source, flags: p.regex.flags, envPrefix: p.envPrefix, category: p.category });
-    expect(CREDENTIAL_PATTERNS.map(shape)).toEqual(pkg.CREDENTIAL_PATTERNS.map(shape));
+    expect(SHARED_PATTERNS.map(shape)).toEqual(pkg.CREDENTIAL_PATTERNS.map(shape));
+    expect(CREDENTIAL_PATTERNS.map(shape)).toEqual([...pkg.CREDENTIAL_PATTERNS, ...ADDED_PATTERNS].map(shape));
   });
 
   it('every package pattern has a sample, and its expression matches the sample', async () => {

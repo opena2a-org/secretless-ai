@@ -18,8 +18,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 // Not `CREDENTIAL_PATTERNS` of ./patterns, which reads the shared pattern
 // package as soon as it is imported: the MCP wrapper imports this file and
-// runs from a copy of dist/ that has no node_modules. The same list is read
-// here when `checkAnnotation` runs, which the wrapper never calls.
+// runs from a copy of dist/ that has no node_modules. The same patterns are
+// read here, the package when `checkAnnotation` runs, which the wrapper never
+// calls.
+import { ADDED_PATTERNS } from './added-patterns';
 import { sharedPatterns } from './shared-catalog';
 
 const ANNOTATIONS_FILE = 'secret-annotations.json';
@@ -221,7 +223,7 @@ export function checkAnnotation(update: AnnotationUpdate, value: string): string
     if (text === value || (value.length >= MIN_CONTAINED_VALUE && text.includes(value))) {
       return `${label} contains the secret's own value. Descriptions and metadata are printed by \`secret show\` and \`secret list --long\`, so the value cannot go there.`;
     }
-    const pattern = sharedPatterns().find((p) => p.regex.test(text));
+    const pattern = [...sharedPatterns(), ...ADDED_PATTERNS].find((p) => p.regex.test(text));
     if (pattern) {
       return `${label} looks like a credential (${pattern.name}). Descriptions and metadata are stored in plain text and printed; store a credential as its own secret instead.`;
     }

@@ -5023,7 +5023,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/transcript.ts:492:18",
+      "bom-ref": "crypto:src/transcript.ts:505:18",
       "name": "platform random generator",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -5040,7 +5040,7 @@
         "occurrences": [
           {
             "location": "src/transcript.ts",
-            "line": 492,
+            "line": 505,
             "offset": 18,
             "symbol": "atomicWrite",
             "additionalContext": "randomBytes"
@@ -5861,7 +5861,7 @@
         "crypto:src/session/session-state.ts:100:55",
         "crypto:src/session/touchid.ts:70:27",
         "crypto:src/telemetry-gate.ts:220:49",
-        "crypto:src/transcript.ts:492:18",
+        "crypto:src/transcript.ts:505:18",
         "crypto:src/vault-core.ts:237:10",
         "crypto:src/vault-core.ts:387:3",
         "crypto:src/vault-core.ts:423:13",
