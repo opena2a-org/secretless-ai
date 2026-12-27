@@ -266,6 +266,27 @@ describe('scan-staged placeholder disclosure (#411)', () => {
     expect(scanStagedFiles({ noIgnore: true }).placeholdersSuppressed).toBe(0);
   });
 
+  // #135: the open Azure and Slack entries match what the fixed-length entries
+  // match too. A placeholder both match is one value, counted once.
+  it('counts a placeholder the fixed-length entry and its open entry both match once (#135)', () => {
+    const azure = `${['Account', 'Key'].join('')}=${'x'.repeat(43)}=`;
+    const slackPrefix = `${['xo', 'xb'].join('')}-${'1234567890'}1-${'0987654321'}23-`;
+    const slack = `${slackPrefix}${['exam', 'ple'].join('')}${'aB3dE5gH7jK9mN1pQ'}`;
+    const longer = `${slackPrefix}${['exam', 'ple'].join('')}${'aB3dE5gH7jK9mN1pQ2rS4tU6w'}`;
+    stage({ 'a.js': `const k = "${azure}";\n` });
+    expect(scanStagedFiles({ noIgnore: true })).toMatchObject({ findings: [], placeholdersSuppressed: 1 });
+    stage({ 'a.js': `const t = "${slack}";\n` });
+    expect(scanStagedFiles({ noIgnore: true })).toMatchObject({ findings: [], placeholdersSuppressed: 1 });
+    stage({ 'a.js': `const t = "${longer}";\n` });
+    expect(scanStagedFiles({ noIgnore: true })).toMatchObject({ findings: [], placeholdersSuppressed: 1 });
+    stage({ 'a.js': `const k = "${azure}";\nconst t = "${slack}";\n`, 'b.js': `const t = "${longer}";\n` });
+    expect(scanStagedFiles({ noIgnore: true })).toMatchObject({ findings: [], placeholdersSuppressed: 3 });
+
+    const { code, err } = captureStderr(() => runScanStaged(['--no-ignore']));
+    expect(code).toBe(0);
+    expect(err).toContain('3 values looked like a placeholder and were hidden.');
+  });
+
   it('prints the hidden count and the --show-placeholders pointer on a clean pass', () => {
     stage({ 'a.js': `const token = "${PLACEHOLDER}"; // example\n` });
     const { code, err } = captureStderr(() => runScanStaged(['--no-ignore']));

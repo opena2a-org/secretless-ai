@@ -7,7 +7,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import * as crypto from 'crypto';
-import { CREDENTIAL_PATTERNS, TRANSCRIPT_LOCAL_PATTERNS, localPattern, type CredentialPattern } from './patterns';
+import { ADDED_PATTERNS, SHARED_PATTERNS, TRANSCRIPT_LOCAL_PATTERNS, localPattern, type CredentialPattern } from './patterns';
 import { redactMatches } from './redact';
 
 export interface TranscriptFinding {
@@ -308,10 +308,23 @@ export function deepScan(
  * (`LOCAL_PATTERNS` in patterns.ts), which the shared pattern package does not
  * hold. Vendor patterns and the bundle come first: a vendor-shaped value or
  * a bundle is reported under its own id.
+ *
+ * The patterns added after the shared catalog (`ADDED_PATTERNS`) come last,
+ * after the secret-named variable. Each pattern reads the string as the ones
+ * before it left it, so an added pattern run earlier would take a token out
+ * of a longer value assigned to a secret-named variable, and the span handed
+ * to `onRedacted` would be the token and then the marked remainder, neither of
+ * which is the value: a stored secret with that value was no longer found
+ * among the redacted spans. Run last, an added pattern reads only what the
+ * patterns before it kept, so every span they redact, and every stored secret
+ * `clean` and `watch` mark exposed by one, is as it was before a pattern was
+ * added. A token of an added format assigned to a secret-named variable is
+ * redacted whole as that variable's value.
  */
 const TRANSCRIPT_PATTERNS: ReadonlyArray<Pick<CredentialPattern, 'id' | 'name' | 'regex'>> = [
-  ...CREDENTIAL_PATTERNS,
+  ...SHARED_PATTERNS,
   ...TRANSCRIPT_LOCAL_PATTERNS,
+  ...ADDED_PATTERNS,
 ];
 
 function scanString(

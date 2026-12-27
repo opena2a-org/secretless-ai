@@ -5,7 +5,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
-import { CREDENTIAL_PATTERNS, CONFIG_FILES, CREDENTIAL_PREFIX_QUICK_CHECK, SOURCE_FILE_EXTENSIONS, SOURCE_SKIP_DIRS, KNOWN_EXAMPLE_KEYS, PLACEHOLDER_INDICATORS, isConfigShaped, type CredentialPattern } from './patterns';
+import { CREDENTIAL_PATTERNS, SHARED_PATTERNS, ADDED_PATTERNS, CONFIG_FILES, CREDENTIAL_PREFIX_QUICK_CHECK, SOURCE_FILE_EXTENSIONS, SOURCE_SKIP_DIRS, KNOWN_EXAMPLE_KEYS, PLACEHOLDER_INDICATORS, isConfigShaped, type CredentialPattern } from './patterns';
 import { redactMatches } from './redact';
 import { maskCredentials, markerAt, credentialUnderMarker, valueStart } from './line-mask';
 import { loadSecretlessIgnore, buildMatcher, defaultIgnoreLines, DEFAULT_IGNORE_PATTERNS, type IgnoreMatcher } from './secretlessignore';
@@ -16,6 +16,7 @@ import {
   MCP_ENV_SECRET_ID,
   MCP_ENV_SECRET_NAME,
   envFindingPreview,
+  envCountedSpans,
   envFindingsOnLine,
   homeMcpConfigPaths,
   isProjectMcpConfig,
@@ -693,6 +694,11 @@ export function findRealMatch(
     includeExamples?: boolean;
     /** Called once per match suppressed as a known example (for "N hidden" reporting). */
     onSuppressed?: () => void;
+    /**
+     * Spans of the line whose placeholder the env rule counts
+     * (`envCountedSpans`): a match of an added pattern there is not counted again.
+     */
+    countedElsewhere?: readonly LineSpan[];
   },
 ): RegExpMatchArray | null {
   // matchAll requires /g. Promote non-/g patterns so we iterate EVERY match on
@@ -704,9 +710,45 @@ export function findRealMatch(
   globalRegex.lastIndex = 0;
   for (const m of line.matchAll(globalRegex)) {
     if (opts?.includeExamples || !isKnownExample(line, m)) return m;
-    opts?.onSuppressed?.();
+    if (opts?.onSuppressed && !isCountedAlready(line, pattern, m, opts.countedElsewhere)) opts.onSuppressed();
   }
   return null;
+}
+
+/**
+ * Whether `match`, a known example an added pattern (`ADDED_PATTERNS`) matched
+ * on `line`, is a value counted already. It is one when it lies in a span of
+ * `countedElsewhere`, a placeholder in an MCP server's env that the env rule
+ * counts, or when an earlier pattern already matched it as a known example:
+ * a 44-character Azure key or a two-group Slack token is matched by its
+ * fixed-length shared entry and by the open entry added after it, and is one
+ * value. The count of hidden values is printed as a number of values, so such
+ * a match is not counted a second time. Both counters ask here: `findRealMatch`
+ * for the scanners that run the patterns one by one, and `lineMatches`.
+ *
+ * False for a pattern of the shared catalog, whose matches are counted as they
+ * were before a pattern was added: an entry added after the catalog changes no
+ * count the catalog makes. A match is the same value as an earlier one when
+ * the two share a character of the line.
+ */
+function isCountedAlready(
+  line: string,
+  pattern: CredentialPattern,
+  match: RegExpMatchArray,
+  countedElsewhere: readonly LineSpan[] = [],
+): boolean {
+  const added = ADDED_PATTERNS.findIndex((p) => p.id === pattern.id);
+  if (added === -1) return false;
+  const span = matchSpan(match);
+  if (countedElsewhere.some((s) => s.from < span.to && span.from < s.to)) return true;
+  for (const earlier of [...SHARED_PATTERNS, ...ADDED_PATTERNS.slice(0, added)]) {
+    const flags = earlier.regex.flags.includes('g') ? earlier.regex.flags : `${earlier.regex.flags}g`;
+    for (const m of line.matchAll(new RegExp(earlier.regex.source, flags))) {
+      const other = matchSpan(m);
+      if (other.from < span.to && span.from < other.to && isKnownExample(line, m)) return true;
+    }
+  }
+  return false;
 }
 
 /** A credential a finding on a line is made for: the pattern it names, and its match. */
@@ -718,6 +760,11 @@ interface LineCredential {
 /**
  * The credentials on `line` a finding is made for, one for each, in line
  * order; empty when no pattern has a real match on the line.
+ *
+ * The shared catalog (`SHARED_PATTERNS`) is run first and by itself, as
+ * described below. `ADDED_PATTERNS` are run after it: a real match of one is a
+ * finding of its own unless it starts inside a credential already found, so adding
+ * a pattern there never removes or renames a finding of the shared catalog.
  *
  * The preview (`maskCredentials`) writes one marker over a credential that two
  * patterns match parts of, named for the pattern whose span starts first: a
@@ -732,8 +779,14 @@ interface LineCredential {
  * Google API key is two findings (#471). It used to be one, for the pattern
  * first in list order, and the other credential was not reported.
  *
- * A known example is passed to `onSuppressed` once for each pattern that
- * matches it, unless a credential found on the line covers it.
+ * A known example is passed to `onSuppressed` once for each pattern of the
+ * shared catalog that matches it, unless a credential the shared catalog found
+ * on the line covers it. A finding of an added pattern takes none out of that
+ * count, also when it shares characters with one. A known example an added
+ * pattern matches is passed only when no credential found on the line covers
+ * it and it is not counted already (`isCountedAlready`): a placeholder the
+ * fixed-length `azure` or `slack` entry and its open entry both match is one
+ * hidden value.
  */
 function lineMatches(
   line: string,
@@ -741,25 +794,52 @@ function lineMatches(
 ): LineCredential[] {
   const includeExamples = opts?.includeExamples === true;
   const found: Array<LineCredential & { span: LineSpan }> = [];
-  const suppressed: LineSpan[] = [];
+  let suppressed: LineSpan[] = [];
   const overlaps = (a: LineSpan, b: LineSpan) => a.from < b.to && b.from < a.to;
-  for (const pattern of CREDENTIAL_PATTERNS) {
+  // The shared catalog first, by itself: its spans, markers and findings are
+  // the ones it gives with no added pattern in the list.
+  const accept = (m: RegExpMatchArray) => includeExamples || !isKnownExample(line, m);
+  for (const pattern of SHARED_PATTERNS) {
     const flags = pattern.regex.flags.includes('g') ? pattern.regex.flags : `${pattern.regex.flags}g`;
     for (const match of line.matchAll(new RegExp(pattern.regex.source, flags))) {
-      const marker = markerAt(line, valueStart(match));
+      const marker = markerAt(line, valueStart(match), SHARED_PATTERNS);
       const span = marker ? { from: marker.from, to: marker.to } : matchSpan(match);
-      if (!includeExamples && isKnownExample(line, match)) {
+      if (!accept(match)) {
         suppressed.push(span);
         continue;
       }
       if (found.some((f) => overlaps(f.span, span))) continue;
-      const chosen = matchUnderMarker(line, pattern, match, includeExamples) ?? { pattern, match };
+      const chosen = credentialUnderMarker(line, pattern, match, accept) ?? { pattern, match };
       found.push({ ...chosen, span });
     }
   }
-  for (const span of suppressed) {
-    if (!found.some((f) => overlaps(f.span, span))) opts?.onSuppressed?.();
+  const countSuppressed = () => {
+    for (const span of suppressed) {
+      if (!found.some((f) => overlaps(f.span, span))) opts?.onSuppressed?.();
+    }
+    suppressed = [];
+  };
+  // Counted before an added pattern can find anything.
+  countSuppressed();
+  // Then the added patterns. Each match is judged by itself, so one that is
+  // set aside takes nothing away. A real match that starts inside a credential
+  // found above is that credential, or part of it: a bot token with a longer
+  // secret is the `slack` finding made for its first 24 characters. A real
+  // match that starts clear of them is a finding of its own, also when it runs
+  // on into the start of one, which stays the finding it was.
+  for (const pattern of ADDED_PATTERNS) {
+    const flags = pattern.regex.flags.includes('g') ? pattern.regex.flags : `${pattern.regex.flags}g`;
+    for (const match of line.matchAll(new RegExp(pattern.regex.source, flags))) {
+      const span = matchSpan(match);
+      if (!accept(match)) {
+        if (!isCountedAlready(line, pattern, match, opts?.countedElsewhere)) suppressed.push(span);
+        continue;
+      }
+      if (found.some((f) => f.span.from <= span.from && span.from < f.span.to)) continue;
+      found.push({ pattern, match, span });
+    }
   }
+  countSuppressed();
   return found
     .sort((a, b) => a.span.from - b.span.from)
     .map(({ pattern, match }) => ({ pattern, match }));
@@ -796,10 +876,54 @@ function maskEnvOnLine(line: string, secrets: readonly McpEnvSecret[] | undefine
 /** A pattern with no value format: an env finding scored by it gets 0 for the pattern part. */
 const NO_VALUE_FORMAT = /(?:)/;
 
+/** The env rule's own score of an env value: its entropy and length and the file's path, with 0 for the pattern part. */
+function envRuleScore(secret: McpEnvSecret, scoredPath: string): ConfidenceBreakdown {
+  return scoreFinding({ pattern: { id: MCP_ENV_SECRET_ID, regex: NO_VALUE_FORMAT }, value: secret.value, filePath: scoredPath });
+}
+
+/**
+ * The secret of an MCP server's env, among `secrets` of the line, that `match`
+ * lies in and the env rule reports: a literal, and a placeholder when
+ * placeholders are shown. Undefined when there is none.
+ */
+function envSecretUnder(
+  match: RegExpMatchArray,
+  secrets: readonly McpEnvSecret[] | undefined,
+  showPlaceholders: boolean,
+): McpEnvSecret | undefined {
+  const span = matchSpan(match);
+  return secrets?.find((s) => (s.kind === 'literal' || showPlaceholders) && s.from < span.to && span.from < s.to);
+}
+
+/**
+ * The score of a finding `pattern` makes in the env value `secret`:
+ * `breakdown`, the score of its match, or the env rule's own score of the
+ * whole value (`envRuleScore`) where `pattern` is an added pattern
+ * (`ADDED_PATTERNS`) and that score is higher.
+ *
+ * Before the pattern was added, the value was the env rule's finding, with
+ * the env rule's score. An added pattern scores the part it matches, and a
+ * part made of few different characters scores lower than the value does. The
+ * finding keeps the higher of the two, so a value the env rule reported above
+ * a `--min-confidence` floor is not dropped below it, nor moved to a lower
+ * tier, by a part of it that has a key's shape.
+ */
+function notBelowEnvRule(
+  pattern: Pick<CredentialPattern, 'id'>,
+  breakdown: ConfidenceBreakdown,
+  secret: McpEnvSecret | undefined,
+  scoredPath: string,
+): ConfidenceBreakdown {
+  if (secret === undefined || !ADDED_PATTERNS.some((p) => p.id === pattern.id)) return breakdown;
+  const own = envRuleScore(secret, scoredPath);
+  return own.score > breakdown.score ? own : breakdown;
+}
+
 /**
  * The finding the env rule makes for a secret in a project MCP config, and
  * its confidence: under the credential pattern its value matches when it
- * matches one, scored as the pattern path scores that match, and otherwise
+ * matches one, scored as the pattern path scores that match
+ * (`notBelowEnvRule` for an added pattern), and otherwise
  * as `mcp-env-secret`, scored from the value's entropy and length and the
  * file's path with 0 for the pattern part. Its preview is built from the key
  * (`envFindingPreview`), so no character of the value reaches it. `envFix`
@@ -816,8 +940,13 @@ function envFindingFor(
 ): { finding: ScanFinding; breakdown: ConfidenceBreakdown } {
   const { secret, vendor } = found;
   const breakdown = vendor
-    ? scoreFinding({ pattern: { id: vendor.pattern.id, regex: vendor.pattern.regex }, value: vendor.match[0], filePath: scoredPath })
-    : scoreFinding({ pattern: { id: MCP_ENV_SECRET_ID, regex: NO_VALUE_FORMAT }, value: secret.value, filePath: scoredPath });
+    ? notBelowEnvRule(
+        vendor.pattern,
+        scoreFinding({ pattern: { id: vendor.pattern.id, regex: vendor.pattern.regex }, value: vendor.match[0], filePath: scoredPath }),
+        secret,
+        scoredPath,
+      )
+    : envRuleScore(secret, scoredPath);
   const patternName = vendor?.pattern.name ?? MCP_ENV_SECRET_NAME;
   const finding: ScanFinding = {
     file,
@@ -967,12 +1096,12 @@ function scanSingleFile(
       if (/process\.env\.[A-Z_]+/.test(line) && !CREDENTIAL_PREFIX_QUICK_CHECK.test(line)) continue;
       if (/os\.environ/.test(line) && !CREDENTIAL_PREFIX_QUICK_CHECK.test(line)) continue;
 
-      for (const { pattern, match } of lineMatches(line, matchOpts)) {
-        const breakdown = scoreFinding({
+      for (const { pattern, match } of lineMatches(line, { ...matchOpts, countedElsewhere: envCountedSpans(env?.get(i + 1)) })) {
+        const breakdown = notBelowEnvRule(pattern, scoreFinding({
           pattern: { id: pattern.id, regex: pattern.regex },
           value: match[0],
           filePath: name,
-        });
+        }), envSecretUnder(match, env?.get(i + 1), matchOpts.includeExamples), name);
         if (breakdown.score < minConfidence) {
           if (stats) stats.confidenceSuppressed = (stats.confidenceSuppressed ?? 0) + 1;
         } else {
@@ -1109,6 +1238,8 @@ export function scan(projectDir: string, options?: ScanOptions, stats?: ScanStat
 
   // Helper: classify a match into a `ScanFinding` with confidence + fixture flag.
   // `lineText` is the line the match is on, read only under `retainValues`.
+  // `envSecret` is the secret of an MCP server's env the match lies in, when
+  // it lies in one (`envSecretUnder`).
   function buildFinding(
     file: string,
     line: number,
@@ -1117,12 +1248,13 @@ export function scan(projectDir: string, options?: ScanOptions, stats?: ScanStat
     severity: 'critical' | 'high',
     masked: string,
     lineText: string,
+    envSecret?: McpEnvSecret,
   ): ScanFinding | null {
-    const breakdown = scoreFinding({
+    const breakdown = notBelowEnvRule(pattern, scoreFinding({
       pattern: { id: pattern.id, regex: pattern.regex },
       value: match[0],
       filePath: file,
-    });
+    }), envSecret, file);
     const at = valueStart(match);
     if (breakdown.score < minConfidence) {
       belowFloor.push({ file, line, patternId: pattern.id, at });
@@ -1299,12 +1431,13 @@ export function scan(projectDir: string, options?: ScanOptions, stats?: ScanStat
         }
 
         // One finding per credential on the line
-        for (const found of lineMatches(line, matchOpts)) {
+        for (const found of lineMatches(line, { ...matchOpts, countedElsewhere: envCountedSpans(env?.get(i + 1)) })) {
           // Mask every credential on the line in the preview, the env
           // secrets the pass found on it first, as they are written.
           const masked = maskCredentials(maskEnvOnLine(line, env?.get(i + 1)));
 
-          const finding = buildFinding(configFile, i + 1, found.pattern, found.match, 'critical', masked, line);
+          const envSecret = envSecretUnder(found.match, env?.get(i + 1), matchOpts.includeExamples);
+          const finding = buildFinding(configFile, i + 1, found.pattern, found.match, 'critical', masked, line, envSecret);
           if (finding) {
             findings.push(finding);
             reported.set(i + 1, [...(reported.get(i + 1) ?? []), matchSpan(found.match)]);

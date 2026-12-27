@@ -6,6 +6,10 @@ import { CREDENTIAL_PATTERNS, CREDENTIAL_PREFIX_QUICK_CHECK } from './patterns';
  */
 // Build test tokens dynamically to avoid triggering GitHub Push Protection
 const slackTestToken = ['xox', 'b-1234567890-1234567890-', 'abcdefghijklmnopqrstuvwx'].join('');
+const azureName = ['Account', 'Key'].join('');
+const slackUserPrefix = ['xo', 'xp'].join('');
+const githubUserPrefix = ['gh', 'u_'].join('');
+const squarePrefix = ['EA', 'AA'].join('');
 const discordBotToken = ['MTIzNDU2Nzg5MDEyMzQ1Njc4OQ', '.GabcDE.', 'abcdefghijklmnopqrstuvwxyz01234'].join('');
 
 const PATTERN_TEST_CASES: Record<string, { valid: string[]; invalid: string[] }> = {
@@ -309,6 +313,25 @@ const PATTERN_TEST_CASES: Record<string, { valid: string[]; invalid: string[] }>
   'linear': {
     valid: ['lin_api_' + 'a'.repeat(40)],
     invalid: ['lin_api_short', 'lin_api_' + 'a'.repeat(5)],
+  },
+
+  // Added after the shared catalog (#135); lengths are swept in
+  // vendor-length-sweep.test.ts.
+  'azure-open': {
+    valid: [azureName + '=' + 'a'.repeat(86) + '==', azureName + '=' + 'a'.repeat(43) + '='],
+    invalid: [azureName + '=' + 'a'.repeat(42) + '=', azureName + '=' + 'a'.repeat(86)],
+  },
+  'slack-open': {
+    valid: [slackUserPrefix + '-1234567890-1234567890-1234567890-' + 'a'.repeat(32), slackTestToken + 'yz'],
+    invalid: [slackUserPrefix + '-1234567890-1234567890-1234567890-' + 'a'.repeat(23), slackUserPrefix + '-short'],
+  },
+  'github-user-to-server': {
+    valid: [githubUserPrefix + 'a'.repeat(36), githubUserPrefix + 'a'.repeat(120)],
+    invalid: [githubUserPrefix + 'a'.repeat(35), githubUserPrefix],
+  },
+  'square-access-token': {
+    valid: ['"' + squarePrefix + 'a'.repeat(60) + '"', 'Bearer ' + squarePrefix + 'a'.repeat(96)],
+    invalid: [squarePrefix + 'a'.repeat(59), 'b' + squarePrefix + 'a'.repeat(60)],
   },
 };
 

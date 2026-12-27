@@ -33,7 +33,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { CREDENTIAL_PATTERNS, type CredentialPattern } from '../patterns';
+import { CREDENTIAL_PATTERNS, SHARED_PATTERNS, type CredentialPattern } from '../patterns';
 // A cycle, read only at call time: scan.ts imports this module, and this
 // module calls scan.ts's value rules, so there is one copy of them.
 import { isKnownExample } from '../scan';
@@ -328,14 +328,15 @@ function globalRegexOf(pattern: CredentialPattern): RegExp {
  * not a known example (any match, with `includeExamples`), and that match; or
  * undefined. A value with one is vendor-shaped and is reported under that
  * pattern's name. A value longer than a line `scan` runs the patterns on is
- * not run.
+ * not run. With `patterns`, only those are run.
  */
 export function vendorMatchOf(
   value: string,
   includeExamples = false,
+  patterns: readonly CredentialPattern[] = CREDENTIAL_PATTERNS,
 ): { pattern: CredentialPattern; match: RegExpExecArray } | undefined {
   if (value.length > PATTERN_INPUT_MAX) return undefined;
-  for (const pattern of CREDENTIAL_PATTERNS) {
+  for (const pattern of patterns) {
     const regex = globalRegexOf(pattern);
     regex.lastIndex = 0;
     let match: RegExpExecArray | null;
@@ -401,12 +402,34 @@ export interface LineSpan {
 }
 
 /**
+ * Whether the env rule counts `secret` as a hidden placeholder: a placeholder
+ * no pattern of the shared catalog matches. One the shared catalog matches is
+ * counted where the pattern path reads it. One only an added pattern
+ * (`ADDED_PATTERNS`) matches is counted here, as it was before that pattern
+ * was added, because the pattern path does not read every line and stops some
+ * at the first credential; it leaves the value out of its own count
+ * (`envCountedSpans`).
+ */
+function countedByEnvRule(secret: McpEnvSecret): boolean {
+  return secret.kind === 'placeholder' && vendorMatchOf(secret.value, true, SHARED_PATTERNS) === undefined;
+}
+
+/**
+ * Where on their line the placeholders lie that the env rule counts, for the
+ * pattern path to pass over in its count (`countedElsewhere` of
+ * `findRealMatch`), so each is counted once.
+ */
+export function envCountedSpans(secrets: readonly McpEnvSecret[] | undefined): LineSpan[] {
+  return (secrets ?? []).filter(countedByEnvRule).map(({ from, to }) => ({ from, to }));
+}
+
+/**
  * The findings the env rule makes on one line: for each name, the first
  * secret in text order whose value is reported, one finding per line and
  * name. A literal is reported; a
  * placeholder only with `showPlaceholders`, and otherwise passed to
- * `onSuppressed` when no credential pattern matches it (a value one matches
- * is counted where the pattern path reads it). A secret whose token the
+ * `onSuppressed` when this rule is the one that counts it
+ * (`countedByEnvRule`). A secret whose token the
  * pattern path's finding on the line covers (`covered`) is that finding, and
  * is not reported again. `covered` is that finding's span, or the spans of
  * the pattern path's findings on the line when it made more than one.
@@ -419,7 +442,7 @@ export function envFindingsOnLine(
   const byName = new Map<string, EnvLineFinding>();
   for (const secret of secrets) {
     if (secret.kind === 'placeholder' && !options.showPlaceholders) {
-      if (vendorMatchOf(secret.value, true) === undefined) options.onSuppressed?.();
+      if (countedByEnvRule(secret)) options.onSuppressed?.();
       continue;
     }
     const spans: readonly LineSpan[] = covered === undefined ? [] : 'from' in covered ? [covered] : covered;
