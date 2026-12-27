@@ -479,6 +479,101 @@ describe('the Keychain refusal "User interaction is not allowed" names the remot
     });
   });
 
+  describe('`secret list --all-profiles`', () => {
+    const savedHome = process.env.HOME;
+    // Two profiles on the Keychain and one that cannot be opened at all.
+    const openProfile = (profile: string) => {
+      if (profile === 'shut') throw new Error('store of shut is locked');
+      return createStore();
+    };
+
+    beforeEach(() => {
+      process.env.HOME = homeDir;
+      fs.mkdirSync(path.join(homeDir, '.secretless-ai'), { recursive: true });
+      fs.writeFileSync(path.join(homeDir, '.secretless-ai', 'config.json'), JSON.stringify({
+        backend: 'keychain',
+        profiles: { home: { backend: 'keychain' }, shut: { backend: 'local' }, work: { backend: 'keychain' } },
+      }));
+    });
+    afterEach(() => {
+      if (savedHome === undefined) delete process.env.HOME;
+      else process.env.HOME = savedHome;
+    });
+
+    it('asks the Keychain for no value: every call names an entry without -w or -g', async () => {
+      index(['secret/ALPHA', 'secret/BRAVO']);
+      standIn.set({ refuse: [], defaultKeychain: null });
+      const { text, exit } = await printed(() => runSecret(['list', '--all-profiles'], { openProfile }));
+      expect(exit).toBe(1); // profile `shut` cannot be opened
+      expect(text).toContain('Profile home (keychain backend): 2 secret(s)\n    ALPHA\n    BRAVO\n');
+      expect(text).toContain('Profile work (keychain backend): 2 secret(s)\n    ALPHA\n    BRAVO\n');
+      expect(text).not.toContain('entry NOT READ');
+      const calls = standIn.calls();
+      expect(calls.length).toBe(4);
+      for (const argv of calls) {
+        expect(argv[0]).toBe('find-generic-password');
+        expect(argv).not.toContain('-w');
+        expect(argv).not.toContain('-g');
+        expect(argv).not.toContain('-i');
+      }
+    });
+
+    it.each([
+      { signIn: 'a remote sign-in', remote: true },
+      { signIn: 'no remote sign-in', remote: false },
+    ])('in $signIn goes on past a refused entry, names it, gives the one text once, and exits 1 with the count', async ({ remote }) => {
+      if (remote) process.env.SSH_CONNECTION = '192.0.2.10 50000 192.0.2.20 22';
+      index(['secret/ALPHA', 'secret/BRAVO', 'secret/CHARLIE']);
+      standIn.set({ refuse: ['secret/BRAVO'], defaultKeychain: null });
+      const { text, exit } = await printed(() => runSecret(['list', '--all-profiles'], { openProfile }));
+      expect(exit).toBe(1);
+      // The entries on either side of the refused one are listed, in both profiles.
+      for (const profile of ['home', 'work']) {
+        expect(text).toContain(`Profile ${profile} (keychain backend): 2 secret(s), 1 entry NOT READ\n    ALPHA\n    CHARLIE\n    NOT READ: BRAVO\n`);
+      }
+      // The profile that could not be opened is still named, as before.
+      expect(text).toContain('Profile shut (local backend): NOT READ: store of shut is locked');
+      // The count, and the cause with the unlock command, once for the one store.
+      expect(text).toContain('2 entries marked NOT READ could not be read, so this list is incomplete.');
+      expect(text).toContain('Error: Could not read 1 entry from the keychain-macos store:');
+      const advice = keychainRefusalAdvice({ remote });
+      expect(text.split(advice).length - 1).toBe(1);
+      expect(text.includes(REMOTE_SIGN_IN_CAUSE)).toBe(remote);
+      expect(text.includes(LOCAL_CAUSE)).toBe(!remote);
+      expect(text.split('\n').map((line) => line.trim())).toContain(UNLOCK_LOGIN);
+      // Every entry was asked in each profile: the listing did not stop at the second.
+      expect(standIn.calls().filter((argv) => argv[0] === 'find-generic-password').map((argv) => argv[argv.indexOf('-a') + 1]))
+        .toEqual(['secret/ALPHA', 'secret/BRAVO', 'secret/CHARLIE', 'secret/ALPHA', 'secret/BRAVO', 'secret/CHARLIE']);
+      for (const argv of standIn.calls()) expect(argv).not.toContain('-w');
+    });
+
+    it('--json names the entries not read in their profile, and has no notRead field where all were read', async () => {
+      index(['secret/ALPHA', 'secret/BRAVO']);
+      standIn.set({ refuse: ['secret/ALPHA'], defaultKeychain: null });
+      const logged: string[] = [];
+      const errors: string[] = [];
+      const log = vi.spyOn(console, 'log').mockImplementation((line: unknown) => { logged.push(String(line)); });
+      const error = vi.spyOn(console, 'error').mockImplementation((line: unknown) => { errors.push(String(line)); });
+      let exit: number;
+      try {
+        exit = await runSecret(['list', '--all-profiles', '--json'], { openProfile });
+      } finally {
+        log.mockRestore();
+        error.mockRestore();
+      }
+      expect(exit).toBe(1);
+      const parsed = JSON.parse(logged.join('\n')) as { profiles: Array<{ name: string; secrets: string[] | null; notRead?: string[]; error: string | null }> };
+      expect(parsed.profiles.map((p) => [p.name, p.secrets, p.notRead])).toEqual([
+        ['home', ['BRAVO'], ['ALPHA']],
+        ['shut', null, undefined],
+        ['work', ['BRAVO'], ['ALPHA']],
+      ]);
+      expect(Object.keys(parsed.profiles[1])).toEqual(['name', 'backend', 'selected', 'count', 'secrets', 'error']);
+      // The reason goes to stderr, so stdout stays one JSON document.
+      expect(errors.join('\n')).toContain(keychainRefusalAdvice({ remote: false }));
+    });
+  });
+
   /**
    * SECRETLESS_OS_KEYCHAIN=off refuses the store as a whole. It is not one
    * entry that could not be read: `secret list` prints that refusal as `run`

@@ -4,6 +4,7 @@ import { SecretStore, isSettableSecretName, isValidSecretName, notSettableReason
 import { detectAgentRuntime, planShellHook, writeShellHook, SHELL_HOOK_MARKER } from '../env';
 import type { InstallShellHookOptions } from '../env';
 import { CLI, CLI_BARE, formatCommandError } from './utils';
+import { KeychainInteractionRefusedError } from '../backends/keychain-refusal';
 import { escapeForDisplay, escapePathForDisplay, hasDisplayHazard } from '../display-safe';
 import { describeSecretShape } from '../secret-value';
 import { isEmptyUpdate } from '../secret-annotations';
@@ -253,6 +254,13 @@ function settable(name: string): FixNames {
  * `secret list --all-profiles` (#181): the names each profile's store holds,
  * whichever profile is selected. A store that cannot be read is named with
  * the reason, the others are still listed, and the exit is 1.
+ *
+ * Each store is asked as `secret list` asks its own (`listSecretNames`): no
+ * value is handed back where the backend lists names alone, and one entry
+ * the store would not answer for does not hide the rest of its profile. The
+ * names that were read are listed, the entry is named NOT READ under them,
+ * and the store's reason is printed after the profiles, once for each store:
+ * for a Keychain refusal, the cause and the command that unlocks it.
  */
 async function listAllProfiles(open: OpenProfileStore, json: boolean): Promise<number> {
   const config = readProfiles();
@@ -263,22 +271,34 @@ async function listAllProfiles(open: OpenProfileStore, json: boolean): Promise<n
   } catch {
     // A selection that cannot be resolved marks none; every profile is listed.
   }
-  const rows: Array<{ profile: string; backend: string | null; selected: boolean; secrets: string[] | null; error: string | null }> = [];
+  const rows: Array<{ profile: string; backend: string | null; selected: boolean; secrets: string[] | null; unread: UnreadSecret[]; error: string | null }> = [];
+  // What is printed after the profiles: the reason a store gave. Two profiles
+  // on one store give the same text, and it is printed once.
+  const reasons: string[] = [];
+  const addReason = (text: string) => { if (!reasons.includes(text)) reasons.push(text); };
   for (const profile of names) {
     const spec = config.profiles[profile];
-    const row = { profile, backend: spec?.backend ?? null, selected: profile === selected, secrets: null as string[] | null, error: null as string | null };
+    const row = { profile, backend: spec?.backend ?? null, selected: profile === selected, secrets: null as string[] | null, unread: [] as UnreadSecret[], error: null as string | null };
     if (!spec) {
       row.error = `it ${config.invalid[profile]}`;
     } else {
       try {
-        row.secrets = await open(profile).listSecrets();
+        const store = open(profile);
+        const listing = await store.listSecretNames();
+        row.secrets = listing.names;
+        row.unread = listing.unread;
+        if (listing.unread.length > 0) addReason(unreadEntriesMessage(listing.unread, store.backendName));
       } catch (err) {
         row.error = firstLine(err);
+        // A Keychain that refused the whole listing: the row keeps the first
+        // line, and the cause and the unlock command follow the profiles.
+        if (err instanceof KeychainInteractionRefusedError) addReason(`\n${err.advice}\n`);
       }
     }
     rows.push(row);
   }
-  const failed = rows.some((r) => r.error !== null);
+  const unreadCount = rows.reduce((n, r) => n + r.unread.length, 0);
+  const failed = rows.some((r) => r.error !== null) || unreadCount > 0;
 
   if (json) {
     console.log(JSON.stringify({
@@ -289,9 +309,13 @@ async function listAllProfiles(open: OpenProfileStore, json: boolean): Promise<n
         selected: r.selected,
         count: r.secrets === null ? null : r.secrets.length,
         secrets: r.secrets,
+        // Present only when an entry could not be read, so the output of a
+        // listing that read everything is what it was.
+        ...(r.unread.length > 0 ? { notRead: r.unread.map((entry) => entry.name) } : {}),
         error: r.error,
       })),
     }, null, 2));
+    for (const reason of reasons) console.error(reason);
     return failed ? 1 : 0;
   }
 
@@ -303,19 +327,25 @@ async function listAllProfiles(open: OpenProfileStore, json: boolean): Promise<n
   console.log();
   for (const r of rows) {
     const label = `Profile ${r.profile}${r.backend ? ` (${r.backend} backend${r.selected ? ', selected' : ''})` : ''}`;
+    const notRead = r.unread.length === 0 ? '' : `, ${r.unread.length} ${r.unread.length === 1 ? 'entry' : 'entries'} NOT READ`;
     if (r.error !== null) {
       console.log(`  ${label}: NOT READ: ${escapeForDisplay(r.error)}`);
-    } else if (r.secrets!.length === 0) {
+    } else if (r.secrets!.length === 0 && r.unread.length === 0) {
       console.log(`  ${label}: no secrets stored`);
     } else {
-      console.log(`  ${label}: ${r.secrets!.length} secret(s)`);
+      console.log(`  ${label}: ${r.secrets!.length} secret(s)${notRead}`);
       for (const n of r.secrets!) console.log(`    ${escapeForDisplay(n)}`);
+      for (const entry of r.unread) console.log(`    NOT READ: ${escapeForDisplay(entry.name)}`);
     }
     console.log();
   }
   console.log('  Names only; values are never printed.');
-  if (failed) console.log('  A profile marked NOT READ was not listed, so this list is incomplete.');
+  if (rows.some((r) => r.error !== null)) console.log('  A profile marked NOT READ was not listed, so this list is incomplete.');
+  if (unreadCount > 0) {
+    console.log(`  ${unreadCount} ${unreadCount === 1 ? 'entry' : 'entries'} marked NOT READ could not be read, so this list is incomplete.`);
+  }
   console.log();
+  for (const reason of reasons) console.error(reason);
   return failed ? 1 : 0;
 }
 
