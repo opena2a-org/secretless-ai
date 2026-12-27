@@ -46,7 +46,7 @@ Finding a credential does not set the exit of a dry run, so the exit is not a ve
 
 - No profile defined, and the file names a backend this version does not implement: exit 1, and a `Fix:` line under `Not checked:` gives `secretless-ai backend set local`.
 - No profile defined, and the store could not be read for another reason, such as a local store that cannot be decrypted: exit 0. Only the `Not checked:` line and the `Reason:` line under it tell a script that the comparison was not made.
-- A profile defined, and the configured store or a profile's store could not be read, for either reason above or because this version cannot use the profile: exit 1, and a `Not compared:` line on standard error names each such store. There is no `Fix:` line here, even when the file names a backend this version does not implement: the `Reason:` line names that backend, and the line under it is `Verify: secretless-ai secret list --profile NAME`.
+- A profile defined, and the configured store or a profile's store could not be read, for either reason above or because this version cannot use the profile: exit 1, and a `Not compared:` line on standard error names each such store. There is no `Fix:` line here, even when the file names a backend this version does not implement: the `Reason:` line names that backend, and the `Verify:` line under it gives `secretless-ai secret list --profile NAME`.
 
 A profile is defined when the `profiles` key of that file holds an entry, whether or not this version can use it, or holds something other than an object or `null`, such as a list; an empty object and `null` define none.
 
