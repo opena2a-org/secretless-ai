@@ -17,6 +17,7 @@ import { BindingHomeIdError, ensureBindingHomeId, readBindingHomeId } from './bi
 import { moveConfigBackup, readConfigBackup, rewriteServerMaps, type ServerMapSecrets } from './rewrite';
 import { compareVersions, isVersion, packageVersionAbove, readWrapperVersion } from './wrapper-version';
 import { screenMcpEnvVars } from '../nanomind';
+import { SHARED_PATTERNS } from '../patterns';
 import { readWrapperArgv, withWrapperBinding, wrapperFlag } from '../argv';
 import { resolveBackendType } from '../backends/config';
 import type { SelectableBackendType } from '../backends/config';
@@ -643,8 +644,11 @@ export async function protectMcp(options: ProtectOptions): Promise<ProtectResult
           continue;
         }
 
-        // Screen non-secret env vars for prompt injection (if @nanomind/guard available)
-        const injectionFindings = screenMcpEnvVars(classified.nonSecrets);
+        // Screen non-secret env vars for prompt injection (if @nanomind/guard
+        // available). A value only an added pattern (`ADDED_PATTERNS`) makes a
+        // secret is moved below and is screened too: its text gets the warning
+        // it gets without the token in it.
+        const injectionFindings = screenMcpEnvVars(classifyEnvLiterals(server.env, SHARED_PATTERNS).nonSecrets);
         for (const finding of injectionFindings) {
           result.injectionWarnings.push({
             client: config.client,

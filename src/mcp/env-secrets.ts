@@ -73,10 +73,15 @@ export function envValueKind(value: string): EnvValueKind {
 
 /**
  * The kind of secret an env entry holds: undefined when `classifyEnvVars` does
- * not call it a secret, or when its value is empty or an expansion.
+ * not call it a secret, or when its value is empty or an expansion. With
+ * `patterns`, `classifyEnvVars` reads only those.
  */
-export function envSecretKind(key: string, value: string): EnvSecretKind | undefined {
-  const { secrets } = classifyEnvVars({ [key]: value });
+export function envSecretKind(
+  key: string,
+  value: string,
+  patterns: readonly CredentialPattern[] = CREDENTIAL_PATTERNS,
+): EnvSecretKind | undefined {
+  const { secrets } = classifyEnvVars({ [key]: value }, patterns);
   if (!Object.prototype.hasOwnProperty.call(secrets, key)) return undefined;
   const kind = envValueKind(value);
   return kind === 'literal' || kind === 'placeholder' ? kind : undefined;
@@ -87,16 +92,19 @@ export function envSecretKind(key: string, value: string): EnvSecretKind | undef
  * literal, which `mcp-status` counts and `protect-mcp` moves into the
  * backend; `nonSecrets`, every other entry (an empty value, an expansion, a
  * placeholder, and a key `classifyEnvVars` does not call a secret), which
- * stays in the env.
+ * stays in the env. With `patterns`, `classifyEnvVars` reads only those.
  */
-export function classifyEnvLiterals(env: Record<string, string>): {
+export function classifyEnvLiterals(
+  env: Record<string, string>,
+  patterns: readonly CredentialPattern[] = CREDENTIAL_PATTERNS,
+): {
   secrets: Record<string, string>;
   nonSecrets: Record<string, string>;
 } {
   const secrets: Record<string, string> = {};
   const nonSecrets: Record<string, string> = {};
   for (const [key, value] of Object.entries(env)) {
-    if (envSecretKind(key, value) === 'literal') secrets[key] = value;
+    if (envSecretKind(key, value, patterns) === 'literal') secrets[key] = value;
     else nonSecrets[key] = value;
   }
   return { secrets, nonSecrets };

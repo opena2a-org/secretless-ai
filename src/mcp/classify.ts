@@ -1,4 +1,4 @@
-import { CREDENTIAL_PATTERNS } from '../patterns';
+import { CREDENTIAL_PATTERNS, type CredentialPattern } from '../patterns';
 
 export interface ClassifiedEnv {
   secrets: Record<string, string>;
@@ -75,12 +75,9 @@ const URI_WITH_PASSWORD_RE = /^[a-z][a-z0-9+.-]*:\/\/[^:]+:[^@]+@/i;
 /** Max env var value length to test against URI regex (prevents ReDoS). */
 const MAX_URI_CHECK_LEN = 4096;
 
-/**
- * Check whether a value matches any of the 49 credential patterns
- * from the shared patterns module.
- */
-function valueMatchesCredentialPattern(value: string): boolean {
-  for (const pattern of CREDENTIAL_PATTERNS) {
+/** Check whether a value matches any of `patterns`. */
+function valueMatchesCredentialPattern(value: string, patterns: readonly CredentialPattern[]): boolean {
+  for (const pattern of patterns) {
     if (pattern.regex.test(value)) {
       return true;
     }
@@ -106,8 +103,13 @@ function hasSuffix(key: string, suffixes: string[]): boolean {
  * 4. Value matches credential pattern -> secret
  * 5. Non-secret suffix (but URI with embedded password -> secret)
  * 6. Default -> non-secret
+ *
+ * With `patterns`, step 4 reads only those.
  */
-export function classifyEnvVars(env: Record<string, string>): ClassifiedEnv {
+export function classifyEnvVars(
+  env: Record<string, string>,
+  patterns: readonly CredentialPattern[] = CREDENTIAL_PATTERNS,
+): ClassifiedEnv {
   const secrets: Record<string, string> = {};
   const nonSecrets: Record<string, string> = {};
 
@@ -131,7 +133,7 @@ export function classifyEnvVars(env: Record<string, string>): ClassifiedEnv {
     }
 
     // 4. Value matches credential pattern -> secret
-    if (valueMatchesCredentialPattern(value)) {
+    if (valueMatchesCredentialPattern(value, patterns)) {
       secrets[key] = value;
       continue;
     }
