@@ -230,6 +230,99 @@ describe('GrantPolicy: a floor this build cannot rank is refused at load', () =>
 });
 
 /**
+ * The decision an unknown floor ends in, with the floor as the binding's only fault.
+ *
+ * The cells above stop at the throw. These follow it to the answer an agent gets. Each starts
+ * from a binding that loads and GRANTS the agent in hand once the floor is taken out, so the
+ * floor is the one thing between that agent and the grant; then puts the unknown level in and
+ * asks the same question. A refused list loads nothing, so what answers is a policy holding no
+ * binding for the grant, and that is default deny.
+ *
+ * Three agents, because the old rank-0 floor failed differently for each: it admitted an agent
+ * presenting any level this build ranks (nothing is below 0), and at the time it admitted one
+ * presenting no level at all. The agent at L3 is the cell that fails if rank 0 comes back.
+ */
+describe('GrantPolicy: a binding whose only fault is an unknown OASB level grants nothing', () => {
+  /** BINDING with the floor taken out of its match: every other predicate, and nothing else. */
+  function withoutFloor(): Record<string, unknown> {
+    const b = binding() as { match: Record<string, unknown> };
+    delete b.match.oasbLevel;
+    return b;
+  }
+
+  /** The same binding with `level` as its floor: the one member the two differ in. */
+  function withFloor(level: string): Record<string, unknown> {
+    const b = withoutFloor() as { match: Record<string, unknown> };
+    b.match.oasbLevel = level;
+    return b;
+  }
+
+  /**
+   * Load `bindings` and decide `orders-db` for `ctx` with what the load left: the policy when it
+   * loads, and a policy holding no binding when it is refused, with the refusal beside it.
+   */
+  function decide(bindings: unknown[], ctx: ResolutionContext) {
+    let policy: GrantPolicy;
+    let refusal: string | undefined;
+    try {
+      policy = new GrantPolicy(bindings);
+    } catch (e) {
+      refusal = e instanceof Error ? e.message : String(e);
+      policy = new GrantPolicy();
+    }
+    return { refusal, size: policy.size, decision: policy.evaluate('orders-db', ctx) };
+  }
+
+  const AGENTS: Array<[string, ResolutionContext]> = [
+    ['no OASB level', NO_OASB],
+    ['L1, the lowest level this build ranks', { ...CTX, oasbLevel: 'L1' }],
+    ['L3, the highest level this build ranks', { ...CTX, oasbLevel: 'L3' }],
+  ];
+
+  for (const [who, ctx] of AGENTS) {
+    it(`grants an agent presenting ${who} once the floor is taken out`, () => {
+      // The control every cell below leans on: without it, a denial there could come from any
+      // other predicate of the binding and prove nothing about the floor.
+      const { refusal, decision } = decide([withoutFloor()], ctx);
+      expect(refusal).toBeUndefined();
+      expect(decision.allowed).toBe(true);
+    });
+
+    for (const level of ['L4', 'l3', 'high', '>=L4']) {
+      it(`refuses the floor ${JSON.stringify(level)} at load and denies an agent presenting ${who}`, () => {
+        const { refusal, size, decision } = decide([withFloor(level)], ctx);
+
+        // Refused at load, on this member and by this guard.
+        expect(refusal).toContain(`Grant binding "grant://orders-db": match.oasbLevel "${level}" names a level this build cannot rank`);
+        // Nothing of the refused binding was kept, and the agent is denied for want of one.
+        expect(size).toBe(0);
+        expect(decision.allowed).toBe(false);
+        expect(decision.code).toBe('policy-no-binding');
+      });
+    }
+  }
+
+  it('grants the same agent when the floor is a level this build ranks and the agent meets it', () => {
+    // The absence direction for the floor itself: the member is not what is refused, an
+    // unknown level in it is.
+    const { refusal, decision } = decide([withFloor('>=L3')], { ...CTX, oasbLevel: 'L3' });
+    expect(refusal).toBeUndefined();
+    expect(decision.allowed).toBe(true);
+  });
+
+  it('loads no binding of a list in which one names an unknown level', () => {
+    // A clean binding beside the refused one is not kept on its own: the list loads whole or
+    // not at all, so the grant it would have served is denied too.
+    const other = withFloor('L4');
+    other.grant = 'grant://payroll-db';
+    const { refusal, size, decision } = decide([withoutFloor(), other], CTX);
+    expect(refusal).toContain('Grant binding "grant://payroll-db": match.oasbLevel "L4"');
+    expect(size).toBe(0);
+    expect(decision.allowed).toBe(false);
+  });
+});
+
+/**
  * The level an agent presents.
  *
  * This side cannot be refused at load — it arrives at request time inside the credential — so it
