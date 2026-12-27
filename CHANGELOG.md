@@ -116,9 +116,13 @@ test runs the page's commands.** The page gives exit 1 for "credentials found"
 and shows `clean --dry-run --path ./transcripts` under that line without the
 exit of a dry run. Finding a credential does not set it: the exit is 1 when a
 transcript file or directory could not be opened, when a symbolic link was not
-followed, and when a credential was found and the stored secrets could not be
-read to compare it with, and it is 0 otherwise for a `--path` it reads. The
-page now says so, and says what a run leaves unread at exit 0: a line longer
+followed, and it is 0 otherwise for a `--path` it reads, but for a credential
+that was found and could not be compared with the stored secrets. A `Not
+checked:` line says that each time, and the exit is 1 only when the config
+names a backend this version does not implement, or defines a profile and any
+store could not be read; with no profile defined and a store unread for
+another reason, such as a local store that cannot be decrypted, it stays 0.
+The page now says so, and says what a run leaves unread at exit 0: a line longer
 than 51,200 characters, which `Not read:` lists, and, listed nowhere, a
 `.jsonl` line that is not valid JSON, the value of a metadata field such as
 `signature`, and a `tool-results` directory.
