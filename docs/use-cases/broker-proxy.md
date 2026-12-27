@@ -417,6 +417,116 @@ The broker withholds every value whose field has no label, and every value whose
 
 A label is given to a field, not to what a value says. A value the upstream puts inside free text of an allowed field is not seen by labels: it is served with that field. If an API writes a customer's address into a `status` text that the map labels `public`, the agent reads it. Member names are part of the structure and are served too, so an API that keeps data in member names shows those names to the agent. A label map says what an API's fields are for. It does not inspect what is in them.
 
+## Put a guard on what enters and what leaves
+
+A field list and a label map decide by where a value sits in an answer. Neither reads what a value says, so a sensitive value inside free text of an allowed field is served with that field. A binding can name a guard beside them. A guard reads the text itself, in both directions:
+
+- **Outbound**, the agent's request: its path, its query and its body, before a token is asked for and before anything is sent to the API.
+- **Inbound**, the API's answer, after the field list or the labels have been applied and before the answer is returned to the agent.
+
+A binding with no `guard` is served as before, and nothing is read by a guard.
+
+```json
+{
+  "guards": {
+    "compliance": { "command": ["/usr/local/bin/scan-texts", "--json"], "timeoutMs": 2000 }
+  },
+  "bindings": [
+    {
+      "grant": "grant://orders-guarded",
+      "match": { "trustClass": "orders:read", "minTrustLevel": 3, "oasbLevel": ">=L2" },
+      "resolve": {
+        "mode": "exchange",
+        "providerId": "orders-idp",
+        "scope": "orders.read",
+        "audience": "https://api.orders.example",
+        "ttlSeconds": 300
+      },
+      "guard": { "name": "credential-patterns", "outbound": "refuse" }
+    }
+  ]
+}
+```
+
+The other sections of the grant file are as in step 3. `guard.name` is the guard, and `guard.outbound` is what a match in the agent's request comes to. Both are required.
+
+No output block in this section was captured from a run of the CLI. What it describes is held by the tests in `src/broker/proxy-guard.test.ts`, which start a broker from a grant file and plant a value in each direction.
+
+### The two guards
+
+| Guard | What it is | What it matches |
+|-------|------------|-----------------|
+| `credential-patterns` | Built in. It is not written under `guards` | The credential patterns `secretless-ai scan` reads, from `@opena2a/credential-patterns`, and two of this tool's own: the bundle `export` writes, and a value assigned to a variable whose name says it is a secret (`secret-assignment`). A class is a pattern's id |
+| A name under `guards` | A local command you name: the program by its absolute path, then its arguments | Whatever the command's own rules describe. A class is a word the command gives |
+
+A guard sees what one of its rules describes and nothing else. A value no rule describes passes it. `credential-patterns` has no rule for a name, an address or a date of birth.
+
+### What a match comes to
+
+- **Inbound**, a match is replaced in place by `stand-in:guard:<class>`, and the rest of the text around it is kept. A number that matches is replaced whole. The answer is then returned.
+- **Outbound**, the binding chooses. With `"outbound": "replace"` the request is sent with `stand-in:guard:<class>` in place of the match. With `"outbound": "refuse"` the request is not sent, no token is asked for, and the agent receives `403 {"error":"denied","reason":"guard-outbound-refused"}`.
+- A match in the path is refused under either choice, because a path with a stand-in in it names another resource.
+- The path is read twice when it carries percent-encoding: as written, and percent-decoded once, the way the API decodes it. So `SERVICE_TOKEN%3D<value>` in a path segment is read as `SERVICE_TOKEN=<value>`, and a match in either reading is a match in the path. A query written inside an operation's path is also read with `+` as a space. The path is still forwarded as written. The query of a proxied call is decoded before the guard reads it.
+- Member names are read as well as values.
+
+### A guard that cannot read is a refusal
+
+A guard that fails, that takes longer than its time bound, or that is handed something it cannot read whole has not read the text. The call is refused and nothing crosses. The agent receives `403 {"error":"denied","reason":"<code>"}` with one of these codes, and the audit record holds the same code:
+
+| Code | When |
+|------|------|
+| `guard-outbound-refused` | The guard matched in the request, and the binding refuses on a match or the match is in the path |
+| `guard-outbound-failed`, `guard-inbound-failed` | The guard threw, the command exited with an error, or its answer was not a list of findings inside the text it was handed |
+| `guard-outbound-timed-out`, `guard-inbound-timed-out` | The guard took longer than its time bound. A command is ended then |
+| `guard-outbound-unreadable`, `guard-inbound-unreadable` | The request or the answer is not something the guard can read whole: it is past 1 MiB of text or 128 levels deep, the path does not percent-decode (a `%` with no two hexadecimal digits after it, or encoded bytes that are not UTF-8), the API said it encoded its answer (`Content-Encoding`), the bytes of the answer are not UTF-8, or two member names would be the same once a match in each is replaced |
+
+A refusal on the inbound side comes after the API ran the operation. None of its answer is returned.
+
+### How each kind of body is read
+
+- **Chunked and split bodies.** The broker reads the whole request body, and the whole answer of the API, before it does anything with either. The guard is handed the complete text, so a value split across two chunks is read as one value.
+- **Streamed answers.** The proxy route does not stream. An answer reaches the agent only after it has ended and has been read.
+- **Compressed request bodies.** A request body that is compressed is not JSON as sent, and is refused with a 400 before any grant is read, with or without a guard.
+- **Compressed answers.** The broker asks the API for no encoding. An answer that states a `Content-Encoding` is not decoded, and under a binding with a guard it is refused as `guard-inbound-unreadable`.
+- **Answers that are not UTF-8.** Under a binding with a guard the bytes of an answer are decoded as strict UTF-8. Bytes that are not UTF-8 are refused as `guard-inbound-unreadable`: compressed bytes with no `Content-Encoding` beside them (a gzip answer never is UTF-8), or binary. A binding with no guard is served such an answer as before, with a replacement character where a byte could not be decoded.
+- **Text answers.** An answer that is not JSON is read as one text.
+
+### A command as the guard
+
+A command guard is started once for each direction of a call that holds text to read, with no shell. It is given the `PATH` of the broker and no other environment variable. `timeoutMs` is its time bound, from 50 to 10000 milliseconds, and 2000 when omitted.
+
+The broker writes one JSON object to the command's standard input:
+
+```json
+{ "version": 1, "direction": "inbound", "texts": ["first text", "second text"] }
+```
+
+The command writes one JSON object to its standard output and exits with status 0:
+
+```json
+{ "findings": [{ "text": 1, "start": 0, "end": 6, "class": "date-of-birth" }] }
+```
+
+`text` is the index of a text, and `start` and `end` are offsets into it in UTF-16 code units, as a JavaScript string counts them. A class is a lowercase letter followed by lowercase letters, digits and hyphens, 48 characters at most. A scanner with another output format needs a small wrapper that speaks this one.
+
+The broker opens no connection for a guard. `credential-patterns` runs in the broker's process, and a command is handed the texts and nothing else. What a command you name does with them is that command's own.
+
+### What the audit log holds for a guard
+
+Under a binding with a guard, the `grant` record holds one member for each direction the guard read:
+
+```
+"guardOutbound":{"replaced":{},"refused":{},"faults":0},"guardInbound":{"replaced":{"secret-assignment":1},"refused":{},"faults":0}
+```
+
+| Member | It holds |
+|--------|----------|
+| `replaced` | For each class, how many matches were replaced by a stand-in |
+| `refused` | For each class, how many matches the request was refused for |
+| `faults` | `1` when the guard failed, ran out of time or could not read the text, and `0` otherwise. A fault is not counted as a match |
+
+The record holds counts and class names. It holds no matched value, no stand-in and no member name. A record under a binding with no guard has neither member.
+
 ## What the broker does with a call
 
 How a call to `http://127.0.0.1:19421/g/<grant>/<path>` becomes the request the API receives:
@@ -433,7 +543,7 @@ How a call to `http://127.0.0.1:19421/g/<grant>/<path>` becomes the request the 
 
 What the broker adds: the request's headers are built by the broker. They are `Authorization` with the scoped token from the identity provider (`<token type> <token>`, as the provider issued it), `Accept: application/json`, and `Content-Type: application/json` with `Content-Length` when there is a body.
 
-What comes back: the API's status and body, with none of the API's headers. A body the broker could read as JSON comes back as `application/json`, any other as `text/plain`. Streamed and binary responses are not supported. A 403 the API itself answers comes back with the API's body. Under a binding with `fields`, the body is the API's JSON with stand-ins for every value the list does not name ([Let the agent read only some fields](#let-the-agent-read-only-some-fields)).
+What comes back: the API's status and body, with none of the API's headers. A body the broker could read as JSON comes back as `application/json`, any other as `text/plain`. Streamed and binary responses are not supported. A 403 the API itself answers comes back with the API's body. Under a binding with `fields`, the body is the API's JSON with stand-ins for every value the list does not name ([Let the agent read only some fields](#let-the-agent-read-only-some-fields)). Under a binding with a `guard`, the request and the answer are read by the guard first ([Put a guard on what enters and what leaves](#put-a-guard-on-what-enters-and-what-leaves)).
 
 The credential file is read again on every call, so a renewed credential written to the same path is used without a restart.
 
@@ -443,6 +553,7 @@ The credential file is read again on every call, so a renewed credential written
 |-----------------|------|----------|
 | `401 {"error":"Unauthorized"}` | No broker token, or a wrong one | Yes, with no token |
 | `403 {"error":"denied"}` | The grant file does not name the grant, the credential does not verify, the binding's `match` fails, the path would leave the `audience`, the identity provider refuses the exchange, or the binding lists `fields` and the API's answer is not JSON the broker can read. The reason is in the audit log | Yes, for a grant the file names and for one it does not, both with an unsigned credential, and for a CSV answer under a binding with `fields` |
+| `403 {"error":"denied","reason":"guard-..."}` | The binding names a guard, and the guard matched in the request under a binding that refuses on a match, or could not read the request or the answer ([A guard that cannot read is a refusal](#a-guard-that-cannot-read-is-a-refusal)) | No |
 | `404 {"error":"Not found"}` | The broker was started without `--agent-atx` or without a grant file | Yes, without a grant file |
 | `405 {"error":"Method not allowed"}`, with an `Allow` header | Any method but the five above | Yes, for `OPTIONS` |
 | `400` with the reason | A query parameter given twice, a body that is not JSON, or a body that repeats a member | Yes, for a repeated parameter and a repeated member |

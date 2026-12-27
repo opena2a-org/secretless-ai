@@ -36,7 +36,7 @@ import { AimClient } from './aim-client';
 import { lookUpScope } from '../scope';
 import { parseJsonRefusingDuplicates } from './strict-json';
 import { parsedAgentId, unparsed } from './parsed-form';
-import type { GrantResolver, GrantResolveInput } from './grant-resolver';
+import type { GrantResolver, GrantResolveInput, TypedDenial } from './grant-resolver';
 import type { AgentOperation, OperationResult } from './worker';
 import {
   PROXY_METHODS, PROXY_PREFIX, isJsonContentType, parseProxyTarget, proxyGrantRef, readAgentCredential,
@@ -668,8 +668,9 @@ export class BrokerServer {
         // Only the operation result crosses back — never the token or any backend detail.
         this.sendJson(res, 200, { result: outcome.result });
       } else {
-        // Uniform opaque denial. Diagnostic detail is in the audit log, not here.
-        this.sendJson(res, 403, { error: 'denied' });
+        // Uniform opaque denial. Diagnostic detail is in the audit log, not here. A refusal by
+        // the binding's guard alone carries a reason.
+        this.sendJson(res, 403, deniedAnswer(outcome.denial));
       }
     }).catch(() => {
       this.sendJson(res, 400, { error: 'Failed to read request body' });
@@ -782,7 +783,7 @@ export class BrokerServer {
         this.sendDownstreamResult(res, outcome.result);
       } else {
         // Uniform opaque denial, as on /grant. Diagnostic detail is in the audit log, not here.
-        this.sendJson(res, 403, { error: 'denied' });
+        this.sendJson(res, 403, deniedAnswer(outcome.denial));
       }
     } catch {
       // Nothing above is expected to throw. The text of what did is written nowhere.
@@ -896,6 +897,14 @@ export class BrokerServer {
       });
     });
   }
+}
+
+/**
+ * The body of a denied grant: `{ "error": "denied" }`, and beside it `reason` when the binding's
+ * guard refused, the one denial with a code an agent can read.
+ */
+function deniedAnswer(denial: TypedDenial): { error: 'denied'; reason?: string } {
+  return denial.reason === undefined ? { error: 'denied' } : { error: 'denied', reason: denial.reason };
 }
 
 /** Validate a parsed resolve request body. */
