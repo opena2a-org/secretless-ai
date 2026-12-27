@@ -46,6 +46,8 @@ Expected output:
 
 `--from` names the store your secrets were kept in until now. With no backend set before, that is `keychain` on macOS, as here.
 
+`backend set` exits 1, and your current backend stays as it was, when the `op` CLI is not installed or not signed in.
+
 ### HashiCorp Vault
 
 ```bash
@@ -54,12 +56,17 @@ export VAULT_TOKEN=<your-token>
 npx secretless-ai backend set vault
 ```
 
+`backend set` exits 1 and changes nothing when `VAULT_ADDR` or `VAULT_TOKEN` is not set.
+
 ### GCP Secret Manager
 
 ```bash
 gcloud auth application-default login
 npx secretless-ai backend set gcp-sm
 ```
+
+`backend set` exits 1 and changes nothing when it finds neither the login the first line
+creates nor `GOOGLE_APPLICATION_CREDENTIALS`.
 
 The project comes from the first of: a `gcp.projectId: <project-id>` line in
 the repository's `.secretless` (see Step 4), `gcp.projectId` in
@@ -235,6 +242,10 @@ Expected output:
   All secrets protected.
 ```
 
+`verify` exits 1 when the developer's shell sets none of the credential variables it knows,
+even with every secret in the backend, and when it finds a credential value in a file AI
+tools read.
+
 ## Onboarding checklist
 
 For new team members, the workflow is:
@@ -246,6 +257,10 @@ npm run protect          # configures AI tool protections
 npx secretless-ai setup  # prompts for missing secrets
 npx secretless-ai verify # confirms everything works
 ```
+
+`verify` exits 1 in a shell that sets none of the credential variables it knows. That is
+usual when the secrets reach commands through `run`; the line `AI context: clean` is the
+one to look for.
 
 Four commands after cloning. No `.env` files to copy from Slack. No credentials in the repo.
 

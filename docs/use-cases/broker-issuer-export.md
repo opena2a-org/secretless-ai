@@ -64,7 +64,7 @@ The exit code is 0. That, and the `Publish each file at its URL` list, is how yo
 | `--grant-file <path>` | The grant file. Default `~/.secretless-ai/broker-grants.json`. |
 | `--no-previous` | Leave the previous key out of the key set. See [If the old key may have been exposed](#if-the-old-key-may-have-been-exposed). |
 
-The grant file is loaded as `broker start` loads it, so a file `broker start` refuses, the export refuses too. Loading it has the same side effects as a start. If the assertion key does not exist yet, the export creates it and its `.pub.json` beside it, and the report has one more line under `Previous key:`:
+The grant file is loaded as `broker start` loads it, so a file `broker start` refuses, the export refuses too. With no grant file at the path, or one it refuses, `broker issuer export` exits 1 and writes neither file ([Refusals](#refusals)). Loading it has the same side effects as a start. If the assertion key does not exist yet, the export creates it and its `.pub.json` beside it, and the report has one more line under `Previous key:`:
 
 ```
                  This run created the current key. No verifier has seen it before.
@@ -155,7 +155,7 @@ The broker keeps one previous key so that assertions already signed with it stil
 
    ```
 
-   The key set now holds two keys, `broker-key-2` first and `broker-key-1` after it.
+   The key set now holds two keys, `broker-key-2` first and `broker-key-1` after it. The export exits 1 and writes neither file if the grant file is missing, or if the key changed and `assertion.keyId` did not.
 4. Publish both files again.
 
 The overlap is 24 hours from `retiredAt`. An assertion lives at most 12 hours (the longest `ttlSeconds` a binding may have), so every assertion the old key signed has expired before the old key leaves the key set.
@@ -208,6 +208,8 @@ npx secretless-ai broker issuer export --out ./issuer-site --no-previous
       https://broker.example.com/.well-known/jwks.json
 
 ```
+
+Like every export, it exits 1 and writes neither file when there is no grant file at the path.
 
 The key set holds the current key alone. Once you publish it, an assertion the old key signed stops verifying. The previous key file is kept; `--no-previous` changes only what is exported.
 

@@ -44,6 +44,8 @@ Expected output:
 
 `--from` names the store your secrets were kept in until now. With no backend set before, that is `keychain` on macOS, as here.
 
+`backend set vault` exits 1, and your backend stays as it was, when `VAULT_ADDR` or `VAULT_TOKEN` is not set.
+
 Confirm the CLI sees it:
 
 ```bash
@@ -65,6 +67,8 @@ npx secretless-ai run --only GITHUB_TOKEN -- sh -c 'printf "Authorization: Beare
 ```
 
 `--from-clipboard` reads the token you copied, so it is never on a command line or in shell history; without it, `secret set` asks for the value with input hidden, or reads it from a pipe. The token is injected into the environment of `sh`, and `printf` is a shell builtin, so it reaches curl on stdin (`-H @-`). Passing it as `-H "Authorization: Bearer $GITHUB_TOKEN"` would put it on curl's command line, where `ps` shows it to every local process; `run` refuses that shape unless `--allow-argv` is given.
+
+`secret set` exits 1 and stores nothing when `--from-clipboard` finds no clipboard tool or no text to read. `run --only` exits 1 and does not start the command when the store holds no `GITHUB_TOKEN`.
 
 The credential is stored in Vault under `<mount>/secret/GITHUB_TOKEN`. Default mount is `secret`, so full Vault path is `secret/secret/GITHUB_TOKEN`. Read it back with stock Vault tooling to confirm:
 
@@ -105,6 +109,8 @@ npx secretless-ai run --only GITHUB_TOKEN -- sh -c 'printf "Authorization: Beare
 ```
 
 The child process gets `$GITHUB_TOKEN`. The parent shell does not. The child's output is not masked: a command that prints the secret shows it to whoever ran it, an AI assistant included.
+
+`run --only` exits 1, and starts nothing, when the backend holds no secret of that name. Otherwise it exits with the command's own code.
 
 `vault exec` (Tier 2) does not read this backend. It reads the separate Identity Vault (`~/.aim/vault`), which `vault register` fills, so a secret stored with `secret set` gives `Vault resolution denied: Namespace "<name>" not found` there. [Two separate stores](run-broker.md#storage-two-separate-stores) says which command reads which store.
 

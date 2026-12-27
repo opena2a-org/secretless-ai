@@ -81,7 +81,7 @@ Non-secret environment variables (URLs, project IDs, region identifiers) are lef
 npx secretless-ai verify
 ```
 
-`verify` reads the project-level MCP configs among the files it checks, and fails while one of them holds a credential value. It does not list MCP servers, and it does not read the Claude Desktop config in your home directory: Step 3 does. Its output is shown in [Protect my credentials](protect-my-credentials.md#step-2-verify-protection).
+`verify` reads the project-level MCP configs among the files it checks, and exits 1 while one of them holds a credential value. It also exits 1 when your shell sets none of the credential variables it knows, which says nothing about your MCP configs. It does not list MCP servers, and it does not read the Claude Desktop config in your home directory: Step 3 does. Its output is shown in [Protect my credentials](protect-my-credentials.md#step-2-verify-protection).
 
 ## Step 3: Check MCP status
 
@@ -122,6 +122,8 @@ npx secretless-ai protect-mcp --backend keychain
 npx secretless-ai protect-mcp --backend vault
 npx secretless-ai protect-mcp --backend gcp-sm
 ```
+
+`protect-mcp` exits 1, moves nothing and names the fix when it cannot reach the backend: `1password` needs the `op` CLI signed in, `vault` needs `VAULT_ADDR` and `VAULT_TOKEN`, and `gcp-sm` needs Application Default Credentials or `GOOGLE_APPLICATION_CREDENTIALS`.
 
 On the `gcp-sm` backend, each secret of a server is a secret in the GCP project named after its client, server and env name: `GITHUB_TOKEN` of the `github` server in Cursor is `mcp--cursor--github--GITHUB__TOKEN`. Letters and digits are kept, `_` is written `__`, and each UTF-8 byte of any other character is written as `_` and two hex digits, so `-` is `_2D`. The secret carries the label `secretless-ai=store-key`, and the wrapper gives a server only the labelled secrets under its own client and server name, never another secret in the project. `protect-mcp` adds a version only to a secret that carries the label, so it never writes to a secret of that name that it did not create; it stops and prints the `gcloud` command that shows that secret. A server protected on `gcp-sm` by secretless-ai 0.23.0 or earlier is protected again with `npx secretless-ai mcp-unprotect`, then `npx secretless-ai protect-mcp --backend gcp-sm`.
 

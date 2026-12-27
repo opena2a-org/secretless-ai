@@ -45,6 +45,8 @@ One exchange provider and one binding that resolves through it are added to the 
 npx secretless-ai broker connect orders-idp --token-endpoint https://idp.example.com/token --grant grant://orders-db --trust-class orders:read --scope orders.read --audience https://api.example.com --ttl 300
 ```
 
+`broker connect` adds to a grant file and creates none: without the file from step 2 it exits 2 and writes nothing. That file is `~/.secretless-ai/broker-grants.json` unless `--grant-file <path>` names another.
+
 Every option and refusal: [Add a provider and its binding to the grant file](broker-connect.md).
 
 ### 4. Register the broker's public key with the provider
@@ -64,6 +66,8 @@ The broker exchanges an assertion at your real token endpoint and makes one `GET
 ```bash
 npx secretless-ai broker check orders-idp --path /orders
 ```
+
+Without a grant file that holds the provider, `broker check` exits 2 before any request; on a `failed:` line it exits 1.
 
 Each `failed:` line and the step that fixes it: [Check an exchange provider before you rely on it](broker-check.md).
 
