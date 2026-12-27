@@ -101,6 +101,11 @@ const KNOWN_DEFECTS: { command: string; defect: string; case: string }[] = [
   },
   {
     command: 'npx secretless-ai clean --dry-run --path ./transcripts',
+    defect: 'The name of a field in a .jsonl line is skipped without a `Not read:` line, so over a credential written as one the run prints `Transcripts are clean` at exit 0.',
+    case: 'a credential as the name of a field',
+  },
+  {
+    command: 'npx secretless-ai clean --dry-run --path ./transcripts',
     defect: 'With a profile defined, a configured backend this version does not implement gets a `Verify:` line that gives `secretless-ai secret list --profile NAME`, which does not read that store, and no `Fix:` line; with no profile its `Fix:` line gives `secretless-ai backend set local`.',
     case: 'a configured backend this version does not implement, with a profile on the local backend',
   },
@@ -192,6 +197,10 @@ interface DryRunCase {
 
 const FOUND_ONE = /Found:\s+1 credential\(s\) in 1 file\(s\)/;
 const withKey = (value: string): string => transcriptLine(`the key is ${value}`);
+/** A line over the length cap that holds `value`. */
+const longLine = (value: string): string => transcriptLine(`the key is ${value} ${'x'.repeat(MAX_LINE_SIZE)}`);
+/** A line whose tool result is an object that has `value` as the name of a field. */
+const asFieldName = (value: string): string => transcriptLine('nothing here', { toolUseResult: { owners: { [value]: 'ci' } } });
 
 /** Under HOME: a file where the local backend keeps its store, of bytes no key of it decrypts. */
 const UNDECRYPTABLE_STORE = { '.secretless-ai/store/secrets.enc': 'not a store '.repeat(8) };
@@ -227,8 +236,33 @@ const DRY_RUN_CASES: DryRunCase[] = [
     omits: [/Found:/, /Transcripts are clean/],
     page: [
       'Exit 0 does not say that every line was read',
-      `a line longer than ${LINE_CAP} characters is not scanned, and is listed under \`Not read:\` with its file and line number without changing the exit`,
+      `a line longer than ${LINE_CAP} characters is not scanned, without changing the exit`,
+      '`Not read:` gives the number of such lines and the number of files that hold them',
     ],
+  },
+  {
+    name: 'eleven lines over the length cap in one file',
+    lay: (dirs, value) => write(dirs.project, { 'transcripts/session.jsonl': longLine(value).repeat(11) }),
+    exit: 0,
+    prints: [
+      new RegExp(`Not read: 11 lines longer than ${MAX_LINE_SIZE} characters in 1 file, `),
+      /session\.jsonl {2}lines 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, … and 1 more\n/,
+    ],
+    omits: [/Found:/, /Transcripts are clean/, /more files/],
+    page: ['It then lists at most ten of those files, each with at most ten of its line numbers', "`… and N more` at the end of a file's line numbers"],
+  },
+  {
+    name: 'a line over the length cap in each of eleven files',
+    lay: (dirs, value) => write(dirs.project, Object.fromEntries(
+      Array.from({ length: 11 }, (_, i) => [`transcripts/long-${i}.jsonl`, longLine(value)]),
+    )),
+    exit: 0,
+    prints: [
+      // Ten files and the count of the rest, with nothing between them.
+      new RegExp(`Not read: 11 lines longer than ${MAX_LINE_SIZE} characters in 11 files, [^\\n]*\\n(?:[^\\n]*long-\\d+\\.jsonl {2}line 1\\n){10} +… and 1 more files\\n`),
+    ],
+    omits: [/Found:/, /Transcripts are clean/],
+    page: ['It then lists at most ten of those files, each with at most ten of its line numbers', '`… and N more files` under the tenth file, count what is not listed'],
   },
   {
     name: 'a credential on a line over the length cap beside one on a line that is read',
@@ -247,7 +281,19 @@ const DRY_RUN_CASES: DryRunCase[] = [
     exit: 0,
     prints: [/No credentials found\. Transcripts are clean\./],
     omits: [/Found:/, /Not read:/],
-    page: ['a line of a `.jsonl` file that is not valid JSON is not scanned and is not listed'],
+    page: [
+      'More is left unread without changing the exit, and no line of the output says so',
+      'a line of a `.jsonl` file that is not valid JSON is not scanned and is not listed',
+      'When a transcript was read, no credential was found and `Not read:` lists nothing, the run prints `No credentials found. Transcripts are clean.` over all of these.',
+    ],
+  },
+  {
+    name: 'a credential as the name of a field',
+    lay: (dirs, value) => write(dirs.project, { 'transcripts/session.jsonl': asFieldName(value) }),
+    exit: 0,
+    prints: [/No credentials found\. Transcripts are clean\./],
+    omits: [/Found:/, /Not read:/],
+    page: ['Only the string values of a JSON line are scanned, so the name of a field is not scanned and is not listed'],
   },
   {
     name: 'a credential in a metadata field',
@@ -267,6 +313,33 @@ const DRY_RUN_CASES: DryRunCase[] = [
     prints: [/Scanned: 1 files/, /No credentials found\. Transcripts are clean\./],
     omits: [/Found:/, /Not read:/],
     page: ['a directory named `tool-results` is not entered and is not listed'],
+  },
+  {
+    name: 'a file that is not a transcript beside one that is',
+    lay: (dirs, value) => write(dirs.project, {
+      'transcripts/session.jsonl': transcriptLine('nothing here'),
+      'transcripts/notes.txt': `the key is ${value}\n`,
+    }),
+    exit: 0,
+    prints: [/Scanned: 1 files/, /No credentials found\. Transcripts are clean\./],
+    omits: [/Found:/, /Not read:/],
+    page: ['a file that is neither a `.jsonl` transcript nor a `session-memory/summary.md` is not opened and is not listed'],
+  },
+  {
+    name: 'everything a run leaves unread at exit 0, beside a credential on a line that is read',
+    lay: (dirs, value) => write(dirs.project, {
+      'transcripts/session.jsonl': [
+        withKey(value), longLine(value), withKey(value).replace(/\}\n$/, '\n'),
+        transcriptLine('nothing here', { signature: value }), asFieldName(value),
+      ].join(''),
+      'transcripts/tool-results/output.jsonl': withKey(value),
+      'transcripts/notes.txt': `the key is ${value}\n`,
+    }),
+    exit: 0,
+    // Of the six left unread, the `Not read:` lines give the one over the length cap.
+    prints: [FOUND_ONE, new RegExp(`Not read: 1 line longer than ${MAX_LINE_SIZE} characters in 1 file, `), /session\.jsonl {2}line 2\n/],
+    omits: [/not known to be clean/, /tool-results/, /notes\.txt/, /Line [2-5]:/],
+    page: ['The output does not show a script everything the `Found:` count leaves out: the `Not read:` lines are for lines over that length, for files and directories that could not be opened and for symbolic links that were not followed, and for nothing in the paragraph above.'],
   },
   {
     name: 'a credential beside a transcript file that cannot be opened',
@@ -796,6 +869,11 @@ describe.skipIf(process.platform === 'win32')('running the commands of docs/scan
       // Exit 0 is given over lines, fields and directories the run did not read.
       expect(prose).not.toMatch(/the exit says the transcripts were read/);
       expect(prose).not.toMatch(/exits 0, as a dry run that finds none does:/);
+    });
+
+    it('does not say the `Not read:` lines give all that the count leaves out', () => {
+      expect(prose).not.toMatch(/`Not read:` lines beside the exit for what the count leaves out/);
+      expect(prose).not.toMatch(/is listed under `Not read:` with its file and line number/);
     });
 
     describe('a credential found beside each state of the stored secrets', () => {

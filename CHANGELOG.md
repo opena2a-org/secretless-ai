@@ -128,10 +128,11 @@ with no profile defined: with one, the `Verify:` line of the run gives
 printed on standard error, also for a backend this version does not implement. A profile is defined when the
 `profiles` key holds an entry, usable or not, or something other than an
 object or `null`.
-The page now says so, and says what a run leaves unread at exit 0: a line longer
-than 51,200 characters, which `Not read:` lists, and, listed nowhere, a
-`.jsonl` line that is not valid JSON, the value of a metadata field such as
-`signature`, and a `tool-results` directory.
+The page now says so, and says what a run leaves unread at exit 0. A line
+longer than 51,200 characters is counted under `Not read:`, which lists at most
+ten files and ten line numbers of each. Listed nowhere are a `.jsonl` line that
+is not valid JSON, the name of a field, the value of a metadata field such as
+`signature`, a `tool-results` directory, and a file that is not a transcript.
 `src/docs-scanning-commands.test.ts` runs every
 `secretless-ai` line of the page's shell fences against the built CLI, each in
 an empty project and in one holding a planted credential, and fails on an exit
@@ -140,8 +141,10 @@ holds the page's words to the exit and the output it met. For the stored
 secrets it picks no case: it runs each of three states of the configured store
 with each of seven states of the `profiles` key, with a credential and with
 none, and fails on a pair that no item of the page's list states, or that two
-do. Two known defects, not mended here: `clean` prints `Transcripts are clean`
+do. Three known defects, not mended here: `clean` prints `Transcripts are clean`
 at exit 0 over a `.jsonl` line that is not valid JSON, which it did not scan;
+it prints the same over a credential that is the name of a field, which it did
+not scan either;
 and with a profile defined, a configured backend this version does not
 implement gets the `Verify:` line above, which does not read that store, where
 the same config without a profile gets the `Fix:` line. No command, flag, exit
