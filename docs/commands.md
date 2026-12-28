@@ -10,11 +10,12 @@ npx secretless-ai scan
 
 `scan` reads the project's source files, key files and the config files it recognizes by name, and exits 1 when it finds a credential. [What a directory scan opens](scanning.md#what-a-directory-scan-opens) names the files it reads, and [Triage helpers](#triage-helpers) lists the flags that narrow a scan.
 
-Three more flags change what `scan` reads:
+Four more flags change what `scan` reads or shows:
 
 - `scan --history` scans shell history for credentials instead of files.
 - `scan --include-tests` includes test files in the source scan. Without it, a directory scan lists each one as `test file (--include-tests)`.
 - `scan --max-file-size <size>` sets the per-file size cap, such as `20mb` or `500kb`. A file over the cap is reported as skipped for size.
+- `scan --show-placeholders` shows the values hidden as placeholders. Without it, a scan counts them on a `looked like a placeholder` line and exits by the rest; with it, each one is a finding and the scan exits 1.
 
 ## MCP server protection
 
@@ -99,16 +100,31 @@ When `NAME` is not in the store, `run` exits 1 and does not start `cmd`. It also
 
 The calling shell keeps its own variables in every case. [The captured run](captures/run-only.txt) shows each case with three stored test secrets and one exported variable that is not stored; for the first point, the shell exports the named secret as an empty variable. The run prints whether each name is set, never a value.
 
+`run` takes two more flags:
+
+- `run --allow-argv -- cmd` starts `cmd` even when a secret value is on its command line, where process listings (`ps`) show it.
+- `run --profile <name> -- cmd` reads the secrets of that [profile](glossary.md#profile), a named store. A profile that is not defined is refused with exit 1, and `cmd` is not started.
+
 ## Flags of the other commands
 
-Every command answers `--help` with its own flags and runs nothing; a subcommand answers with the help of its command. Each line below says what one flag does, for the flags that no section above describes, and neither [Scan coverage and exit codes](scanning.md), [Store and use secrets](managing-secrets.md) nor [How it works](how-it-works.md) does.
+Every command answers `--help` with its own flags and runs nothing; a subcommand answers with the help of its command. Each line below says what one flag does. [Scan coverage and exit codes](scanning.md), [Store and use secrets](managing-secrets.md) and [How it works](how-it-works.md) say more about some of them.
 
 - `--version`, given in place of a command, prints the version.
 - `init --no-watch` leaves the transcript watcher as it is, without asking to install it.
 - `verify --all` lists every known env var, not only the summary.
+- `scan-staged --no-ignore` disables `.secretlessignore` and the default-ignore list.
+- `scan-staged --allow-skipped` reports staged content that was not scanned without failing on it. A secret found in what was scanned still exits 1.
+- `clean --last` cleans only the most recent session of each project.
+- `clean-history --dry-run` previews without modifying: it writes nothing, and counts the files that would change and the lines that would be redacted.
+- `env --profile <name>` exports the secrets of that [profile](glossary.md#profile). A profile that is not defined is refused with exit 1.
 - `doctor --fix` applies the shell profile fixes `doctor` finds. It does not change the git credential files `doctor` reports.
 - `import --detect` finds the `.env` files in the current directory and imports them.
+- `import <bundle> --force` replaces the names already in this machine's store. It applies to a bundle only, not to a `.env` file.
+- `setup --backend <type>` checks or stores in that backend instead of the configured one: `local`, `keychain`, `1password`, `vault` or `gcp-sm`. Another type is refused with exit 2.
+- `secret set <NAME> --no-shell-hook` leaves the shell profile as it is, without asking to add the hook.
+- `secret set <NAME> --from-clipboard --keep-clipboard` leaves the value in the clipboard instead of clearing it once it is stored.
 - `secret list --all-profiles` lists the names each profile holds, and exits 1 when a profile cannot be read.
+- `secret list --profile <name>` uses the store of that profile. The other `secret` subcommands take the flag too.
 - `secret sync --manifest <file>` copies the required names of that `.secretless` file.
 - `watch start --dir <path>` and `watch install --dir <path>` watch that directory besides the default. The flag is repeatable.
 - `hook --check-only` is the session check, for a PreToolUse hook to run. It prints nothing and exits 0 while the session is warm, or was never warmed.
@@ -122,18 +138,20 @@ Every command answers `--help` with its own flags and runs nothing; a subcommand
 
 `broker start` takes these:
 
-- `--port <port>` sets the HTTP port (default 19421).
-- `--grant-file <path>` names the grant file, which turns on `POST /grant`. `broker check`, `broker connect` and `broker issuer export` take it too.
-- `--agent-atx <path>` names the agent credential file, which turns on `/g/<grant>/`.
-- `--policy-file <path>` names the policy file, which turns on `POST /resolve`.
-- `--no-resolve` keeps `POST /resolve` off: the default policy file is not read.
-- `--aim-url <url>` is the AIM server URL for identity verification.
-- `--aim-token` is the bearer token for AIM auth. Prefer the `SECRETLESS_AIM_TOKEN` environment variable: a flag value shows in `ps` and in shell history.
+- `broker start --port <port>` sets the HTTP port (default 19421).
+- `broker start --grant-file <path>` names the grant file, which turns on `POST /grant`. `broker check`, `broker connect` and `broker issuer export` take `--grant-file <path>` too, for the grant file they read or change.
+- `broker start --agent-atx <path>` names the agent credential file, which turns on `/g/<grant>/`.
+- `broker start --policy-file <path>` names the policy file, which turns on `POST /resolve`.
+- `broker start --no-resolve` keeps `POST /resolve` off: the default policy file is not read.
+- `broker start --aim-url <url>` gives the AIM server URL for identity verification.
+- `--aim-token` gives `broker start` the bearer token for AIM auth. Prefer the `SECRETLESS_AIM_TOKEN` environment variable: a flag value shows in `ps` and in shell history.
 
 The other `broker` subcommands take these:
 
 - `broker try --replay-refusal` replays the refusal of the stand-in token endpoint.
-- `broker check <id> --grant <grant://name>` names the grant to check, when the provider has several. On `broker connect`, `--grant` names the grant the new binding is for.
+- `broker check <id> --grant <grant://name>` names the grant to check, when the provider has several.
+- `broker check <id> --path <path>` gives the path of the audience the GET is made on (default `/`).
+- `broker connect <id> --grant <grant://name>` names the grant the new binding is for.
 - `broker connect <id> --token-endpoint <url>` gives the URL of the new provider's OAuth token endpoint.
 - `broker connect <id> --client-id <id>` gives the client id the provider registered for the broker.
 - `broker connect <id> --trust-class <class>` names the capability an agent must hold for the grant.
@@ -142,12 +160,15 @@ The other `broker` subcommands take these:
 - `broker connect <id> --scope <scope>` names the scope the broker asks the provider for.
 - `broker connect <id> --audience <url>` gives the origin of the API the token is for.
 - `broker connect <id> --ttl <seconds>` sets the longest life of a credential under the grant.
+- `broker issuer export --out <dir>` names the folder the two files, the discovery document and the key set, are written under.
 - `broker issuer export --no-previous` leaves the previous key out of the key set.
 
 `vault` takes these:
 
+- `vault init --name <name>` sets the agent name, which `vault init` prints on its `Agent:` line.
 - `--env <VAR>`, on `vault register` and `vault rotate`, reads the value from an environment variable, which keeps it out of shell history and the process list.
 - `--value` gives the value as an argument of `vault register` or `vault rotate`, which shell history keeps. Omit it to be prompted.
+- `vault register <namespace> --description <desc>` records a description of the namespace.
 - `vault register <namespace> --operations <ops>` takes the operations, comma-separated: `read`, `write`, `delete`, `admin`.
 - `vault register <namespace> --url-patterns <pats>` takes the URL patterns, comma-separated.
 - `vault exec <namespace> --env-name <VAR>` names the env var the command receives the credential in (default: the namespace, in upper case).
@@ -155,6 +176,7 @@ The other `broker` subcommands take these:
 - `vault audit --since <ISO-date>` shows the audit events after that timestamp.
 - `vault audit --namespace <ns>` shows the audit events of one namespace.
 - `vault migrate --env-file <path>` migrates from a `.env` file.
+- `vault migrate --dry-run` previews the migration without writing.
 
 ## Using with opena2a-cli
 
