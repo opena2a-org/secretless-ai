@@ -76,6 +76,11 @@ const NOT_CHECKED: Array<{ what: string; why: string; is: (name: string) => bool
     why: "it is a file in the project of a user of the tool, which src/custom-rules.ts reads; this repository has none",
     is: name => name === '.secretless-rules.yaml',
   },
+  {
+    what: '.env',
+    why: "it is the file in a user's project that `secretless-ai import .env` reads; this repository has none",
+    is: name => name === '.env',
+  },
 ];
 
 /** The npm commands the page may give that need no script of their own. */
