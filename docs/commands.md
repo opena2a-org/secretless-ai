@@ -13,7 +13,7 @@ npx secretless-ai scan
 Four more flags change what `scan` reads or shows:
 
 - `scan --history` scans shell history for credentials instead of files.
-- `scan --include-tests` includes test files in the source scan. Without it, a directory scan lists each one as `test file (--include-tests)`.
+- `scan --include-tests` includes test files in the source scan. Without it, a directory scan lists a test file as `test file (--include-tests)` and does not read it, and lists a test directory once, as `test directory (--include-tests)`, and does not enter it.
 - `scan --max-file-size <size>` sets the per-file size cap, such as `20mb` or `500kb`. A file over the cap is reported as skipped for size.
 - `scan --show-placeholders` shows the values hidden as placeholders. Without it, a scan counts them on a `looked like a placeholder` line and exits by the rest; with it, each one is a finding and the scan exits 1.
 
@@ -165,14 +165,14 @@ The other `broker` subcommands take these:
 
 `vault` takes these:
 
-- `vault init --name <name>` sets the agent name, which `vault init` prints on its `Agent:` line.
+- `vault init --name <name>` names the agent identity `vault init` creates (default `secretless-agent`), which it prints on its `Agent:` line. An identity that already exists keeps its name, and `vault init` prints that `--name` was not applied.
 - `--env <VAR>`, on `vault register` and `vault rotate`, reads the value from an environment variable, which keeps it out of shell history and the process list.
 - `--value` gives the value as an argument of `vault register` or `vault rotate`, which shell history keeps. Omit it to be prompted.
 - `vault register <namespace> --description <desc>` records a description of the namespace.
 - `vault register <namespace> --operations <ops>` takes the operations, comma-separated: `read`, `write`, `delete`, `admin`.
 - `vault register <namespace> --url-patterns <pats>` takes the URL patterns, comma-separated.
-- `vault exec <namespace> --env-name <VAR>` names the env var the command receives the credential in (default: the namespace, in upper case).
-- `vault audit --limit <n>` sets the most audit events to show (default 50).
+- `vault exec <namespace> --env-name <VAR>` names the env var the command receives the credential in (default: the namespace in upper case with each dash turned into an underscore, so `aws-prod` is received as `AWS_PROD`).
+- `vault audit --limit <n>` sets the most audit events to show, the latest ones (default 50).
 - `vault audit --since <ISO-date>` shows the audit events after that timestamp.
 - `vault audit --namespace <ns>` shows the audit events of one namespace.
 - `vault migrate --env-file <path>` migrates from a `.env` file.
