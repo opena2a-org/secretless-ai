@@ -126,6 +126,31 @@ event. The event has no new field, and no entry name, path or text from the
 Keychain is in it. `docs/troubleshooting.md` has a section
 "Over SSH on macOS" with the command and why, and names the event.
 
+**A grant binding can name a guard that reads what enters and what leaves the
+agent through the broker.** `fields` and `labels` decide by where a value sits
+in an answer and do not read what it says. A binding with `guard` has the named
+guard read the agent's request (path, query and body) before a token is asked
+for, and the upstream's answer after the field rules and before it is returned.
+Two guards exist: the built-in `credential-patterns`, which is the credential
+patterns `scan` reads plus this tool's bundle and secret-assignment patterns,
+and a local command named under the grant file's new `guards` section, started
+with no shell and ended at its time bound. A match in the answer is replaced in
+place by `stand-in:guard:<class>`. A match in the request is replaced or the
+request is refused, as the binding's `guard.outbound` says. A guard that fails,
+exceeds its time bound, or is handed something it cannot read whole (an answer
+that states a `Content-Encoding`, an answer whose bytes are not UTF-8, a path
+that does not percent-decode, text past 1 MiB) is a refusal. A path is read as
+written, as the broker sends it (a tab or a line break inside it removed) and
+percent-decoded, and a match in any reading is refused. A query parameter is
+read by its name, by its value, and by the two together as `name=value`. A refusal by a
+guard answers `403 {"error":"denied","reason":"guard-..."}`, the one denial
+with a reason, and is recorded under the same code; seven `guard-` codes join
+the grant audit reasons. The `grant` record gains `guardOutbound` and
+`guardInbound`: per direction, counts by class of what was replaced and what
+was refused, and whether the guard faulted. No value is recorded. A guard sees
+what one of its rules describes and nothing else. A binding with no `guard` is
+served as before.
+
 **The repository carries an inventory of every cryptographic use in its code.**
 `node scripts/generate-cbom.mjs` reads the source with the TypeScript parser
 and lists every call into the platform crypto module and into a crypto

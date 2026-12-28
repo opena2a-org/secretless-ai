@@ -27,6 +27,7 @@ import { MapProviderRegistry } from './cpi/registry';
 import type { CpiMode, CredentialProvider, ScopedCredential } from './cpi/types';
 import { GrantPolicy, type GrantEvaluation } from './grant-policy';
 import { GrantResolver } from './grant-resolver';
+import type { Guard, GuardDirection } from './proxy-guard';
 import { GRANT_AUDIT_REASONS, type AuditEntry } from './types';
 import { EphemeralWorker, type AgentOperation, type DownstreamCaller } from './worker';
 
@@ -131,6 +132,54 @@ function policyAnswering(answer: () => GrantEvaluation): GrantPolicy {
   vi.spyOn(policy, 'evaluate').mockImplementation(answer);
   return policy;
 }
+
+/**
+ * A loaded policy whose one binding names `guard`, with `outbound` as what a match in the request
+ * comes to. In the decision event sweep the binding names the label map too, unless `answerRead`
+ * is `unread`: an answer the guard is to refuse as one it cannot read whole must reach the guard,
+ * and under labels it is refused a step earlier, as one the label map cannot read.
+ */
+function guardedBy(
+  guard: Guard,
+  outbound: 'replace' | 'refuse' = 'replace',
+  answerRead: 'by-label-in-sweep' | 'unread' = 'by-label-in-sweep',
+): GrantPolicy {
+  const doc = { ...bindingDoc(), guard: { name: 'planted', outbound } };
+  const guards = new Map([['planted', guard]]);
+  return labelled && answerRead !== 'unread'
+    ? new GrantPolicy([{ ...doc, labels: ['public'], labelMap: 'bank-api' }], { labelMaps: LABEL_MAPS, guards })
+    : new GrantPolicy([doc], { guards });
+}
+
+/** A guard that finds the first word of every text that starts with a capital letter. */
+const MATCHING: Guard = {
+  timeoutMs: 1000,
+  read: (texts) => texts.flatMap((text, index) => {
+    const word = /^[A-Z][a-z]+/.exec(text);
+    return word ? [{ text: index, start: 0, end: word[0].length, class: 'capital-word' }] : [];
+  }),
+};
+
+/** A guard that finds the word `Planted` wherever a text holds it. */
+const FINDING_PLANTED: Guard = {
+  timeoutMs: 1000,
+  read: (texts) => texts.flatMap((text, index) => {
+    const at = text.indexOf('Planted');
+    return at === -1 ? [] : [{ text: index, start: at, end: at + 'Planted'.length, class: 'planted-word' }];
+  }),
+};
+
+/** A guard that throws when it is handed text travelling in `direction`, and finds nothing otherwise. */
+const throwingOn = (direction: GuardDirection): Guard => ({
+  timeoutMs: 1000,
+  read: (_texts, travelling) => (travelling === direction ? fails() : []),
+});
+
+/** A guard that never answers text travelling in `direction`, with a bound of 30 ms. */
+const silentOn = (direction: GuardDirection): Guard => ({
+  timeoutMs: 30,
+  read: (_texts, travelling) => (travelling === direction ? new Promise<never>(() => undefined) : []),
+});
 
 interface Scenario {
   verifier?: AtxVerifier;
@@ -316,6 +365,85 @@ const ENDINGS: Array<[string, () => Scenario, string]> = [
     }),
     'answer-unreadable',
   ],
+  [
+    'a match in the request, under a binding whose guard refuses on one',
+    () => ({ policy: guardedBy(MATCHING, 'refuse') }),
+    'guard-outbound-refused',
+  ],
+  ['a guard that throws on the request', () => ({ policy: guardedBy(throwingOn('outbound')) }), 'guard-outbound-failed'],
+  [
+    'a guard that exceeds its time bound on the request',
+    () => ({ policy: guardedBy(silentOn('outbound')) }),
+    'guard-outbound-timed-out',
+  ],
+  [
+    'a request body the guard cannot read whole',
+    () => ({
+      policy: guardedBy(MATCHING),
+      operation: { method: 'POST', path: '/payments', body: { when: new Date(0) } },
+    }),
+    'guard-outbound-unreadable',
+  ],
+  [
+    'a match in the path once it is percent-decoded, under a binding whose guard replaces',
+    () => ({
+      policy: guardedBy(FINDING_PLANTED),
+      operation: { method: 'GET', path: '/payments/%50lanted' },
+    }),
+    'guard-outbound-refused',
+  ],
+  [
+    'a match in the query a path carries, once its + is read as a space',
+    () => ({
+      policy: guardedBy({
+        timeoutMs: 1000,
+        read: (texts) => texts.flatMap((text, index) => {
+          const at = text.indexOf('is Planted');
+          return at === -1 ? [] : [{ text: index, start: at, end: at + 10, class: 'planted-word' }];
+        }),
+      }),
+      operation: { method: 'GET', path: '/payments?note=is+Planted' },
+    }),
+    'guard-outbound-refused',
+  ],
+  [
+    'a path that does not percent-decode, under a binding that names a guard',
+    () => ({ policy: guardedBy(FINDING_PLANTED), operation: { method: 'GET', path: '/payments/%ZZ' } }),
+    'guard-outbound-unreadable',
+  ],
+  [
+    'a path whose percent-encoded bytes are not UTF-8, under a binding that names a guard',
+    () => ({ policy: guardedBy(FINDING_PLANTED), operation: { method: 'GET', path: '/payments/%FF%FE' } }),
+    'guard-outbound-unreadable',
+  ],
+  ['a guard that throws on the answer', () => ({ policy: guardedBy(throwingOn('inbound')) }), 'guard-inbound-failed'],
+  [
+    'a guard that exceeds its time bound on the answer',
+    () => ({ policy: guardedBy(silentOn('inbound')) }),
+    'guard-inbound-timed-out',
+  ],
+  [
+    'an answer the downstream encoded, under a binding that names a guard',
+    () => ({
+      policy: guardedBy(MATCHING, 'replace', 'unread'),
+      caller: {
+        deliversSalt: true,
+        call: async () => ({ status: 200, body: 'encoded bytes', contentEncoding: 'gzip' }),
+      },
+    }),
+    'guard-inbound-unreadable',
+  ],
+  [
+    'an answer whose bytes are not UTF-8, under a binding that names a guard',
+    () => ({
+      policy: guardedBy(MATCHING, 'replace', 'unread'),
+      caller: {
+        deliversSalt: true,
+        call: async () => ({ status: 200, body: 'bytes decoded with losses', notUtf8: true as const }),
+      },
+    }),
+    'guard-inbound-unreadable',
+  ],
   ['an operation resolved in Exchange mode', () => ({}), 'resolved-exchange'],
   [
     'an operation resolved in Retrieve mode',
@@ -478,9 +606,10 @@ describe('decision events: every way a grant resolution ends names the grant and
     // reference no binding governs. Every other ending is a call on `grant://payments`.
     const configured = s.grant === undefined;
     expect(attributes[N.grant]).toBe(configured ? 'grant://payments' : undefined);
-    // One ending builds its own binding, with a field list in place of labels: it names no label
-    // map, so there is no name to write.
-    const mapped = configured && code !== 'answer-unreadable';
+    // Three endings build a binding of their own that names no label map, so there is no name to
+    // write: one with a field list in place of labels, and the two where the guard is handed an
+    // answer it cannot read whole.
+    const mapped = configured && code !== 'answer-unreadable' && code !== 'guard-inbound-unreadable';
     expect(attributes[N.upstream]).toBe(mapped ? 'bank-api' : undefined);
   });
 });

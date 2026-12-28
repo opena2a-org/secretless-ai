@@ -10,6 +10,9 @@
  * so the route has no unfiltered answer to send. A binding that names labels is read the same
  * way, by the label its map gives each field (./answer-labels), and the resolver writes the
  * record of that read.
+ * A binding that names a guard has the resolver hand the request to it before anything is sent
+ * and the answer to it after those rules (./proxy-guard); a refusal by the guard is the one
+ * denial this route answers with a reason beside it.
  *
  * This file holds the two parts of that translation that are not HTTP handling: reading the
  * grant and the operation out of the request URL, and reading the agent's credential from the
