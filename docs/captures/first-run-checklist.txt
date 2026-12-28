@@ -1,8 +1,8 @@
-Secretless v0.23.1, built from this tree with npm run build; run in a new project folder holding an empty .claude/ directory, after init, with a temporary HOME, OPENA2A_TELEMETRY=off and SECRETLESS_OS_KEYCHAIN=off.
+Secretless v0.24.0, built from this tree with npm run build; run in a new project folder holding an empty .claude/ directory, after init, with a temporary HOME, OPENA2A_TELEMETRY=off and SECRETLESS_OS_KEYCHAIN=off.
 
 $ secretless-ai init
 
-  Secretless v0.23.1
+  Secretless v0.24.0
   Keeping secrets out of AI
 
   Configured: Claude Code (1 of 1 detected)

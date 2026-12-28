@@ -5,7 +5,7 @@
 
 This page is for a Claude Code user who just saw a tool call refused with a message that starts `Secretless: blocked`: the assistant tried to read a credential file or run a command that would print a secret, and the guard hook stopped it before it ran.
 
-Every output block below is the real output of the source build at version 0.23.1, trimmed where long. The run used a new temporary home directory and a new temporary project holding an empty `.claude/` directory, with `OPENA2A_TELEMETRY=off` so no usage event was sent and `SECRETLESS_OS_KEYCHAIN=off` so the machine's keychain was not touched. No real credential was read. The one sample value was made at run time by joining fragments; this page shows only its name, `DEMO_API_KEY`.
+Every output block below is the real output of the source build at version 0.24.0, trimmed where long. The run used a new temporary home directory and a new temporary project holding an empty `.claude/` directory, with `OPENA2A_TELEMETRY=off` so no usage event was sent and `SECRETLESS_OS_KEYCHAIN=off` so the machine's keychain was not touched. No real credential was read. The one sample value was made at run time by joining fragments; this page shows only its name, `DEMO_API_KEY`.
 
 ## 1. Set up a project for the walk
 
@@ -25,7 +25,7 @@ secretless-ai init
 The small script in `$W/bin` makes `secretless-ai` run the build, so the commands below read as they would with an installed copy. `init` printed:
 
 ```
-  Secretless v0.23.1
+  Secretless v0.24.0
   Keeping secrets out of AI
 
   Configured: Claude Code (1 of 1 detected)

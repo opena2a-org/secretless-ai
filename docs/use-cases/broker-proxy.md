@@ -9,7 +9,7 @@ The proxy route serves one agent per broker: the agent whose credential file you
 
 ## Which version has it
 
-The proxy route was merged on 2026-12-04 (#616). `package.json` in the repository reads `0.23.1`. `CHANGELOG.md` has no entry for the proxy route, neither under a released version nor under `[Unreleased]`, and its newest released heading is `0.23.0` (2026-08-19). So the published package may not hold the proxy route. Until a release lists it, build secretless-ai from source and run it as `node dist/cli.js` from the clone, as every step below does. Step 2 shows how to tell whether the build you have holds it.
+The proxy route was merged on 2026-12-04 (#616). `package.json` in the repository reads `0.24.0`. `CHANGELOG.md` has no entry for the proxy route under any heading, and the newest published version is `0.23.0` (2026-08-19). So the published package may not hold the proxy route. Until 0.24.0 is published, build secretless-ai from source and run it as `node dist/cli.js` from the clone, as every step below does. Step 2 shows how to tell whether the build you have holds it.
 
 ## What the output on this page is
 

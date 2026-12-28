@@ -5,7 +5,7 @@
 
 An MCP client config often holds an API key in plain text, in the `env` of a server entry. `protect-mcp` moves that value into your storage backend and rewrites the entry so the server starts through the Secretless wrapper, which hands the key to the server when the client starts it. `mcp-status` shows which servers are protected, and `mcp-unprotect` puts the original file back. [Commands: MCP server protection](../commands.md#mcp-server-protection) lists the commands, and [Secure MCP configs](secure-mcp-configs.md) covers every client path and rule. This page runs them once, end to end, and shows what each one printed.
 
-Every output block below is the real output of the source build at version 0.23.1, trimmed where long. The run used a new temporary home directory and a new temporary project, so no real MCP config, shell profile or keychain entry was read or changed. The temporary home is shown as `<HOME>`, the repository as `<repo>`, and the path of the `node` binary as `<node>`. A source build names itself that way when it prints a command. An installed package prints its own command instead.
+Every output block below is the real output of the source build at version 0.24.0, trimmed where long. The run used a new temporary home directory and a new temporary project, so no real MCP config, shell profile or keychain entry was read or changed. The temporary home is shown as `<HOME>`, the repository as `<repo>`, and the path of the `node` binary as `<node>`. A source build names itself that way when it prints a command. An installed package prints its own command instead.
 
 ## 1. Make a throwaway home and a sample config
 

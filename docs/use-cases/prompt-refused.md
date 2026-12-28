@@ -5,7 +5,7 @@
 
 `secretless-ai init` registers a prompt-submit hook for Claude Code. Before a prompt is sent, the hook reads it and refuses it when it holds a value shaped like a credential, or the value of a secret you stored. The refusal comes in the middle of work, so this page shows what it looks like, what it means and what to do next.
 
-Every output block below is the real output of the source build at version 0.23.1, trimmed where long. The run used a new temporary home directory and a new temporary project holding an empty `.claude/` directory, so no real credential was read. The test value was made at run time by joining fragments and is never written in this page. Where it would appear in a prompt, the page shows `<VALUE>`.
+Every output block below is the real output of the source build at version 0.24.0, trimmed where long. The run used a new temporary home directory and a new temporary project holding an empty `.claude/` directory, so no real credential was read. The test value was made at run time by joining fragments and is never written in this page. Where it would appear in a prompt, the page shows `<VALUE>`.
 
 ## 1. Register the hook and confirm it
 

@@ -5,7 +5,7 @@
 
 Secretless sets up six AI tools. In Claude Code a guard hook and deny patterns enforce the setup. Cursor, GitHub Copilot, Windsurf and Cline get an instruction file, and Aider gets an ignore file. This page shows what `init` writes for each of the five, what `status` and `verify` then say, what "Advisory only" means, and what to do when `init` leaves a tool not configured.
 
-Every output block below is the real output of the source build at version 0.23.1, run as `secretless-ai`, the name the package's `bin` entry gives it. Blocks marked as trimmed are shortened. Each run used a new temporary home directory and a new temporary project outside the repository, with `OPENA2A_TELEMETRY=off` and `SECRETLESS_OS_KEYCHAIN=off`, so no real configuration or credential was read. No secret was stored for this page.
+Every output block below is the real output of the source build at version 0.24.0, run as `secretless-ai`, the name the package's `bin` entry gives it. Blocks marked as trimmed are shortened. Each run used a new temporary home directory and a new temporary project outside the repository, with `OPENA2A_TELEMETRY=off` and `SECRETLESS_OS_KEYCHAIN=off`, so no real configuration or credential was read. No secret was stored for this page.
 
 ## 1. Run init in a Cursor project
 
@@ -18,7 +18,7 @@ npx secretless-ai init
 It printed this and exited 0:
 
 ```
-  Secretless v0.23.1
+  Secretless v0.24.0
   Keeping secrets out of AI
 
   Configured: Cursor (1 of 1 detected)
@@ -114,7 +114,7 @@ alwaysApply: true
 
 <!-- secretless:managed -->
 ## Secretless Mode
-<!-- Written by secretless-ai 0.23.1 -->
+<!-- Written by secretless-ai 0.24.0 -->
 
 This project uses Secretless to protect credentials from AI context.
 ...
@@ -145,7 +145,7 @@ Secretless does not check that Aider applies the ignore file.
 `init` does not write through a symbolic link. In this project `.windsurfrules` was a symbolic link to `../shared/windsurf-rules.md`, a file shared with other projects. Running `npx secretless-ai init` printed this and exited 1:
 
 ```
-  Secretless v0.23.1
+  Secretless v0.24.0
   Keeping secrets out of AI
 
   Configured: none

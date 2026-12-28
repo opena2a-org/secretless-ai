@@ -5,7 +5,7 @@
 
 `secretless-ai secret set` can add one hook to a shell profile outside your project. The hook exports every stored secret as an environment variable in each new terminal, so every program you start there can read them. This page answers four questions about it: what adds it, what it writes, how to tell whether it is there, and how to take it out. It ends with the way to give one command one secret without the hook.
 
-Every output on this page is the real output of the source build at version 0.23.1, run as `secretless-ai`, the name the package's `bin` entry gives it. The last part of section 5 was captured from a later source build and says so. Each run used a new empty temporary home directory, with `SECRETLESS_OS_KEYCHAIN=off` and `OPENA2A_TELEMETRY=off`, so no real profile file, keychain entry or setting was read or changed. With the keychain off, the run first chose the encrypted file with `secretless-ai backend set local`. The runs were on macOS with `SHELL=/bin/zsh`. The secret was named `EXAMPLE_API_KEY` and held the text `placeholder-value`, which is not a credential. Output that would show a value is cut to the names. Where the output held the location of the build on the machine that made the capture, it is shown as `/path/to/secretless-ai`, and the path of `node` as `/path/to/node`.
+Every output on this page is the real output of the source build at version 0.24.0, run as `secretless-ai`, the name the package's `bin` entry gives it. The last part of section 5 was captured from a later source build and says so. Each run used a new empty temporary home directory, with `SECRETLESS_OS_KEYCHAIN=off` and `OPENA2A_TELEMETRY=off`, so no real profile file, keychain entry or setting was read or changed. With the keychain off, the run first chose the encrypted file with `secretless-ai backend set local`. The runs were on macOS with `SHELL=/bin/zsh`. The secret was named `EXAMPLE_API_KEY` and held the text `placeholder-value`, which is not a credential. Output that would show a value is cut to the names. Where the output held the location of the build on the machine that made the capture, it is shown as `/path/to/secretless-ai`, and the path of `node` as `/path/to/node`.
 
 ## 1. Which commands offer or write the hook, and when
 
@@ -171,7 +171,7 @@ For a trial of the tool, decline the hook. Without it your terminal holds no sto
 
 With the hook in place every stored secret is already a variable of the terminal, and a command started there inherits all of them. `run --only` bounds that too: a variable named after a stored secret that `--only` did not name is left out of the command's environment, and one line on standard error names it.
 
-The outputs in this part come from the source build after 0.23.1, with a second secret stored as `OTHER_EXAMPLE_KEY`, 19 characters of placeholder text, and the two hook lines of part 2 in `~/.zshenv`. Each command ran as `zsh -c`. The terminal holds both:
+The outputs in this part come from a later source build, also at version 0.24.0, with a second secret stored as `OTHER_EXAMPLE_KEY`, 19 characters of placeholder text, and the two hook lines of part 2 in `~/.zshenv`. Each command ran as `zsh -c`. The terminal holds both:
 
 ```bash
 echo "${#EXAMPLE_API_KEY} chars, ${#OTHER_EXAMPLE_KEY} chars"

@@ -263,7 +263,7 @@ Each message below has a page that shows it in full, what it means and the steps
 - **An MCP server stopped starting after `protect-mcp`**, and the entry's command run by hand printed a line that begins `secretless-mcp:`, such as `secretless-mcp: Vault directory not found:` or `secretless-mcp: Failed to start weather-mcp-server: spawn weather-mcp-server ENOENT`, or the shell printed `permission denied: <repo>/dist/mcp-wrapper.js`: [An MCP server will not start after its config was protected](use-cases/mcp-server-not-starting.md).
 - **`init` exited 1 and printed `Not configured:`** with a refused path on the line under it, such as `.windsurfrules is a symbolic link (Windsurf)`. This is a different message from the one about `.claude/settings.json` [above](#init-exits-1-and-says-it-could-not-update-claudesettingsjson): [init exited 1: what the refused path line means](use-cases/init-refused-path.md).
 - **A vault command stopped with an error about identity.json**, such as `Error: ~/.opena2a/aim-core/identity.json holds no agent identity (no agentId, publicKey or secretKey).` or `Error: Vault exists, but no agent identity could be read from ~/.opena2a/aim-core.`: [I got an error about identity.json](use-cases/identity-file-errors.md).
-- **A secret command refused the configured backend** with `Error: Backend "quantum-vault" is not supported by secretless-ai 0.23.1.`, or a report command such as `backend`, `status` or `verify` printed `secret store not read: backend quantum-vault is not supported by this version`: [Storage backends](use-cases/storage-backends.md).
+- **A secret command refused the configured backend** with `Error: Backend "quantum-vault" is not supported by secretless-ai 0.24.0.`, or a report command such as `backend`, `status` or `verify` printed `secret store not read: backend quantum-vault is not supported by this version`: [Storage backends](use-cases/storage-backends.md).
 - **`run --only` or `secret get` missed and named another profile**: `DEMO_TEAM_NAME is stored in profile team, not in profile home.` The entry [`run --only` says the secret is not found](#run---only-says-the-secret-is-not-found) covers the miss itself: [Named profiles: What a miss hint means](use-cases/named-profiles.md#what-a-miss-hint-means).
 - **`status` says `Advisory only`** for Cursor, GitHub Copilot, Windsurf or Cline. The entry [`status` says Advisory only, not Protected](#status-says-advisory-only-not-protected) covers it: [What "Advisory only" means](use-cases/other-ai-tools.md#3-what-advisory-only-means).
 - **Every broker grant is refused after the broker was started with `--aim-url`**: the agent gets `HTTP 403` with `{"error":"denied"}`, `broker start` prints `Grants are denied until AIM answers.`, and the audit log gives the reason `aim-lookup-unavailable`, `aim-agent-unknown` or `aim-agent-unverified`: [Grants checked against AIM](use-cases/broker-aim-grants.md).
@@ -283,7 +283,7 @@ Each message below has a page that shows it in full, what it means and the steps
 
 ## How these outputs were captured
 
-Every output block on this page was captured from the CLI built from this repository, version 0.23.1, run in temporary project directories with a temporary `HOME`, `OPENA2A_TELEMETRY=off` so no usage event was sent, and `SECRETLESS_OS_KEYCHAIN=off` so the machine's keychain was not touched. Most blocks show the part of an output that the entry is about, and a block marked trimmed also leaves out lines between the ones it shows; no line was changed. The page has no entry for a Node.js older than 20.19, because no such version was available to capture its output; [Install](install.md#npm) names the version required.
+Every output block on this page was captured from the CLI built from this repository, version 0.24.0, run in temporary project directories with a temporary `HOME`, `OPENA2A_TELEMETRY=off` so no usage event was sent, and `SECRETLESS_OS_KEYCHAIN=off` so the machine's keychain was not touched. Most blocks show the part of an output that the entry is about, and a block marked trimmed also leaves out lines between the ones it shows; no line was changed. The page has no entry for a Node.js older than 20.19, because no such version was available to capture its output; [Install](install.md#npm) names the version required.
 
 ## If your message is not here
 
@@ -297,12 +297,12 @@ secretless-ai doctor
 
 If that does not clear it, ask on the [Discord](https://discord.gg/uRZa3KXgEn) that the [README](../README.md) names. Include:
 
-- the version, the first line of `secretless-ai --version`, such as `secretless-ai 0.23.1`;
+- the version, the first line of `secretless-ai --version`, such as `secretless-ai 0.24.0`;
 - the command you ran and the message it printed;
 - the output of `secretless-ai doctor`.
 
 [Reporting a problem](reporting-a-problem.md) says what else to collect, what each of those outputs holds, what never to paste, and where to send a report.
 
-Never paste a secret's value, in a message or in a file you attach. `doctor` prints the names of variables, the profiles and line numbers that export them, and the hosts of git credentials, never a value: a run of the 0.23.1 build with a placeholder value exported from two profiles, set in its environment and written in `~/.git-credentials` printed none of it. Those names and hosts are still shown to everyone in the channel, so read the output before you post it and cut any you do not want seen. Some other commands do print values, such as `secretless-ai env`; do not paste their output.
+Never paste a secret's value, in a message or in a file you attach. `doctor` prints the names of variables, the profiles and line numbers that export them, and the hosts of git credentials, never a value: a run of the 0.24.0 build with a placeholder value exported from two profiles, set in its environment and written in `~/.git-credentials` printed none of it. Those names and hosts are still shown to everyone in the channel, so read the output before you post it and cut any you do not want seen. Some other commands do print values, such as `secretless-ai env`; do not paste their output.
 
 A message that looks like a security problem in Secretless itself, such as a value shown where the docs say it is not, goes not to Discord but privately, through [GitHub private vulnerability reporting](https://github.com/opena2a-org/secretless-ai/security/advisories/new) or `info@opena2a.org`, as the README says.

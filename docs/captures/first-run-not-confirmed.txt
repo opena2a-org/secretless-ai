@@ -1,4 +1,4 @@
-Secretless v0.23.1, built from this tree with npm run build; each check of docs/first-run-checklist.md run in a state where it does not confirm, each state in a new temporary project folder with a temporary HOME, OPENA2A_TELEMETRY=off and SECRETLESS_OS_KEYCHAIN=off.
+Secretless v0.24.0, built from this tree with npm run build; each check of docs/first-run-checklist.md run in a state where it does not confirm, each state in a new temporary project folder with a temporary HOME, OPENA2A_TELEMETRY=off and SECRETLESS_OS_KEYCHAIN=off.
 
 # status: a new empty folder where init was not run
 

@@ -5,7 +5,7 @@
 
 `secretless-ai init` writes an instruction file for each AI tool it detects in the project. It refuses to write one through a link, or into an entry of the wrong kind. When it refuses, it leaves that tool not configured, still sets up every other tool it found, and exits 1. This page shows what you see, what it means and the steps that clear it.
 
-Every output block below is the real output of the source build at version 0.23.1, run as `secretless-ai`, the name the package's `bin` entry gives it. Blocks marked as trimmed are shortened. Each run used a new temporary home directory and a new temporary project outside the repository, with `OPENA2A_TELEMETRY=off` and `SECRETLESS_OS_KEYCHAIN=off`, so no real configuration or credential was read. No secret was stored for this page.
+Every output block below is the real output of the source build at version 0.24.0, run as `secretless-ai`, the name the package's `bin` entry gives it. Blocks marked as trimmed are shortened. Each run used a new temporary home directory and a new temporary project outside the repository, with `OPENA2A_TELEMETRY=off` and `SECRETLESS_OS_KEYCHAIN=off`, so no real configuration or credential was read. No secret was stored for this page.
 
 ## 1. What you see
 
@@ -18,7 +18,7 @@ npx secretless-ai init
 It printed this and exited 1:
 
 ```
-  Secretless v0.23.1
+  Secretless v0.24.0
   Keeping secrets out of AI
 
   Configured: Claude Code, Cursor (2 of 3 detected)
@@ -95,7 +95,7 @@ npx secretless-ai init .
 It printed this and exited 0:
 
 ```
-  Secretless v0.23.1
+  Secretless v0.24.0
   Keeping secrets out of AI
 
   Configured: Claude Code, Cursor, Windsurf (3 of 3 detected)

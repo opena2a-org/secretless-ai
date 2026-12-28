@@ -9,7 +9,7 @@ Every command on this page was run, in the page's order, against the tool built 
 
 ## Which version has it
 
-`package.json` in this repository is at version 0.23.1. `CHANGELOG.md` lists named profiles under `[Unreleased]`, as part 1 (a profile is chosen for use, and the checks compare against every profile) and part 3 (names across profiles, and the miss that names the profile holding the name). So the published package may not have them yet. Until a release lists them, build from source, as [Install: From source](../install.md#from-source) shows, and write `node dist/cli.js` wherever this page says `npx secretless-ai`.
+`package.json` in this repository is at version 0.24.0. `CHANGELOG.md` lists named profiles under `[0.24.0]`, as part 1 (a profile is chosen for use, and the checks compare against every profile) and part 3 (names across profiles, and the miss that names the profile holding the name). So the published package may not have them yet. Until 0.24.0 is published, build from source, as [Install: From source](../install.md#from-source) shows, and write `node dist/cli.js` wherever this page says `npx secretless-ai`.
 
 ## What a profile is
 

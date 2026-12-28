@@ -7,7 +7,7 @@ Each broker page explains one part. This page gives their order: start from `bro
 
 ## Which version has it
 
-`CHANGELOG.md` lists `broker try` under `[Unreleased]`, and lists none of `broker connect`, `broker check` or `broker issuer export` under a released heading. So the published package may not have them. Build from source, as [Install: From source](../install.md#from-source) shows, and write `node dist/cli.js` wherever this page says `npx secretless-ai`.
+`CHANGELOG.md` lists `broker try` under `[0.24.0]`, and lists none of `broker connect`, `broker check` or `broker issuer export` under any heading. The newest published version is 0.23.0, so the published package may not have them. Until 0.24.0 is published, build from source, as [Install: From source](../install.md#from-source) shows, and write `node dist/cli.js` wherever this page says `npx secretless-ai`.
 
 ## The path, in order
 

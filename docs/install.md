@@ -45,7 +45,7 @@ secretless-ai --version                          # also -v or -V; with npx: npx 
 `--version` prints the version on its first line and the telemetry setting on its second. From the build of this repository, with `OPENA2A_TELEMETRY=off`:
 
 ```
-secretless-ai 0.23.1
+secretless-ai 0.24.0
 Telemetry: off (turn on: unset OPENA2A_TELEMETRY  •  details: opena2a.org/telemetry)
 ```
 
@@ -61,7 +61,7 @@ secretless-ai init
 
 `init` leaves the git pre-commit hook as it is. [The pre-commit hook](#the-pre-commit-hook) below gives the command for it.
 
-What a second `init` does in such a project, checked by setting up a project with the published 0.22.1 and running `init` from the build of this repository (0.23.1), and against `src/init.ts`:
+What a second `init` does in such a project, checked by setting up a project with the published 0.22.1 and running `init` from the build of this repository (0.24.0), and against `src/init.ts`:
 
 - **Hook scripts.** `init` compares `.claude/hooks/secretless-guard.sh` and `.claude/hooks/secretless-output-check.cjs` with the text it writes. A missing script is created. One that differs is replaced, and its old bytes are kept in `~/.secretless-ai/replaced/` under a UTC timestamp and the file name. `init` cannot tell an older version's script from one you edited, so it keeps the copy either way and prints the start of its sha256 and the `git log` command that shows your own changes.
 - **Deny patterns.** In `.claude/settings.json`, `init` adds each deny pattern of this version that is missing and keeps every rule already there, yours included. The only rules it removes are `Read(.env*)` and `Grep(*.env*)`, broad globs an earlier `init` wrote, after adding the list of env files that replaces them.
@@ -71,7 +71,7 @@ What a second `init` does in such a project, checked by setting up a project wit
 The run on the 0.22.1 project (the earlier version had written the guard script, `CLAUDE.md` and 96 deny patterns, and no output check):
 
 ```
-  Secretless v0.23.1
+  Secretless v0.24.0
   Keeping secrets out of AI
 
   Configured: Claude Code (1 of 1 detected)
@@ -82,7 +82,7 @@ The run on the 0.22.1 project (the earlier version had written the guard script,
 
   Modified:
     ~ .claude/settings.json (added 52 deny patterns)
-    ~ .claude/hooks/secretless-guard.sh (replaced: it differed from the guard secretless-ai 0.23.1 writes)
+    ~ .claude/hooks/secretless-guard.sh (replaced: it differed from the guard secretless-ai 0.24.0 writes)
       previous copy: ~/.secretless-ai/replaced/20261214T024904Z-secretless-guard.sh (sha256 95e02593fd56)
       if you did not change this file: git log -p -- .claude/hooks/secretless-guard.sh
 
@@ -100,7 +100,7 @@ The run on the 0.22.1 project (the earlier version had written the guard script,
 The same run also added the prompt check hook entry and rewrote the Stop hook command; the `settings.json` row names the deny patterns only. Running `init` once more in the same project, now up to date, changed no file and exited 0:
 
 ```
-  Secretless v0.23.1
+  Secretless v0.24.0
   Keeping secrets out of AI
 
   Configured: Claude Code (1 of 1 detected)
@@ -122,7 +122,7 @@ The same run also added the prompt check hook entry and rewrote the Stop hook co
 **What `status` reports before you run `init` again.** In the 0.22.1 project, `status` from the newer build named each part that differed, each ending in `→ secretless-ai init` (trimmed to those rows):
 
 ```
-  ⚠ Claude Code guard script differs from the one secretless-ai 0.23.1 writes: .claude/hooks/secretless-guard.sh
+  ⚠ Claude Code guard script differs from the one secretless-ai 0.24.0 writes: .claude/hooks/secretless-guard.sh
     → secretless-ai init
   ⚠ Output check hook not installed                                               → secretless-ai init
   ⚠ Prompt check not installed (a credential in a prompt is sent, then redacted)  → secretless-ai init
@@ -153,7 +153,7 @@ A pre-commit hook this version writes is pinned to the copy of Secretless that w
 tail -n 1 .git/hooks/pre-commit
 ```
 
-The line has one of three forms. Each was checked by writing the hook with the published 0.22.1 or with the build of this repository (0.23.1), and against `src/hook-prefix.ts`:
+The line has one of three forms. Each was checked by writing the hook with the published 0.22.1 or with the build of this repository (0.24.0), and against `src/hook-prefix.ts`:
 
 - **Two paths.** Written by `hook install` from an installed copy or a build. The line ends in the node binary and the `cli.js` of that copy as quoted absolute paths, after a test that the `cli.js` file is there. From a copy of the build in a temporary folder, the end of the line:
 
@@ -165,7 +165,7 @@ The line has one of three forms. Each was checked by writing the hook with the p
 - **An exact version.** Written by `hook install` from a copy in npm's npx cache, which npm may remove. The line names the version that wrote it, and upgrading the package does not change it:
 
   ```
-  npm_config_offline=true npx --yes secretless-ai@0.23.1 scan-staged
+  npm_config_offline=true npx --yes secretless-ai@0.24.0 scan-staged
   ```
 
   This line came from a copy of the build placed under a directory named `_npx`, the name `src/hook-prefix.ts` knows the cache by. `npx` itself was not run to write it, and the `npx` form of the command below was not run for this page.
@@ -187,7 +187,7 @@ When the copy that a hook names by path is gone, the hook stops the commit with 
 secretless-ai: pre-commit scanner not found at /private/tmp/secretless-hook-demo/gone/node_modules/secretless-ai/dist/cli.js. Reinstall: npx secretless-ai hook install
 ```
 
-`hook status` from the 0.23.1 copy then printed:
+`hook status` from the 0.24.0 copy then printed:
 
 ```
   Pre-commit hook: installed, target missing: /private/tmp/secretless-hook-demo/gone/node_modules/secretless-ai/dist/cli.js
@@ -195,7 +195,7 @@ secretless-ai: pre-commit scanner not found at /private/tmp/secretless-hook-demo
   Fix:    npx secretless-ai hook install
 ```
 
-`hook install` from the 0.23.1 copy printed `Pre-commit hook updated.`, and the next commit passed. In every other case here `hook status` printed `Pre-commit hook: installed`, for all three forms, and it names no version, so read the line.
+`hook install` from the 0.24.0 copy printed `Pre-commit hook updated.`, and the next commit passed. In every other case here `hook status` printed `Pre-commit hook: installed`, for all three forms, and it names no version, so read the line.
 
 ### Stored secrets and settings outside projects
 
@@ -228,7 +228,7 @@ If `protect-mcp` protects your MCP servers, run it once after upgrading to 0.24.
 npx secretless-ai protect-mcp
 ```
 
-From 0.24.0 the `secretless-mcp` wrapper starts a server only from a config entry that `protect-mcp` has bound to the server's stored secrets. An entry runs the wrapper build its command names, so this check is made where that build is 0.24.0 or later. `protect-mcp` binds the entries it protected and lists each one it cannot bind, with what to change. In the configs it rewrites, it also moves each entry that runs through an earlier build's wrapper, or one whose version it cannot read, onto its own build's wrapper. Until it runs, the wrapper does not start a server from an unbound entry, and it prints this command. `mcp-status` names each entry that runs through a wrapper that does not check its binding, or one whose version it cannot read.
+From 0.24.0 the `secretless-mcp` wrapper starts a server only from a config entry that `protect-mcp` has bound to the server's stored secrets. An entry runs the wrapper build its command names, so this check is made where that build is 0.24.0 or later. `protect-mcp` binds the entries it protected and lists each one it cannot bind, with what to change. In the configs it rewrites, it also moves each entry that runs through an earlier build's wrapper, or one whose version it cannot read, onto its own build's wrapper. Until it runs, the wrapper does not start a server from an unbound entry, and it prints this command. `mcp-status` names each entry that runs through a wrapper that does not check its binding, or one whose version it cannot read. For an entry on a wrapper that reads a version that was never released, such as 0.23.1, it prints that the binding state and start verdict were not checked, and why, and it gives the count of those entries.
 
 ## Uninstall
 

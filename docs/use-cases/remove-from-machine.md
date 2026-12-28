@@ -5,7 +5,7 @@
 
 [Remove Secretless from a project](remove-from-project.md) covers what `init` writes inside one project. This page covers the rest: everything Secretless can leave in your home directory, your OS keychain, your git configuration and your login items, and how to remove each one. Each step comes before the one that removes the tool, because most of them need the tool to run.
 
-Every output block below is the real output of the source build at version 0.23.1, run as `secretless-ai`, the name the package's `bin` entry gives it. Each run used a new empty temporary home directory, with `SECRETLESS_OS_KEYCHAIN=off` and `OPENA2A_TELEMETRY=off`, so no real profile, keychain entry, git setting or stored secret of the machine was read or changed. With the keychain off, the run first chose the encrypted file with `secretless-ai backend set local`, then stored two secrets named `EXAMPLE_API_KEY` and `OTHER_SERVICE_KEY` that held placeholder text, not credentials. The runs were on macOS. Only secret names appear on this page.
+Every output block below is the real output of the source build at version 0.24.0, run as `secretless-ai`, the name the package's `bin` entry gives it. Each run used a new empty temporary home directory, with `SECRETLESS_OS_KEYCHAIN=off` and `OPENA2A_TELEMETRY=off`, so no real profile, keychain entry, git setting or stored secret of the machine was read or changed. With the keychain off, the run first chose the encrypted file with `secretless-ai backend set local`, then stored two secrets named `EXAMPLE_API_KEY` and `OTHER_SERVICE_KEY` that held placeholder text, not credentials. The runs were on macOS. Only secret names appear on this page.
 
 ## 1. See what is stored before removing anything
 

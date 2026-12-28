@@ -16,7 +16,7 @@ Some verifiers store a public key you paste in. For those, registering the `.pub
 
 ## Which version has it
 
-`broker issuer export` was merged on 2026-12-04 (#614). `package.json` in the repository reads `0.23.1`, and `CHANGELOG.md` does not list the command under any heading. Its newest released heading is `0.23.0` (2026-08-19). So the published package may not have it. Until a release lists it, build from source, as [Install: From source](../install.md#from-source) shows:
+`broker issuer export` was merged on 2026-12-04 (#614). `package.json` in the repository reads `0.24.0`, and `CHANGELOG.md` does not list the command under any heading. The newest published version is `0.23.0` (2026-08-19). So the published package may not have it. Until 0.24.0 is published, build from source, as [Install: From source](../install.md#from-source) shows:
 
 ```bash
 git clone https://github.com/opena2a-org/secretless-ai.git
