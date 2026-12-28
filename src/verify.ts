@@ -9,7 +9,7 @@ import * as os from 'os';
 import { CREDENTIAL_PATTERNS } from './patterns';
 import { findRealMatch } from './scan';
 import { findTranscripts, scanTranscriptFile, type TranscriptNotRead } from './transcript';
-import { MCP_ENV_SECRET_NAME, envFindingsOnLine, homeMcpConfigPaths, isProjectMcpConfig, envFixOf, mcpEnvSecretsByLine, type LineSpan } from './mcp/env-secrets';
+import { MCP_ENV_SECRET_NAME, envCountedSpans, envFindingsOnLine, homeMcpConfigPaths, isProjectMcpConfig, envFixOf, mcpEnvSecretsByLine, reportedSpan, type LineSpan } from './mcp/env-secrets';
 
 export interface VerifyResult {
   /** Env var name → whether it's set */
@@ -159,6 +159,7 @@ export function verify(projectDir: string): VerifyResult {
       for (let i = 0; patterns && i < lines.length; i++) {
         const line = lines[i];
         if (line.length > 4096) continue;
+        const countedElsewhere = envCountedSpans(env?.get(i + 1));
 
         for (const pattern of CREDENTIAL_PATTERNS) {
           // Use the SAME detection path as `scan` (findRealMatch applies the known-example
@@ -169,7 +170,7 @@ export function verify(projectDir: string): VerifyResult {
           // hiding a value here is dangerous because verify answers "is a real key exposed
           // right now?" and a real key whose body contains a token like `sample`/`xxx`
           // would otherwise vanish into a green pass.
-          const match = findRealMatch(line, pattern, { onSuppressed });
+          const match = findRealMatch(line, pattern, { onSuppressed, countedElsewhere });
           if (match) {
             fileExposed.push({
               envVar: pattern.envPrefix,
@@ -177,7 +178,7 @@ export function verify(projectDir: string): VerifyResult {
               file: label,
               line: i + 1,
             });
-            reported.set(i + 1, { from: match.index ?? 0, to: (match.index ?? 0) + match[0].length });
+            reported.set(i + 1, reportedSpan(pattern, match));
             break;
           }
         }

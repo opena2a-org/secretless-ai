@@ -18,7 +18,11 @@
  * `mcp-status` counts a server's literals as its plaintext secrets. `scan`,
  * `scan-staged` (the pre-commit hook), `status` and `verify` report each
  * literal in a project's MCP configs as an `mcp-env-secret` finding, or under
- * the credential pattern its value matches, so one value is one finding.
+ * the credential pattern its value matches, so one value is one finding. One
+ * case is two: a value whose token only findings of added patterns
+ * (`ADDED_PATTERNS`) lie on, and whose decoded text a pattern of the shared
+ * catalog matches, is those findings and the shared pattern's
+ * (`envFindingsOnLine`).
  * A per-user config (the Claude Desktop config, `~/.claude.json`,
  * `~/.cursor/mcp.json` and the others `mcp-status` reads in the home
  * directory) is read by `mcp-status` alone.
@@ -33,7 +37,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { CREDENTIAL_PATTERNS, type CredentialPattern } from '../patterns';
+import { ADDED_PATTERNS, CREDENTIAL_PATTERNS, SHARED_PATTERNS, type CredentialPattern } from '../patterns';
 // A cycle, read only at call time: scan.ts imports this module, and this
 // module calls scan.ts's value rules, so there is one copy of them.
 import { isKnownExample } from '../scan';
@@ -73,10 +77,15 @@ export function envValueKind(value: string): EnvValueKind {
 
 /**
  * The kind of secret an env entry holds: undefined when `classifyEnvVars` does
- * not call it a secret, or when its value is empty or an expansion.
+ * not call it a secret, or when its value is empty or an expansion. With
+ * `patterns`, `classifyEnvVars` reads only those.
  */
-export function envSecretKind(key: string, value: string): EnvSecretKind | undefined {
-  const { secrets } = classifyEnvVars({ [key]: value });
+export function envSecretKind(
+  key: string,
+  value: string,
+  patterns: readonly CredentialPattern[] = CREDENTIAL_PATTERNS,
+): EnvSecretKind | undefined {
+  const { secrets } = classifyEnvVars({ [key]: value }, patterns);
   if (!Object.prototype.hasOwnProperty.call(secrets, key)) return undefined;
   const kind = envValueKind(value);
   return kind === 'literal' || kind === 'placeholder' ? kind : undefined;
@@ -87,16 +96,19 @@ export function envSecretKind(key: string, value: string): EnvSecretKind | undef
  * literal, which `mcp-status` counts and `protect-mcp` moves into the
  * backend; `nonSecrets`, every other entry (an empty value, an expansion, a
  * placeholder, and a key `classifyEnvVars` does not call a secret), which
- * stays in the env.
+ * stays in the env. With `patterns`, `classifyEnvVars` reads only those.
  */
-export function classifyEnvLiterals(env: Record<string, string>): {
+export function classifyEnvLiterals(
+  env: Record<string, string>,
+  patterns: readonly CredentialPattern[] = CREDENTIAL_PATTERNS,
+): {
   secrets: Record<string, string>;
   nonSecrets: Record<string, string>;
 } {
   const secrets: Record<string, string> = {};
   const nonSecrets: Record<string, string> = {};
   for (const [key, value] of Object.entries(env)) {
-    if (envSecretKind(key, value) === 'literal') secrets[key] = value;
+    if (envSecretKind(key, value, patterns) === 'literal') secrets[key] = value;
     else nonSecrets[key] = value;
   }
   return { secrets, nonSecrets };
@@ -328,14 +340,15 @@ function globalRegexOf(pattern: CredentialPattern): RegExp {
  * not a known example (any match, with `includeExamples`), and that match; or
  * undefined. A value with one is vendor-shaped and is reported under that
  * pattern's name. A value longer than a line `scan` runs the patterns on is
- * not run.
+ * not run. With `patterns`, only those are run.
  */
 export function vendorMatchOf(
   value: string,
   includeExamples = false,
+  patterns: readonly CredentialPattern[] = CREDENTIAL_PATTERNS,
 ): { pattern: CredentialPattern; match: RegExpExecArray } | undefined {
   if (value.length > PATTERN_INPUT_MAX) return undefined;
-  for (const pattern of CREDENTIAL_PATTERNS) {
+  for (const pattern of patterns) {
     const regex = globalRegexOf(pattern);
     regex.lastIndex = 0;
     let match: RegExpExecArray | null;
@@ -398,6 +411,36 @@ export interface EnvLineFinding {
 export interface LineSpan {
   from: number;
   to: number;
+  /** The finding is of a pattern added after the shared catalog (`ADDED_PATTERNS`). */
+  added?: boolean;
+}
+
+/** The span of the finding the pattern path made on a line for `match` of `pattern`, for `envFindingsOnLine`. */
+export function reportedSpan(pattern: Pick<CredentialPattern, 'id'>, match: RegExpMatchArray): LineSpan {
+  const from = match.index ?? 0;
+  return { from, to: from + match[0].length, added: ADDED_PATTERNS.some((p) => p.id === pattern.id) };
+}
+
+/**
+ * Whether the env rule counts `secret` as a hidden placeholder: a placeholder
+ * no pattern of the shared catalog matches. One the shared catalog matches is
+ * counted where the pattern path reads it. One only an added pattern
+ * (`ADDED_PATTERNS`) matches is counted here, as it was before that pattern
+ * was added, because the pattern path does not read every line and stops some
+ * at the first credential; it leaves the value out of its own count
+ * (`envCountedSpans`).
+ */
+function countedByEnvRule(secret: McpEnvSecret): boolean {
+  return secret.kind === 'placeholder' && vendorMatchOf(secret.value, true, SHARED_PATTERNS) === undefined;
+}
+
+/**
+ * Where on their line the placeholders lie that the env rule counts, for the
+ * pattern path to pass over in its count (`countedElsewhere` of
+ * `findRealMatch`), so each is counted once.
+ */
+export function envCountedSpans(secrets: readonly McpEnvSecret[] | undefined): LineSpan[] {
+  return (secrets ?? []).filter(countedByEnvRule).map(({ from, to }) => ({ from, to }));
 }
 
 /**
@@ -405,11 +448,28 @@ export interface LineSpan {
  * secret in text order whose value is reported, one finding per line and
  * name. A literal is reported; a
  * placeholder only with `showPlaceholders`, and otherwise passed to
- * `onSuppressed` when no credential pattern matches it (a value one matches
- * is counted where the pattern path reads it). A secret whose token the
- * pattern path's finding on the line covers (`covered`) is that finding, and
- * is not reported again. `covered` is that finding's span, or the spans of
- * the pattern path's findings on the line when it made more than one.
+ * `onSuppressed` when this rule is the one that counts it
+ * (`countedByEnvRule`). `covered` is the span of the pattern path's finding
+ * on the line, or the spans of its findings when it made more than one.
+ *
+ * A secret whose token a finding of the shared catalog lies on is that
+ * finding, and is not reported again: its decoded value is not read, so a
+ * key only the decoded value holds (one written with an escape, `\u0067`,
+ * `\/`) is not reported beside that finding, with a token of an added form
+ * in the value or without one. A secret whose token only findings of
+ * added patterns lie on (`added` of the span) is read as it was before those
+ * patterns were added: when a pattern of the shared catalog matches its
+ * decoded value, it is reported under the first that does, in the catalog's
+ * order, beside the added finding; when none does, the added finding is the
+ * value's finding and it is not reported again.
+ *
+ * Which spans arrive here is the pattern path's part. It runs the shared
+ * catalog on a line by the rule it ran it by before a pattern was added: on a
+ * line with a reference, only when the line holds a prefix of the shared
+ * catalog (`sharedCatalogSkips` in scan.ts, which `scan` and `scan-staged`
+ * ask). A prefix of an added pattern does not make the shared catalog read
+ * such a line, so a finding of the shared catalog lies on a token here only
+ * where it lay before, and the values skipped for one are the same.
  */
 export function envFindingsOnLine(
   secrets: readonly McpEnvSecret[],
@@ -419,12 +479,14 @@ export function envFindingsOnLine(
   const byName = new Map<string, EnvLineFinding>();
   for (const secret of secrets) {
     if (secret.kind === 'placeholder' && !options.showPlaceholders) {
-      if (vendorMatchOf(secret.value, true) === undefined) options.onSuppressed?.();
+      if (countedByEnvRule(secret)) options.onSuppressed?.();
       continue;
     }
     const spans: readonly LineSpan[] = covered === undefined ? [] : 'from' in covered ? [covered] : covered;
-    if (spans.some((span) => secret.from < span.to && span.from < secret.to)) continue;
-    const vendor = vendorMatchOf(secret.value, options.showPlaceholders === true);
+    const onToken = spans.filter((span) => secret.from < span.to && span.from < secret.to);
+    if (onToken.some((span) => span.added !== true)) continue;
+    const vendor = vendorMatchOf(secret.value, options.showPlaceholders === true, onToken.length > 0 ? SHARED_PATTERNS : CREDENTIAL_PATTERNS);
+    if (vendor === undefined && onToken.length > 0) continue;
     const name = vendor?.pattern.id ?? MCP_ENV_SECRET_ID;
     if (!byName.has(name)) byName.set(name, vendor === undefined ? { secret } : { secret, vendor });
   }

@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { CREDENTIAL_PATTERNS } from '../patterns';
+import { ADDED_PATTERNS, CREDENTIAL_PATTERNS, SHARED_PATTERNS } from '../patterns';
 import { githubToken, leaksRun, literalValue, seeded } from '../mcp-env-secret.test-support';
 import {
   MCP_ENV_SECRET_ID,
@@ -19,6 +19,7 @@ import {
   mcpEnvSecrets,
   mcpEnvSecretsByLine,
   readMcpEnv,
+  reportedSpan,
   vendorMatchOf,
 } from './env-secrets';
 
@@ -221,6 +222,37 @@ describe('envFindingsOnLine: one finding per name and line', () => {
     const text = oneLine({ svc: entry('GITHUB_TOKEN', githubToken(763)) });
     const [secret] = mcpEnvSecrets(text);
     expect(envFindingsOnLine([secret], { from: secret.from + 1, to: secret.to - 1 })).toEqual([]);
+  });
+
+  it('a secret whose token only an added pattern finding lies on keeps the finding the shared catalog makes for its decoded value (#135)', () => {
+    const token = githubToken(764);
+    const added = `${['gh', 'u_'].join('')}${seeded(6, 36)}`;
+    const addedPattern = ADDED_PATTERNS.find((p) => p.id === 'github-user-to-server')!;
+    const sharedPattern = SHARED_PATTERNS.find((p) => p.id === 'github-pat')!;
+    expect(vendorMatchOf(added)?.pattern.id).toBe(addedPattern.id);
+    /** The span of the finding the pattern path makes for `pattern` on the line as written. */
+    const spanOn = (line: string, pattern: typeof addedPattern) => reportedSpan(pattern, line.match(pattern.regex)!);
+
+    // The key written with an escape: no shared pattern matches the line, and the decoded value holds the key.
+    const escaped = oneLine({ svc: entry('GITHUB_TOKEN', `\\u0067${token.slice(1)} ${added}`) });
+    const [secret] = mcpEnvSecrets(escaped);
+    expect(secret.value).toBe(`${token} ${added}`);
+    expect(SHARED_PATTERNS.some((p) => p.regex.test(escaped))).toBe(false);
+    const span = spanOn(escaped, addedPattern);
+    expect(span.added).toBe(true);
+    expect(envFindingsOnLine([secret], [span]).map((f) => f.vendor?.pattern.id)).toEqual([sharedPattern.id]);
+    expect(envFindingsOnLine([secret], span).map((f) => f.vendor?.pattern.id)).toEqual([sharedPattern.id]);
+
+    // No key of the shared catalog in the value: the added finding is the value's finding.
+    const alone = oneLine({ svc: entry('GITHUB_TOKEN', added) });
+    expect(envFindingsOnLine(mcpEnvSecrets(alone), [spanOn(alone, addedPattern)])).toEqual([]);
+
+    // A finding of the shared catalog on the token is the value's finding, an added finding beside it or not.
+    const written = oneLine({ svc: entry('GITHUB_TOKEN', `${token} ${added}`) });
+    const sharedSpan = spanOn(written, sharedPattern);
+    expect(sharedSpan.added).toBe(false);
+    expect(envFindingsOnLine(mcpEnvSecrets(written), [sharedSpan, spanOn(written, addedPattern)])).toEqual([]);
+    expect(envFindingsOnLine(mcpEnvSecrets(written), sharedSpan)).toEqual([]);
   });
 });
 

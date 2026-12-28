@@ -39,6 +39,63 @@ without it, or when a picture shown there has a command ending non-zero or has
 no record beside it; a non-zero exit the walk's table lists is accepted only below the
 first screen.
 
+**`scan` reports four credential formats that used to scan clean
+([#135](https://github.com/opena2a-org/secretless-ai/issues/135)).** A
+512-bit Azure Storage account key (88 characters ending in `==`), a Slack
+token with three numeric groups (`xoxp-` user tokens) or a secret longer
+than 24 characters, a GitHub App user access token (`ghu_`) and a Square
+`EAAA` access token matched no pattern, so a file holding one was read and
+reported clean with exit 0. Each is now a finding in `scan`, the pre-commit
+hook, `verify`, `clean`, `scan-history` and the Claude Code output check,
+with a length that is a floor and not a pinned number: Azure 43 key
+characters or more and one or two `=`, Slack 24 secret characters or more,
+`ghu_` and 36 or more, `EAAA` and 60 or more. A Square token is matched
+where it stands alone, with no base64 character directly before or after
+it, so image data and integrity hashes are not reported. The new forms are
+patterns of their own (`azure-open`, `slack-open`, `github-user-to-server`,
+`square-access-token` in `--json`), run after the 57 shared with
+`@opena2a/credential-patterns`, which are unchanged: a 44-character Azure
+key and a two-group Slack token are reported as `azure` and `slack` as
+before, and a longer match that is set aside as a placeholder, or that runs
+into the next key on the line, hides no key those patterns report. In a
+project MCP config, a key of the 57 patterns written with a JSON escape
+(`\u0067hp_...`, `postgres:\/\/...`) matches only once the `env` value is
+decoded. A value that holds such a key and a token in a new form is reported
+by `scan`, `scan-staged` and `verify` under the key's pattern, with the
+confidence it has without the token, and the token is a finding of its own.
+A line with a `${NAME}` reference is read by the 57 patterns only when it
+holds the prefix of one of them, as before: a `ghu_` or `EAAA` token on such a
+line is a finding and does not make them read it. So an `env` value on that
+line that holds the reference, a 44-character Azure key and a key written with
+a JSON escape is reported by `scan` and `scan-staged` under the first of the 57
+patterns that matches it decoded, as it is without the token, and the token
+beside it. The open
+run of an Azure, Slack or `ghu_` match stops where a next key starts, so a
+key written directly after placeholder text is matched by itself. A value
+that a fixed-length pattern and its open form both match is one value: a
+placeholder 44-character Azure key or two-group Slack token adds one to the
+number of hidden values `scan`, `scan-staged` and `verify` print, as it did
+before, and the prompt check names `Azure Key` or `Slack Token` once. That
+number does not drop because of the new forms: a placeholder in one of them in
+an MCP server's `env` is counted once also in `.windsurf/mcp.json`, on a line
+over 4,096 characters, on a line with a `${NAME}` reference and after another
+key on its line, and a placeholder of the 57 patterns is counted also when a
+new finding shares characters with it. A secret's description or metadata in
+one of the new forms is refused, as in the others. `clean` and `watch` read
+the new forms after a value assigned to a secret-named variable, so such a
+value is redacted whole and a stored secret with that value is marked exposed
+as before, also when a token in a new form is part of it. `scan-history` and
+`clean-history` mask the whole value of an `export`, `--api-key` or
+`Authorization: Bearer` command as before when a token in a new form is part
+of it. In an MCP server's `env`, a finding in a new form is scored no lower
+than the value was scored before, so `--min-confidence` keeps every finding
+it kept. `protect-mcp` moves an `env` value that holds a token in a new form to
+the store, and screens the value's text for prompt-injection patterns as it did
+before. A test scans each form at
+its minimum length, one over, well over and one under, and another compares
+the findings on lines of glued keys with the findings of the 57 patterns
+alone. New Relic `NRAK` keys are left as they were.
+
 **The broker can write each decision on an agent's call as an event named
 `gen_ai.tool.call.decision`, to a file the operator names.** The name is the
 one a proposal to the OpenTelemetry semantic conventions gives a tool call

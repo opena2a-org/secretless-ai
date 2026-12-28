@@ -2,20 +2,25 @@
  * Credential patterns used across all Secretless integrations.
  * Shared between scanner, hooks, and MCP server.
  *
- * `CREDENTIAL_PATTERNS` is not written here: it is read at run time from the
+ * `SHARED_PATTERNS` is not written here: it is read at run time from the
  * `@opena2a/credential-patterns` package (src/shared-catalog.ts), so a pattern
  * corrected there is corrected here by moving the version pin in package.json.
- * The patterns the package does not hold are in `LOCAL_PATTERNS` below, and
- * src/no-duplicate-patterns.test.ts fails when one of them repeats a pattern
- * of the package.
+ * `CREDENTIAL_PATTERNS` is that catalog and then the credential formats the
+ * pinned version does not match (src/added-patterns.ts). The other patterns
+ * the package does not hold are in `LOCAL_PATTERNS` below.
+ * src/no-duplicate-patterns.test.ts fails when a pattern kept in this
+ * repository repeats a pattern of the package.
  *
  * ORDERING RULE: More specific prefixes (e.g. sk-ant-, sk-proj-, sk-or-v1-)
  * MUST precede catch-all patterns (e.g. openai-legacy sk-[a-zA-Z0-9]{48,})
  * because scan.ts and transcript.ts break on first match. The package keeps
  * that order and it is used as loaded.
  */
+import { ADDED_PATTERNS } from './added-patterns';
 import { BUNDLE_TOKEN } from './bundle';
 import { sharedPatterns } from './shared-catalog';
+
+export { ADDED_PATTERNS };
 
 export interface CredentialPattern {
   id: string;
@@ -25,8 +30,15 @@ export interface CredentialPattern {
   category?: string;
 }
 
-/** The catalog of `@opena2a/credential-patterns`, in the package's order. */
-export const CREDENTIAL_PATTERNS: CredentialPattern[] = sharedPatterns();
+/**
+ * The catalog of `@opena2a/credential-patterns`, in the package's order. Every
+ * scanner runs these first, over the whole line, exactly as before
+ * `ADDED_PATTERNS` existed.
+ */
+export const SHARED_PATTERNS: CredentialPattern[] = sharedPatterns();
+
+/** Every pattern the scanners run: the shared catalog, then `ADDED_PATTERNS`. */
+export const CREDENTIAL_PATTERNS: CredentialPattern[] = [...SHARED_PATTERNS, ...ADDED_PATTERNS];
 
 /** A pattern kept in this repository, with the reason it is not in the package. */
 export interface LocalPattern {
@@ -109,27 +121,41 @@ export const TRANSCRIPT_LOCAL_PATTERNS: readonly LocalPattern[] = [
   localPattern('secret-assignment'),
 ];
 
+/** The alternation of the leading literal prefixes of `patterns`, for a quick check. */
+function prefixQuickCheck(patterns: readonly CredentialPattern[]): RegExp {
+  return new RegExp(
+    patterns.map(p => {
+      const src = p.regex.source;
+      // Extract leading literal prefix (up to first quantifier or alternation)
+      const m = src.match(/^([a-zA-Z0-9_\-.+:/]{3,})/);
+      if (!m) return null;
+      // A trailing X? quantifier makes the last extracted char optional
+      // (rediss? must yield 'redis', not 'rediss') — trim it, or the
+      // quick-check would exclude lines the real pattern matches.
+      const lit = src[m[1].length] === '?' ? m[1].slice(0, -1) : m[1];
+      return lit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    })
+    .filter(Boolean)
+    // Deduplicate prefixes (e.g. multiple sk- patterns)
+    .filter((v, i, a) => a.indexOf(v) === i)
+    .join('|')
+  );
+}
+
 /**
  * Quick-check regex: if a line contains ${VAR} but no credential prefix, skip it.
  * Auto-generated from pattern prefixes so it stays in sync as patterns are added.
  */
-export const CREDENTIAL_PREFIX_QUICK_CHECK = new RegExp(
-  CREDENTIAL_PATTERNS.map(p => {
-    const src = p.regex.source;
-    // Extract leading literal prefix (up to first quantifier or alternation)
-    const m = src.match(/^([a-zA-Z0-9_\-.+:/]{3,})/);
-    if (!m) return null;
-    // A trailing X? quantifier makes the last extracted char optional
-    // (rediss? must yield 'redis', not 'rediss') — trim it, or the
-    // quick-check would exclude lines the real pattern matches.
-    const lit = src[m[1].length] === '?' ? m[1].slice(0, -1) : m[1];
-    return lit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  })
-  .filter(Boolean)
-  // Deduplicate prefixes (e.g. multiple sk- patterns)
-  .filter((v, i, a) => a.indexOf(v) === i)
-  .join('|')
-);
+export const CREDENTIAL_PREFIX_QUICK_CHECK = prefixQuickCheck(CREDENTIAL_PATTERNS);
+
+/**
+ * The quick check of the shared catalog alone, as it was before
+ * `ADDED_PATTERNS` existed. A line with a reference (`${VAR}`) and no prefix
+ * of this check is not read by the shared catalog, whatever prefix of an
+ * added pattern it holds: only the added patterns are run on it
+ * (`sharedCatalogSkips` in scan.ts).
+ */
+export const SHARED_PREFIX_QUICK_CHECK = prefixQuickCheck(SHARED_PATTERNS);
 
 /**
  * Known example/placeholder credentials used in documentation and tutorials.
