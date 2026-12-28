@@ -1,7 +1,8 @@
 /**
  * Reading the commands a Markdown page tells a user to type, running them
  * against the built CLI in a fresh project, and holding the exits to a table,
- * for readme-walk.test.ts and docs-scanning-commands.test.ts.
+ * for readme-walk.test.ts, docs-scanning-commands.test.ts and
+ * docs-commands-page-commands.test.ts.
  *
  * The fences are read by `fencedBlocks` of docs-pages.test-support.ts and a
  * line is split into words by `shellWords` of shell-words.test-support.ts;
@@ -90,6 +91,17 @@ export interface Table {
 // ---------------------------------------------------------------------------
 // Running the commands
 // ---------------------------------------------------------------------------
+
+const REPO_ROOT = path.resolve(__dirname, '..');
+
+/** The bin package.json names for the tool, as an absolute path. */
+export function builtCli(): string {
+  const { bin } = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf-8')) as { bin: Record<string, string> };
+  const cli = path.resolve(REPO_ROOT, bin['secretless-ai']);
+  // A walk skipped for want of a build would pass with nothing run.
+  if (!fs.existsSync(cli)) throw new Error(`${bin['secretless-ai']} is not built: run \`npm run build\` first`);
+  return cli;
+}
 
 /** How a command ended: its exit code, or null when it ran past the timeout and was ended, or a signal ended it. */
 export interface Run { status: number | null; output: string }

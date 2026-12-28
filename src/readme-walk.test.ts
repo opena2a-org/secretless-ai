@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import {
-  argvOfCommand, closingCommand, firstScreenCommands, firstScreenEnd, firstScreenProblems, pageCommands, runnableAfter, unreadFences, walk,
+  argvOfCommand, builtCli, closingCommand, firstScreenCommands, firstScreenEnd, firstScreenProblems, pageCommands, runnableAfter, unreadFences, walk,
   walkProblems,
 } from './readme-walk.test-support';
 import type { FirstScreenRecording, FirstScreenRun, PageCommand, Run, Table, WalkDirs } from './readme-walk.test-support';
@@ -86,15 +86,6 @@ const TABLE: Table = {
     },
   ],
 };
-
-/** The bin package.json names for the tool, as an absolute path. */
-function builtCli(): string {
-  const { bin } = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf-8')) as { bin: Record<string, string> };
-  const cli = path.resolve(REPO_ROOT, bin['secretless-ai']);
-  // A walk skipped for want of a build would pass with nothing run.
-  if (!fs.existsSync(cli)) throw new Error(`${bin['secretless-ai']} is not built: run \`npm run build\` first`);
-  return cli;
-}
 
 const made: string[] = [];
 
