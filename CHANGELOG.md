@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+**The README's list of what an event holds names its `event` type.** Every
+usage event carries an `event` key, `command` for a command that ran and
+`error` for the extra event of a command that threw or that the Keychain
+refused, and the sentence in the README's Telemetry section that lists the
+fields left it out. The sentence and the tier-1 telemetry entry of
+`docs/glossary.md` now name it with its two values. No event field, default,
+switch or request changed. The README's word budget in
+`src/readme-budget.test.ts` is 910, where it was 905, for those words.
+`src/readme-telemetry-claims.test.ts` reads the Telemetry section when it runs
+and holds it against the built CLI: each variable the section names as turning
+telemetry off gives `state: off` with the variable named and a scan that sends
+nothing, the values it says count as unset leave telemetry on through `CI`, an
+event has the keys the section lists and no other, and a first argument that
+is not a command is sent as `unknown`. Its events go to a server on this
+machine. The test in `src/scan-egress.test.ts` that was expected to fail while
+the README lacked the field is a plain test now.
+
 **`init` ends on one line that names the next command, and the README's first
 screen is captured in an empty folder.** After a set-up that succeeded, the
 last line `init` prints is `Next: npx secretless-ai status`. It is written

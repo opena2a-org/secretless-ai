@@ -113,6 +113,7 @@ const OVERSTATED = /anonymous|anonymized|anonymised|prevents|guarantees|complian
 const EVENT_FIELDS = [
   'tool name (`secretless-ai`)',
   'version',
+  '`event` type (`command` or `error`)',
   'command name (`scan`, `init`, etc.',
   'sent as `unknown`',
   'success',
