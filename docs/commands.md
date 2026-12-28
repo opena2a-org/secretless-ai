@@ -1,6 +1,6 @@
 # Commands
 
-The scan command, MCP server protection, the flags for triaging findings, exit codes, what a command started by `run --only` finds in its environment, and running Secretless through `opena2a-cli`. Commands for stored secrets are in [Store and use secrets](managing-secrets.md).
+The scan command, MCP server protection, the flags for triaging findings, exit codes, what a command started by `run --only` finds in its environment, the flags of the other commands, and running Secretless through `opena2a-cli`. Commands for stored secrets are in [Store and use secrets](managing-secrets.md).
 
 ## Scan for hardcoded credentials
 
@@ -9,6 +9,12 @@ npx secretless-ai scan
 ```
 
 `scan` reads the project's source files, key files and the config files it recognizes by name, and exits 1 when it finds a credential. [What a directory scan opens](scanning.md#what-a-directory-scan-opens) names the files it reads, and [Triage helpers](#triage-helpers) lists the flags that narrow a scan.
+
+Three more flags change what `scan` reads:
+
+- `scan --history` scans shell history for credentials instead of files.
+- `scan --include-tests` includes test files in the source scan. Without it, a directory scan lists each one as `test file (--include-tests)`.
+- `scan --max-file-size <size>` sets the per-file size cap, such as `20mb` or `500kb`. A file over the cap is reported as skipped for size.
 
 ## MCP server protection
 
@@ -92,6 +98,63 @@ When `NAME` is not in the store, `run` exits 1 and does not start `cmd`. It also
 - **Credential variables the shell exports that are not in the store** are passed on. `--only` compares names with the store and does not judge whether a variable looks like a credential, so an exported `OTHER_TOKEN` that was never stored reaches `cmd`, and no message says so. To keep it out, remove it for that one command: `env -u OTHER_TOKEN npx secretless-ai run --only NAME -- cmd`.
 
 The calling shell keeps its own variables in every case. [The captured run](captures/run-only.txt) shows each case with three stored test secrets and one exported variable that is not stored; for the first point, the shell exports the named secret as an empty variable. The run prints whether each name is set, never a value.
+
+## Flags of the other commands
+
+Every command answers `--help` with its own flags and runs nothing; a subcommand answers with the help of its command. Each line below says what one flag does, for the flags that no section above describes, and neither [Scan coverage and exit codes](scanning.md), [Store and use secrets](managing-secrets.md) nor [How it works](how-it-works.md) does.
+
+- `--version`, given in place of a command, prints the version.
+- `init --no-watch` leaves the transcript watcher as it is, without asking to install it.
+- `verify --all` lists every known env var, not only the summary.
+- `doctor --fix` applies the shell profile fixes `doctor` finds. It does not change the git credential files `doctor` reports.
+- `import --detect` finds the `.env` files in the current directory and imports them.
+- `secret list --all-profiles` lists the names each profile holds, and exits 1 when a profile cannot be read.
+- `secret sync --manifest <file>` copies the required names of that `.secretless` file.
+- `watch start --dir <path>` and `watch install --dir <path>` watch that directory besides the default. The flag is repeatable.
+- `hook --check-only` is the session check, for a PreToolUse hook to run. It prints nothing and exits 0 while the session is warm, or was never warmed.
+- `warm --ttl <duration>` sets the session TTL, as `300`, `5m`, `1h` or `1d`.
+- `warm --no-broker` skips auto-starting the broker daemon.
+- `rules test <pattern> --env` tests the pattern as an environment variable rule.
+- `rules test <pattern> --file` tests the pattern as a file rule.
+- `rules test <pattern> --bash` tests the pattern as a bash command rule.
+- `backend purge --prefix mcp` and `backend purge --prefix secret` limit the purge to one kind of entry.
+- `backend purge --yes` deletes the entries. Without `--yes`, `backend purge` counts them by kind, deletes nothing and prints the command that does.
+
+`broker start` takes these:
+
+- `--port <port>` sets the HTTP port (default 19421).
+- `--grant-file <path>` names the grant file, which turns on `POST /grant`. `broker check`, `broker connect` and `broker issuer export` take it too.
+- `--agent-atx <path>` names the agent credential file, which turns on `/g/<grant>/`.
+- `--policy-file <path>` names the policy file, which turns on `POST /resolve`.
+- `--no-resolve` keeps `POST /resolve` off: the default policy file is not read.
+- `--aim-url <url>` is the AIM server URL for identity verification.
+- `--aim-token` is the bearer token for AIM auth. Prefer the `SECRETLESS_AIM_TOKEN` environment variable: a flag value shows in `ps` and in shell history.
+
+The other `broker` subcommands take these:
+
+- `broker try --replay-refusal` replays the refusal of the stand-in token endpoint.
+- `broker check <id> --grant <grant://name>` names the grant to check, when the provider has several. On `broker connect`, `--grant` names the grant the new binding is for.
+- `broker connect <id> --token-endpoint <url>` gives the URL of the new provider's OAuth token endpoint.
+- `broker connect <id> --client-id <id>` gives the client id the provider registered for the broker.
+- `broker connect <id> --trust-class <class>` names the capability an agent must hold for the grant.
+- `broker connect <id> --min-trust-level <n>` sets the lowest trust level the grant admits.
+- `broker connect <id> --oasb-level <floor>` sets the lowest OASB level the grant admits, such as `'>=L2'`.
+- `broker connect <id> --scope <scope>` names the scope the broker asks the provider for.
+- `broker connect <id> --audience <url>` gives the origin of the API the token is for.
+- `broker connect <id> --ttl <seconds>` sets the longest life of a credential under the grant.
+- `broker issuer export --no-previous` leaves the previous key out of the key set.
+
+`vault` takes these:
+
+- `--env <VAR>`, on `vault register` and `vault rotate`, reads the value from an environment variable, which keeps it out of shell history and the process list.
+- `--value` gives the value as an argument of `vault register` or `vault rotate`, which shell history keeps. Omit it to be prompted.
+- `vault register <namespace> --operations <ops>` takes the operations, comma-separated: `read`, `write`, `delete`, `admin`.
+- `vault register <namespace> --url-patterns <pats>` takes the URL patterns, comma-separated.
+- `vault exec <namespace> --env-name <VAR>` names the env var the command receives the credential in (default: the namespace, in upper case).
+- `vault audit --limit <n>` sets the most audit events to show (default 50).
+- `vault audit --since <ISO-date>` shows the audit events after that timestamp.
+- `vault audit --namespace <ns>` shows the audit events of one namespace.
+- `vault migrate --env-file <path>` migrates from a `.env` file.
 
 ## Using with opena2a-cli
 
