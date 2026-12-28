@@ -1,8 +1,8 @@
 /**
  * Reading the commands a Markdown page tells a user to type, running them
  * against the built CLI in a fresh project, and holding the exits to a table,
- * for readme-walk.test.ts, docs-scanning-commands.test.ts and
- * docs-commands-page-commands.test.ts.
+ * for readme-walk.test.ts, docs-scanning-commands.test.ts,
+ * docs-commands-page-commands.test.ts and llm-instructions-walk.test.ts.
  *
  * The fences are read by `fencedBlocks` of docs-pages.test-support.ts and a
  * line is split into words by `shellWords` of shell-words.test-support.ts;
@@ -266,17 +266,15 @@ export function firstScreenEnd(text: string): number {
 }
 
 /**
- * The commands of the first screen, each once, in the order a reader meets
- * them: the lines of its bash fences that invoke the tool, and the code spans
- * of its prose that do (`npx secretless-ai status` in a sentence is a command
- * the page tells a reader to type). A span that names a command without the
- * tool (`init`) is not one.
+ * The code spans of the page's prose that invoke the tool, in the page's
+ * order: `npx secretless-ai status` in a sentence is a command the page tells
+ * a reader to type. A span that names a command without the tool (`init`) is
+ * not one.
  */
-export function firstScreenCommands(text: string): PageCommand[] {
-  const end = firstScreenEnd(text);
-  const found: PageCommand[] = pageCommands(text).filter(c => c.line < end);
+export function spanCommands(text: string): PageCommand[] {
+  const found: PageCommand[] = [];
   let inFence = false;
-  text.split('\n').slice(0, Math.max(end - 1, 0)).forEach((line, i) => {
+  text.split('\n').forEach((line, i) => {
     if (/^```/.test(line)) { inFence = !inFence; return; }
     if (inFence) return;
     for (const span of line.matchAll(/`([^`]+)`/g)) {
@@ -284,6 +282,17 @@ export function firstScreenCommands(text: string): PageCommand[] {
       if (/^(?:npx\s+(?:-\S+\s+)*)?secretless-ai(?:@\S+)?\s+\S/.test(command)) found.push({ line: i + 1, command, ...argvOf(command) });
     }
   });
+  return found;
+}
+
+/**
+ * The commands of the first screen, each once, in the order a reader meets
+ * them: the lines of its bash fences that invoke the tool, and the code spans
+ * of its prose that do.
+ */
+export function firstScreenCommands(text: string): PageCommand[] {
+  const end = firstScreenEnd(text);
+  const found = [...pageCommands(text), ...spanCommands(text)].filter(c => c.line < end);
   found.sort((a, b) => a.line - b.line);
   return found.filter((c, i) => found.findIndex(other => other.command === c.command) === i);
 }
