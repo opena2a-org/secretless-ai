@@ -2,7 +2,7 @@
   "schema": "demo-sidecar/2",
   "surfaceClass": "terminal",
   "tool": "secretless-ai",
-  "version": "0.23.1",
+  "version": "0.24.0",
   "prerelease": true,
   "script": "scripts/draw-first-run.mjs",
   "scriptSha256": "6d3478fae60b42d1dc6dd5d5a4ff1888d4ed4909f43f7e0474f241ae05a02984",
@@ -30,7 +30,7 @@
   "fixture": "a new empty project directory, and a new empty home directory",
   "fixtureSha": "6d3478fae60b42d1dc6dd5d5a4ff1888d4ed4909f43f7e0474f241ae05a02984",
   "fixtureUncommittedChanges": 0,
-  "ranAtUtc": "2026-12-27T11:27:47Z",
+  "ranAtUtc": "2026-12-28T15:08:44Z",
   "durationSeconds": null,
   "outputs": {
     "svg": {
@@ -50,9 +50,9 @@
     0
   ],
   "meteredCostUsd": 0,
-  "commit": "02c676cd5e8b9b2225ea94e12e5e07d5ecbceac8",
-  "builtFromCommit": "02c676cd5e8b9b2225ea94e12e5e07d5ecbceac8",
-  "quickStartCaptureSha256": "d81e88eb01badb7a4630fd845b06ccdbbdbe4adb1d69216c6b1badee31a5c9c2",
+  "commit": "9e9f662243e2d545049c026bf2c0bbe4387fa448",
+  "builtFromCommit": "9e9f662243e2d545049c026bf2c0bbe4387fa448",
+  "quickStartCaptureSha256": "8d636b66fe1a47d8fee1afe66b4d1982fb0b832dfb667afdb779c741d582f6f4",
   "fixtureScript": "scripts/draw-first-run.mjs",
   "keychain": "off",
   "network": "refused",
