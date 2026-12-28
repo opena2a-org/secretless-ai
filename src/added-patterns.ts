@@ -18,7 +18,9 @@ import type { CredentialPattern } from './patterns';
  * themselves and each match is judged by itself, so what they report cannot
  * shrink; an entry here only adds a finding where none of them has one
  * (`lineMatches` in scan.ts; the scanners that stop at a line's first pattern
- * reach these last).
+ * reach these last). A key of the shared catalog that only the decoded value
+ * of an MCP server's env holds is kept beside a finding made here by
+ * `envFindingsOnLine` (mcp/env-secrets.ts).
  *
  * The length in each is a floor, not a pinned length, because the vendors say
  * the lengths move. An open run could read on into the next key written

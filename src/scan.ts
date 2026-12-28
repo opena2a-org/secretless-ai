@@ -23,6 +23,7 @@ import {
   maskEnvSecrets,
   envFixOf,
   mcpEnvSecretsByLine,
+  reportedSpan,
   type EnvLineFinding,
   type LineSpan,
   type McpEnvSecret,
@@ -764,7 +765,12 @@ interface LineCredential {
  * The shared catalog (`SHARED_PATTERNS`) is run first and by itself, as
  * described below. `ADDED_PATTERNS` are run after it: a real match of one is a
  * finding of its own unless it starts inside a credential already found, so adding
- * a pattern there never removes or renames a finding of the shared catalog.
+ * a pattern there never removes or renames a finding the shared catalog makes
+ * on the line as it is written. A key of the shared catalog that only the
+ * decoded value of an MCP server's env holds (one written with a JSON escape)
+ * is not found here but by the env rule, which is told which findings on the
+ * line are of an added pattern (`reportedSpan`) and still reports the key
+ * beside one (`envFindingsOnLine`).
  *
  * The preview (`maskCredentials`) writes one marker over a credential that two
  * patterns match parts of, named for the pattern whose span starts first: a
@@ -1123,7 +1129,7 @@ function scanSingleFile(
             LINE_VALUES.set(finding, valuesOnLine(line, matchOpts.includeExamples, minConfidence, name));
           }
           findings.push(finding);
-          reported.set(i + 1, [...(reported.get(i + 1) ?? []), matchSpan(match)]);
+          reported.set(i + 1, [...(reported.get(i + 1) ?? []), reportedSpan(pattern, match)]);
         }
       }
     }
@@ -1440,7 +1446,7 @@ export function scan(projectDir: string, options?: ScanOptions, stats?: ScanStat
           const finding = buildFinding(configFile, i + 1, found.pattern, found.match, 'critical', masked, line, envSecret);
           if (finding) {
             findings.push(finding);
-            reported.set(i + 1, [...(reported.get(i + 1) ?? []), matchSpan(found.match)]);
+            reported.set(i + 1, [...(reported.get(i + 1) ?? []), reportedSpan(found.pattern, found.match)]);
           }
         }
       }

@@ -18,7 +18,10 @@
  * `mcp-status` counts a server's literals as its plaintext secrets. `scan`,
  * `scan-staged` (the pre-commit hook), `status` and `verify` report each
  * literal in a project's MCP configs as an `mcp-env-secret` finding, or under
- * the credential pattern its value matches, so one value is one finding.
+ * the credential pattern its value matches, so one value is one finding. One
+ * case is two: a value whose line gives only a finding of an added pattern
+ * (`ADDED_PATTERNS`), and whose decoded text a pattern of the shared catalog
+ * matches, is that finding and the shared pattern's (`envFindingsOnLine`).
  * A per-user config (the Claude Desktop config, `~/.claude.json`,
  * `~/.cursor/mcp.json` and the others `mcp-status` reads in the home
  * directory) is read by `mcp-status` alone.
@@ -33,7 +36,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { CREDENTIAL_PATTERNS, SHARED_PATTERNS, type CredentialPattern } from '../patterns';
+import { ADDED_PATTERNS, CREDENTIAL_PATTERNS, SHARED_PATTERNS, type CredentialPattern } from '../patterns';
 // A cycle, read only at call time: scan.ts imports this module, and this
 // module calls scan.ts's value rules, so there is one copy of them.
 import { isKnownExample } from '../scan';
@@ -407,6 +410,14 @@ export interface EnvLineFinding {
 export interface LineSpan {
   from: number;
   to: number;
+  /** The finding is of a pattern added after the shared catalog (`ADDED_PATTERNS`). */
+  added?: boolean;
+}
+
+/** The span of the finding the pattern path made on a line for `match` of `pattern`, for `envFindingsOnLine`. */
+export function reportedSpan(pattern: Pick<CredentialPattern, 'id'>, match: RegExpMatchArray): LineSpan {
+  const from = match.index ?? 0;
+  return { from, to: from + match[0].length, added: ADDED_PATTERNS.some((p) => p.id === pattern.id) };
 }
 
 /**
@@ -437,10 +448,19 @@ export function envCountedSpans(secrets: readonly McpEnvSecret[] | undefined): L
  * name. A literal is reported; a
  * placeholder only with `showPlaceholders`, and otherwise passed to
  * `onSuppressed` when this rule is the one that counts it
- * (`countedByEnvRule`). A secret whose token the
- * pattern path's finding on the line covers (`covered`) is that finding, and
- * is not reported again. `covered` is that finding's span, or the spans of
- * the pattern path's findings on the line when it made more than one.
+ * (`countedByEnvRule`). `covered` is the span of the pattern path's finding
+ * on the line, or the spans of its findings when it made more than one.
+ *
+ * A secret whose token a finding of the shared catalog lies on is that
+ * finding, and is not reported again. A secret whose token only findings of
+ * added patterns lie on (`added` of the span) is read as it was before those
+ * patterns were added: when a pattern of the shared catalog matches its
+ * decoded value, it is reported under that pattern, beside the added finding;
+ * when none does, the added finding is the value's finding and it is not
+ * reported again. The pattern path reads the line as written, where an
+ * escape (`\u0067`, `\/`) hides a key from the shared catalog that the
+ * decoded value holds, so an added finding on the token says nothing about
+ * what the shared catalog finds in the value.
  */
 export function envFindingsOnLine(
   secrets: readonly McpEnvSecret[],
@@ -454,8 +474,10 @@ export function envFindingsOnLine(
       continue;
     }
     const spans: readonly LineSpan[] = covered === undefined ? [] : 'from' in covered ? [covered] : covered;
-    if (spans.some((span) => secret.from < span.to && span.from < secret.to)) continue;
-    const vendor = vendorMatchOf(secret.value, options.showPlaceholders === true);
+    const onToken = spans.filter((span) => secret.from < span.to && span.from < secret.to);
+    if (onToken.some((span) => span.added !== true)) continue;
+    const vendor = vendorMatchOf(secret.value, options.showPlaceholders === true, onToken.length > 0 ? SHARED_PATTERNS : CREDENTIAL_PATTERNS);
+    if (vendor === undefined && onToken.length > 0) continue;
     const name = vendor?.pattern.id ?? MCP_ENV_SECRET_ID;
     if (!byName.has(name)) byName.set(name, vendor === undefined ? { secret } : { secret, vendor });
   }

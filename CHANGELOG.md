@@ -57,7 +57,12 @@ patterns of their own (`azure-open`, `slack-open`, `github-user-to-server`,
 `@opena2a/credential-patterns`, which are unchanged: a 44-character Azure
 key and a two-group Slack token are reported as `azure` and `slack` as
 before, and a longer match that is set aside as a placeholder, or that runs
-into the next key on the line, hides no key those patterns report. The open
+into the next key on the line, hides no key those patterns report. In a
+project MCP config, a key of the 57 patterns written with a JSON escape
+(`\u0067hp_...`, `postgres:\/\/...`) matches only once the `env` value is
+decoded: `scan`, `scan-staged` and `verify` report it under its own pattern,
+with the confidence it has alone, also when a token in a new form stands in
+the same value, and the token is a finding of its own. The open
 run of an Azure, Slack or `ghu_` match stops where a next key starts, so a
 key written directly after placeholder text is matched by itself. A value
 that a fixed-length pattern and its open form both match is one value: a

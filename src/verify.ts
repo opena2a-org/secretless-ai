@@ -9,7 +9,7 @@ import * as os from 'os';
 import { CREDENTIAL_PATTERNS } from './patterns';
 import { findRealMatch } from './scan';
 import { findTranscripts, scanTranscriptFile, type TranscriptNotRead } from './transcript';
-import { MCP_ENV_SECRET_NAME, envCountedSpans, envFindingsOnLine, homeMcpConfigPaths, isProjectMcpConfig, envFixOf, mcpEnvSecretsByLine, type LineSpan } from './mcp/env-secrets';
+import { MCP_ENV_SECRET_NAME, envCountedSpans, envFindingsOnLine, homeMcpConfigPaths, isProjectMcpConfig, envFixOf, mcpEnvSecretsByLine, reportedSpan, type LineSpan } from './mcp/env-secrets';
 
 export interface VerifyResult {
   /** Env var name → whether it's set */
@@ -178,7 +178,7 @@ export function verify(projectDir: string): VerifyResult {
               file: label,
               line: i + 1,
             });
-            reported.set(i + 1, { from: match.index ?? 0, to: (match.index ?? 0) + match[0].length });
+            reported.set(i + 1, reportedSpan(pattern, match));
             break;
           }
         }

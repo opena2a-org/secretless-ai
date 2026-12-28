@@ -11,7 +11,7 @@ import { CREDENTIAL_PATTERNS, SECRET_FILE_PATTERNS, CREDENTIAL_PREFIX_QUICK_CHEC
 import { findRealMatch, matchUnderMarker } from './scan';
 import { buildMatcher, defaultIgnoreLines, loadSecretlessIgnore, type IgnoreMatcher } from './secretlessignore';
 import { BUNDLE_EXTENSION } from './bundle';
-import { MCP_ENV_SECRET_NAME, envCountedSpans, envFindingsOnLine, homeMcpConfigPaths, isProjectMcpConfig, mcpEnvSecretsByLine, type LineSpan } from './mcp/env-secrets';
+import { MCP_ENV_SECRET_NAME, envCountedSpans, envFindingsOnLine, homeMcpConfigPaths, isProjectMcpConfig, mcpEnvSecretsByLine, reportedSpan, type LineSpan } from './mcp/env-secrets';
 import { mcpConfigLocations } from './mcp/discover';
 
 export interface ScanStagedOptions {
@@ -299,7 +299,7 @@ export function scanStagedFiles(options?: ScanStagedOptions): ScanStagedResult {
           line: i + 1,
           patternName: (named?.pattern ?? pattern).name,
         });
-        reported.set(i + 1, { from: match.index ?? 0, to: (match.index ?? 0) + match[0].length });
+        reported.set(i + 1, reportedSpan(named?.pattern ?? pattern, match));
         break; // One finding per line
       }
     }
