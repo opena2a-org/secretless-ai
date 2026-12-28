@@ -6,8 +6,9 @@
  * bytes, and no file holds one whole. None has the shape of a provider's token: the planted
  * value is a made-up variable name with `TOKEN` in it, an equals sign and random hex, which the
  * built-in guard matches with its `secret-assignment` class, or a made-up prefix and random hex,
- * which only a pattern built in this file matches. A check on one compares to a boolean, so a
- * failure prints the message and never the value.
+ * which only a pattern built in this file matches. A private key block is its first and last
+ * line, joined from pieces, around lines of random bytes that no program reads as a key. A check
+ * on one compares to a boolean, so a failure prints the message and never the value.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -69,6 +70,17 @@ const has = (haystack: string, needle: string): boolean => haystack.includes(nee
 const pastTheBound = (): string => crypto.randomBytes(300).toString('hex');
 /** What a value may go on with past the letters, digits, `_` and `-` of a key: one of these, then more. */
 const VALUE_MARKS = ['', '/', '+', '=', '.', ':', ','];
+
+/** The first or the last line of a private key block, made of pieces: no file holds one whole. */
+const keyLine = (edge: 'BEGIN' | 'END', kind = ''): string => join('-----', edge, ' ', kind, 'PRIV', 'ATE', ' ', 'KEY', '-----');
+/** Three lines of random bytes in base64, as the lines between hold a key. No program reads them as one. */
+const keyBody = (): string[] => [0, 1, 2].map(() => crypto.randomBytes(48).toString('base64'));
+/** A private key block: its first line, `body` and its last line, with `lineBreak` between the lines. */
+const keyBlock = (body: readonly string[], lineBreak = '\n', kind = ''): string =>
+  [keyLine('BEGIN', kind), ...body, keyLine('END', kind)].join(lineBreak);
+/** Whether `text` holds a line of `body`, or the words a first and a last line of a key block end with. */
+const hasKeyText = (text: string, body: readonly string[]): boolean =>
+  body.some((line) => has(text, line)) || has(text, keyLine('END').slice(-16));
 
 describe('guardValues: the seam', () => {
   const guard = patternsGuard([FIXTURE_PATTERN]);
@@ -200,6 +212,23 @@ describe('guardValues: the seam', () => {
       changed: [true, false],
       matches: { 'fixture-key': 1 },
     });
+  });
+
+  it('a pattern that names what ends its value is replaced through that end, and to the end of the text where none follows', async () => {
+    const closed = patternsGuard([{ ...FIXTURE_PATTERN, through: /;end/ }]);
+    const [first, second, after, open] = [randomPart(), randomPart(), randomPart(), randomPart()];
+    const read = await guardValues(closed, 'inbound', [
+      join('ask for ', fixtureKey(), ' ', first, '\n+/', second, ';end at the desk;end ', after),
+      join('ask for ', fixtureKey(), ' ', open, '\nat the desk'),
+      join(fixtureKey(), ';end and ', fixtureKey(), first, ';en'),
+    ]);
+
+    expect(read.ok).toBe(true);
+    if (!read.ok) return;
+    expect(read.values[0] === `ask for stand-in:guard:fixture-key at the desk;end ${after}`, 'a value that states its end').toBe(true);
+    expect(read.values[1] === 'ask for stand-in:guard:fixture-key', 'a value that states no end').toBe(true);
+    expect(read.values[2] === 'stand-in:guard:fixture-key and stand-in:guard:fixture-key', 'two values, the second with no end').toBe(true);
+    expect(read.matches).toEqual({ 'fixture-key': 4 });
   });
 
   it('overlapping findings are one replacement, under the class of the first', async () => {
@@ -348,6 +377,91 @@ describe('patternsGuard and the built-in credential-patterns guard', () => {
       });
       expect(has(JSON.stringify(read), tail), 'the end of the value is in the reading').toBe(false);
     }
+  });
+});
+
+describe('the built-in credential-patterns guard and a private key block', () => {
+  it('a private key block is replaced from its first line through its last, and counted once', async () => {
+    const guard = await credentialPatternsGuard();
+    expect(CREDENTIAL_PATTERNS.map((p) => p.id)).toContain('pem-private-key');
+
+    for (const kind of ['', 'RSA ', 'EC ', 'DSA ', 'OPENSSH ']) {
+      // A line break, the two of a file written on another system, one written out as the two
+      // characters a quoted text holds, and a space.
+      for (const lineBreak of ['\n', '\r\n', '\\n', ' ']) {
+        const body = keyBody();
+        const read = await guardValues(guard, 'inbound', [{ note: join('the key is\n', keyBlock(body, lineBreak, kind), '\nkeep it safe') }]);
+
+        const where = `a ${kind}key whose lines are joined by ${JSON.stringify(lineBreak)}`;
+        expect(read.ok, where).toBe(true);
+        if (!read.ok) return;
+        const note = (read.values[0] as { note: string }).note;
+        expect(hasKeyText(note, body), `${where}: lines of the key were left in the text`).toBe(false);
+        expect(note === 'the key is\nstand-in:guard:pem-private-key\nkeep it safe', where).toBe(true);
+        expect(read.matches, where).toEqual({ 'pem-private-key': 1 });
+      }
+    }
+  });
+
+  it('a private key block with no last line is replaced to the end of the text', async () => {
+    const guard = await credentialPatternsGuard();
+    const body = keyBody();
+    const cut = [keyLine('BEGIN'), ...body].join('\n');
+    const read = await guardValues(guard, 'inbound', [join('the key is\n', cut), join(cut, '\nkeep it safe')]);
+
+    expect(read.ok).toBe(true);
+    if (!read.ok) return;
+    expect(hasKeyText(JSON.stringify(read.values), body), 'lines of the key were left in the text').toBe(false);
+    expect(read.values[0] === 'the key is\nstand-in:guard:pem-private-key').toBe(true);
+    expect(read.values[1] === 'stand-in:guard:pem-private-key').toBe(true);
+    expect(read.matches).toEqual({ 'pem-private-key': 2 });
+  });
+
+  it('a last line in another text does not end a block: each text is read alone', async () => {
+    const guard = await credentialPatternsGuard();
+    const body = keyBody();
+    const read = await guardValues(guard, 'inbound', [
+      { first: [keyLine('BEGIN'), ...body.slice(0, 2)].join('\n'), second: join(body[2], '\n', keyLine('END'), '\nkept') },
+    ]);
+
+    expect(read.ok).toBe(true);
+    if (!read.ok) return;
+    const { first, second } = read.values[0] as { first: string; second: string };
+    expect(first === 'stand-in:guard:pem-private-key', 'the cut block is replaced to the end of its text').toBe(true);
+    expect(has(first, body[0]) || has(first, body[1]), 'lines of the key were left in the text').toBe(false);
+    // No first line is in the second text, so no rule describes it: it is kept as written.
+    expect(second === join(body[2], '\n', keyLine('END'), '\nkept')).toBe(true);
+    expect(read.matches).toEqual({ 'pem-private-key': 1 });
+  });
+
+  it('many first lines of a key block before one last line are one replacement, read inside the time bound', async () => {
+    const guard = await credentialPatternsGuard();
+    // Searched for its last line once for each first line, this text takes longer than the
+    // guard's two seconds, and the reading is a fault.
+    const read = await guardValues(guard, 'inbound', [join(join(keyLine('BEGIN'), '\n').repeat(30_000), keyLine('END'), ' kept')]);
+
+    expect(read).toEqual({ ok: true, values: ['stand-in:guard:pem-private-key kept'], changed: [true], matches: { 'pem-private-key': 1 } });
+  });
+
+  it('two private key blocks in one text are replaced whole, and the text between and after them is kept', async () => {
+    const guard = await credentialPatternsGuard();
+    const [first, second] = [keyBody(), keyBody()];
+    const read = await guardValues(guard, 'inbound', [
+      join(keyBlock(first), '\nand\n', keyBlock(second, '\n', 'RSA '), '\nkeep them safe'),
+      // The second block starts where the first ends, with no line break between them: with no
+      // white space between two matches they are one stand-in, counted once.
+      join(keyBlock(first), keyBlock(second), ' kept'),
+      // The last line of the first block and the first line of the second share their hyphens.
+      join(keyBlock(first).slice(0, -5), keyBlock(second), ' kept'),
+    ]);
+
+    expect(read.ok).toBe(true);
+    if (!read.ok) return;
+    expect(hasKeyText(JSON.stringify(read.values), [...first, ...second]), 'lines of a key were left in the text').toBe(false);
+    expect(read.values[0] === 'stand-in:guard:pem-private-key\nand\nstand-in:guard:pem-private-key\nkeep them safe').toBe(true);
+    expect(read.values[1] === 'stand-in:guard:pem-private-key kept').toBe(true);
+    expect(read.values[2] === 'stand-in:guard:pem-private-key kept').toBe(true);
+    expect(read.matches).toEqual({ 'pem-private-key': 4 });
   });
 });
 
@@ -733,6 +847,42 @@ describe('the guard on a broker started by startDaemon', () => {
       expectWrittenNowhere(tail);
     });
 
+    it('a private key block passes with no guard, and none of its lines is delivered with one', async () => {
+      const body = keyBody();
+      apiAnswer = answerJson({ rows: [{ id: 1, note: join('customer pasted\n', keyBlock(body), '\nin the ticket') }] });
+      await startProxy();
+
+      const open = await proxied('GET', '/g/orders-db/orders');
+      expect(body.every((line) => has(open.text, line)), 'with no guard the key passes: the guard is what replaces it').toBe(true);
+
+      const res = await proxied('GET', '/g/orders-replacing/orders');
+      expect(res.status).toBe(200);
+      expect(hasKeyText(res.text, body), 'lines of the key were delivered').toBe(false);
+      expect(res.json).toEqual({ rows: [{ id: 1, note: 'customer pasted\nstand-in:guard:pem-private-key\nin the ticket' }] });
+      expect(grantRecords()[1]).toMatchObject({
+        result: 'allowed',
+        guardInbound: { replaced: { 'pem-private-key': 1 }, refused: {}, faults: 0 },
+      });
+      for (const line of body) expectWrittenNowhere(line);
+    });
+
+    it('a private key block that is cut short is replaced to the end of its text, and none of its lines is delivered', async () => {
+      const body = keyBody();
+      const cut = [keyLine('BEGIN'), ...body].join('\n');
+      apiAnswer = answerJson({ rows: [{ id: 1, note: join('customer pasted\n', cut), status: 'open' }] });
+      await startProxy();
+
+      const res = await proxied('GET', '/g/orders-replacing/orders');
+      expect(res.status).toBe(200);
+      expect(hasKeyText(res.text, body), 'lines of the key were delivered').toBe(false);
+      expect(res.json).toEqual({ rows: [{ id: 1, note: 'customer pasted\nstand-in:guard:pem-private-key', status: 'open' }] });
+      expect(grantRecords()[0]).toMatchObject({
+        result: 'allowed',
+        guardInbound: { replaced: { 'pem-private-key': 1 }, refused: {}, faults: 0 },
+      });
+      for (const line of body) expectWrittenNowhere(line);
+    });
+
     it('the guard reads after the field rules: a field the grant allows is served, without the planted value', async () => {
       const random = randomPart();
       apiAnswer = answerJson({ rows: [{ id: 1, note: `key: ${assignment(random)}`, email: 'a@example.test' }] });
@@ -943,6 +1093,43 @@ describe('the guard on a broker started by startDaemon', () => {
         guardOutbound: { replaced: { 'secret-assignment': 1 }, refused: {}, faults: 0 },
       });
       expectWrittenNowhere(tail);
+    });
+
+    it('a private key block is sent whole with no guard, and none of its lines is sent under a grant that replaces', async () => {
+      const key = keyBody();
+      const body = JSON.stringify({ note: join('please use\n', keyBlock(key), '\nfor this') });
+      await startProxy();
+
+      await proxied('POST', '/g/orders-db/orders', { headers: JSON_BODY, body });
+      expect(key.every((line) => has(apiBodies[0], line)), 'with no guard the key is sent').toBe(true);
+
+      const res = await proxied('POST', '/g/orders-replacing/orders', { headers: JSON_BODY, body });
+      expect(res.status).toBe(200);
+      expect(hasKeyText(apiBodies[1], key), 'lines of the key were sent').toBe(false);
+      expect(JSON.parse(apiBodies[1])).toEqual({ note: 'please use\nstand-in:guard:pem-private-key\nfor this' });
+      expect(grantRecords()[1]).toMatchObject({
+        result: 'allowed',
+        guardOutbound: { replaced: { 'pem-private-key': 1 }, refused: {}, faults: 0 },
+      });
+      for (const line of key) expectWrittenNowhere(line);
+    });
+
+    it('two private key blocks in one request body are both replaced under a grant that replaces, and none of their lines is sent', async () => {
+      const [first, second] = [keyBody(), keyBody()];
+      const body = JSON.stringify({ note: join('use\n', keyBlock(first), '\nthen\n', keyBlock(second, '\n', 'EC '), '\nfor this') });
+      await startProxy();
+
+      const res = await proxied('POST', '/g/orders-replacing/orders', { headers: JSON_BODY, body });
+      expect(res.status).toBe(200);
+      expect(hasKeyText(apiBodies[0], [...first, ...second]), 'lines of a key were sent').toBe(false);
+      expect(JSON.parse(apiBodies[0])).toEqual({
+        note: 'use\nstand-in:guard:pem-private-key\nthen\nstand-in:guard:pem-private-key\nfor this',
+      });
+      expect(grantRecords()[0]).toMatchObject({
+        result: 'allowed',
+        guardOutbound: { replaced: { 'pem-private-key': 2 }, refused: {}, faults: 0 },
+      });
+      for (const line of [...first, ...second]) expectWrittenNowhere(line);
     });
 
     it('under a grant that refuses, the request is not sent, no credential is asked for, and the agent reads why', async () => {

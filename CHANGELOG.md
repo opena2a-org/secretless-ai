@@ -143,6 +143,10 @@ text, so a value longer than its pattern describes is replaced to that point,
 and two values with none of those characters between them are one stand-in,
 counted once. A value that itself holds one of those characters is replaced up
 to it, and what follows is left as written unless a pattern matches there too.
+A private key block is matched by its first line, and its match runs through
+the first `END PRIVATE KEY` line after it, whatever is between the two, so the
+block is one stand-in, counted once; where the text holds no such line after
+it, the match runs to the end of that text.
 A match of a command guard is the span the command gives. A guard that fails,
 exceeds its time bound, or is handed something it cannot read whole (an answer
 that states a `Content-Encoding`, an answer whose bytes are not UTF-8, a path

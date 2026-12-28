@@ -24,7 +24,8 @@
  *                   `credential-patterns`, is this form over the credential patterns the rest
  *                   of this tool scans with. A finding runs from the start of a match to the
  *                   end of the run of characters it sits in, so a value longer than its
- *                   expression describes is one finding to its end (`VALUE_TAIL`).
+ *                   expression describes is one finding to its end (`VALUE_TAIL`). A private
+ *                   key block is found by its first line and is one finding through its last.
  *   commandGuard    a local command, started once per reading with no shell. The texts go to
  *                   its standard input as JSON and its findings are read from its standard
  *                   output. It is ended when its time bound passes.
@@ -429,6 +430,13 @@ export interface GuardPattern {
   /** The class: the pattern's id. */
   id: string;
   regex: RegExp;
+  /**
+   * What ends a value of this pattern, stated where the pattern matches the start of a value
+   * and no more of it (the first line of a private key block). A finding then runs from the
+   * match through the first match of this at or after the start of it, and to the end of the
+   * text where none follows.
+   */
+  through?: RegExp;
 }
 
 /**
@@ -452,24 +460,56 @@ const VALUE_TAIL = /[^\s"'`]/;
  * The text is searched on from there, so two matches with none of those between them are one
  * finding. Throws when a pattern's id is not a class, so a list that cannot be applied whole is
  * not applied in part.
+ *
+ * A pattern that states what ends its value (`through`) matches the value's start alone, and
+ * the rest of the value is not one run of characters: a private key block is lines. Its finding
+ * runs from the match through that end, and from there to the end of the run of characters the
+ * end sits in. Where the text holds no such end after the match, the finding runs to the end of
+ * the text: a value with no end in sight is replaced with what follows it, not left beside the
+ * stand-in. A match before the end a finding ran through is part of that finding, so a block is
+ * one finding.
  */
 export function patternsGuard(patterns: readonly GuardPattern[], timeoutMs: number = DEFAULT_GUARD_TIMEOUT_MS): Guard {
   if (patterns.length === 0) throw new Error('a patterns guard needs at least one pattern');
-  const compiled = patterns.map(({ id, regex }) => {
+  const compiled = patterns.map(({ id, regex, through }) => {
     const fault = guardClassFault(id);
     if (fault !== undefined) throw new Error(`the pattern id ${JSON.stringify(id)} is not a class: ${fault}`);
     // Every match in a text, not the first: the expression is rebuilt to search on.
     const flags = regex.flags.replace(/[gy]/g, '');
-    return { id, regex: new RegExp(regex.source, `${flags}g`) };
+    return {
+      id,
+      regex: new RegExp(regex.source, `${flags}g`),
+      // Searched from a place in the text on, so it is rebuilt to hold one.
+      through: through === undefined ? undefined : new RegExp(through.source, `${through.flags.replace(/[gy]/g, '')}g`),
+    };
   });
   return {
     timeoutMs,
     read(texts) {
       const findings: GuardFinding[] = [];
       texts.forEach((text, index) => {
-        for (const { id, regex } of compiled) {
+        for (const { id, regex, through } of compiled) {
+          // The end the last finding of this pattern ran through, and null once the text holds
+          // no end after a match.
+          let close: { start: number; end: number } | null | undefined;
           for (const { from, to } of credentialSpans(text, regex, { tail: VALUE_TAIL })) {
-            findings.push({ text: index, start: from, end: to, class: id });
+            let end = to;
+            if (through !== undefined) {
+              // A match before that end is inside the last finding. So the text is searched for
+              // an end once for each finding, not once for each match: a text of many starts
+              // and one end is read once.
+              if (close === null || (close !== undefined && from < close.start)) continue;
+              through.lastIndex = from;
+              const found = through.exec(text);
+              close = found === null ? null : { start: found.index, end: found.index + found[0].length };
+              if (close === null) {
+                end = text.length;
+              } else {
+                end = Math.max(end, close.end);
+                while (end < text.length && VALUE_TAIL.test(text[end])) end += 1;
+              }
+            }
+            findings.push({ text: index, start: from, end, class: id });
           }
         }
       });
@@ -548,15 +588,34 @@ export function commandGuard(command: readonly string[], timeoutMs: number = DEF
   };
 }
 
+/** The class of a private key block, and the id of the pattern that matches its first line. */
+const PEM_PRIVATE_KEY = 'pem-private-key';
+
+/**
+ * The last line of a private key block. The `pem-private-key` expression of the shared package
+ * matches the first line, the `BEGIN` line with or without a kind, and stops there: the key
+ * itself is the lines between that one and this.
+ */
+const PEM_PRIVATE_KEY_END = /-----END (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----/;
+
 /**
  * The built-in guard `credential-patterns`: the credential patterns of the shared package this
  * tool scans with, and the two local patterns `clean` rewrites a transcript with (this tool's
  * own bundle, and a value assigned to a secret-named variable). A class is a pattern's id.
+ *
+ * A finding of `pem-private-key` runs from the first line of the block through its last line,
+ * whatever is between them, and to the end of the text where no last line follows. A finding of
+ * every other class runs to the end of the run of characters its match sits in (see
+ * `patternsGuard`).
  *
  * The catalog is loaded when this is called and not before, so a broker whose grant file names
  * no such guard starts as it did.
  */
 export async function credentialPatternsGuard(): Promise<Guard> {
   const { CREDENTIAL_PATTERNS, TRANSCRIPT_LOCAL_PATTERNS } = await import('../patterns.js');
-  return patternsGuard([...CREDENTIAL_PATTERNS, ...TRANSCRIPT_LOCAL_PATTERNS]);
+  return patternsGuard(
+    [...CREDENTIAL_PATTERNS, ...TRANSCRIPT_LOCAL_PATTERNS].map(({ id, regex }) =>
+      id === PEM_PRIVATE_KEY ? { id, regex, through: PEM_PRIVATE_KEY_END } : { id, regex },
+    ),
+  );
 }
