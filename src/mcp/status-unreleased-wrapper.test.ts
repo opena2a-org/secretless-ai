@@ -29,6 +29,7 @@ const FOOTER = (count: number) =>
 const OLD_LINE = 'it runs through a wrapper that does not check its binding';
 const REPOINTS = /^; `[^`]+ protect-mcp` re-points it to this version's wrapper$/;
 const NOT_REWRITTEN = '; protect-mcp does not rewrite this config, so it does not re-point it';
+const OWN_VERSION_UNREAD = "; this build's own version could not be read, so protect-mcp does not re-point it";
 
 let home: string;
 let project: string;
@@ -65,8 +66,21 @@ const onWrapper = (wrapper: string, server: string) => ({
   args: ['--server', server, '--client', 'cursor', '--', process.execPath, '-e', '0'],
 });
 
-function mcpStatus(): { status: number | null; stdout: string; stderr: string } {
-  const run = spawnSync(process.execPath, [CLI_PATH, 'mcp-status'], {
+/**
+ * A copy of this build whose package.json gives a version that is not one,
+ * so the CLI run from it cannot read its own version: dist/ copied, the
+ * package's node_modules linked. Its cli.js.
+ */
+function unversionedBuild(): string {
+  const root = path.join(scratch, 'secretless-ai-unversioned');
+  fs.cpSync(path.dirname(CLI_PATH), path.join(root, 'dist'), { recursive: true });
+  write(path.join(root, 'package.json'), { name: 'secretless-ai', version: 'unreleased' });
+  fs.symlinkSync(path.resolve(__dirname, '..', '..', 'node_modules'), path.join(root, 'node_modules'));
+  return path.join(root, 'dist', 'cli.js');
+}
+
+function mcpStatus(cli: string = CLI_PATH): { status: number | null; stdout: string; stderr: string } {
+  const run = spawnSync(process.execPath, [cli, 'mcp-status'], {
     encoding: 'utf-8',
     cwd: project,
     env: { PATH: process.env.PATH, HOME: home, SECRETLESS_OS_KEYCHAIN: 'off', OPENA2A_TELEMETRY: 'off' },
@@ -130,6 +144,20 @@ describe('mcp-status on an entry whose wrapper reads a version that was never re
     expect(stdout).toContain('  1 protected server(s) are not bound, so the wrapper does not start them.');
     expect(stdout.split('\n')).toContain(FOOTER(3));
   });
+
+  it('says and counts the same from a build that cannot read its own version, with why protect-mcp does not re-point the entry', () => {
+    const pre = scratchWrapper('pre', '0.23.1');
+    write(path.join(home, '.cursor', 'mcp.json'), { mcpServers: { alpha: onWrapper(pre, 'alpha') } });
+    write(path.join(project, '.cursor', 'mcp.json'), { mcpServers: { beta: onWrapper(pre, 'beta') } });
+
+    const { status, stdout } = mcpStatus(unversionedBuild());
+
+    expect(status).toBe(0);
+    expect(lineOf(stdout, 'alpha')).toBe(NOT_CHECKED('alpha', '0.23.1') + OWN_VERSION_UNREAD);
+    expect(lineOf(stdout, 'beta')).toBe(NOT_CHECKED('beta', '0.23.1') + NOT_REWRITTEN);
+    expect(stdout).not.toContain(OLD_LINE);
+    expect(stdout.split('\n')).toContain(FOOTER(2));
+  }, 60_000);
 
   it('has no such line and no such footer where no entry is on such a wrapper', () => {
     write(path.join(home, '.cursor', 'mcp.json'), {
