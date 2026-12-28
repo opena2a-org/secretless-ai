@@ -13,7 +13,7 @@ The setting is off unless you name a file. With it off, the broker writes and an
 
 ## Which version has it
 
-Decision events are not listed under any heading of `CHANGELOG.md`, and `package.json` in the repository reads `0.24.0`. The newest published version is 0.23.0. So the published package may not have them. Until 0.24.0 is published, build from source, as [Install: From source](../install.md#from-source) shows, and write `node dist/cli.js` wherever this page says `npx secretless-ai`.
+`CHANGELOG.md` lists decision events under `[0.24.0]`, and `package.json` in the repository reads `0.24.0`. The newest published version is 0.23.0. So the published package may not have them. Until 0.24.0 is published, build from source, as [Install: From source](../install.md#from-source) shows, and write `node dist/cli.js` wherever this page says `npx secretless-ai`.
 
 ## Turn it on
 
