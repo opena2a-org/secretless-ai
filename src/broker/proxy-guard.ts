@@ -22,7 +22,9 @@
  *
  *   patternsGuard   a list of expressions, each with a class. The broker's built-in guard,
  *                   `credential-patterns`, is this form over the credential patterns the rest
- *                   of this tool scans with.
+ *                   of this tool scans with. A finding runs from the start of a match to the
+ *                   end of the run of characters it sits in, so a value longer than its
+ *                   expression describes is one finding to its end (`VALUE_TAIL`).
  *   commandGuard    a local command, started once per reading with no shell. The texts go to
  *                   its standard input as JSON and its findings are read from its standard
  *                   output. It is ended when its time bound passes.
@@ -41,6 +43,7 @@
  */
 
 import { spawn } from 'child_process';
+import { credentialSpans } from '../redact';
 import { resolveDownstreamUrl } from './worker';
 
 /** Which way the text is travelling. */
@@ -429,9 +432,26 @@ export interface GuardPattern {
 }
 
 /**
+ * What a finding of a patterns guard goes on across after its match: every character but white
+ * space, a double quote, a single quote and a backtick.
+ *
+ * An expression describes a length (`[0-9a-f]{24}`, or the 512 characters `secret-assignment`
+ * reads of a value), and a value can be longer. A finding that ended where the match ends
+ * would leave the rest of that value after the stand-in. So a finding runs on to the end of
+ * the run of characters its match sits in (`credentialSpans`, ../redact). The characters are
+ * those `secret-assignment` reads a value in, which is wider than the tail `clean` rewrites a
+ * transcript with: nothing of the user's is rewritten here, and what a wider finding costs is
+ * a longer stretch of text under one stand-in.
+ */
+const VALUE_TAIL = /[^\s"'`]/;
+
+/**
  * A guard over a list of expressions. Every match of every expression in a text is a finding of
- * that expression's class. Throws when a pattern's id is not a class, so a list that cannot be
- * applied whole is not applied in part.
+ * that expression's class, from the start of the match to the end of the run of characters it
+ * sits in (`VALUE_TAIL`): the next white space, quote or backtick, or the end of the text.
+ * The text is searched on from there, so two matches with none of those between them are one
+ * finding. Throws when a pattern's id is not a class, so a list that cannot be applied whole is
+ * not applied in part.
  */
 export function patternsGuard(patterns: readonly GuardPattern[], timeoutMs: number = DEFAULT_GUARD_TIMEOUT_MS): Guard {
   if (patterns.length === 0) throw new Error('a patterns guard needs at least one pattern');
@@ -448,10 +468,8 @@ export function patternsGuard(patterns: readonly GuardPattern[], timeoutMs: numb
       const findings: GuardFinding[] = [];
       texts.forEach((text, index) => {
         for (const { id, regex } of compiled) {
-          regex.lastIndex = 0;
-          for (const match of text.matchAll(regex)) {
-            if (match[0].length === 0) continue;
-            findings.push({ text: index, start: match.index, end: match.index + match[0].length, class: id });
+          for (const { from, to } of credentialSpans(text, regex, { tail: VALUE_TAIL })) {
+            findings.push({ text: index, start: from, end: to, class: id });
           }
         }
       });

@@ -65,6 +65,11 @@ const ASSIGNED_NAME = join('SERVICE_', 'TOK', 'EN');
 
 const has = (haystack: string, needle: string): boolean => haystack.includes(needle);
 
+/** More characters than `secret-assignment` reads of one value (512): 600 of random hex. */
+const pastTheBound = (): string => crypto.randomBytes(300).toString('hex');
+/** What a value may go on with past the letters, digits, `_` and `-` of a key: one of these, then more. */
+const VALUE_MARKS = ['', '/', '+', '=', '.', ':', ','];
+
 describe('guardValues: the seam', () => {
   const guard = patternsGuard([FIXTURE_PATTERN]);
 
@@ -291,6 +296,58 @@ describe('patternsGuard and the built-in credential-patterns guard', () => {
       matches: { 'secret-assignment': 1 },
     });
     expect(has(JSON.stringify(read), random)).toBe(false);
+  });
+
+  it('a value longer than its pattern matches is replaced to its end, and counted once', async () => {
+    const guard = patternsGuard([FIXTURE_PATTERN]);
+    // The fixture pattern matches 24 characters after the prefix. The value goes on past them.
+    for (const mark of VALUE_MARKS) {
+      const tail = randomPart();
+      const read = await guardValues(guard, 'inbound', [`ask for ${fixtureKey()}${mark}${tail} at the desk`]);
+      expect(read, `the value goes on with ${JSON.stringify(mark)}`).toMatchObject({
+        ok: true,
+        values: ['ask for stand-in:guard:fixture-key at the desk'],
+        matches: { 'fixture-key': 1 },
+      });
+      expect(has(JSON.stringify(read), tail), 'the end of the value is in the reading').toBe(false);
+    }
+  });
+
+  it('a match ends at white space, a quote or a backtick, and what follows is kept', async () => {
+    const guard = patternsGuard([FIXTURE_PATTERN]);
+    for (const end of [' ', '\n', '\t', '"', "'", '`']) {
+      const read = await guardValues(guard, 'inbound', [`${fixtureKey()}${end}kept`]);
+      expect(read, `the value ends at ${JSON.stringify(end)}`).toMatchObject({
+        ok: true,
+        values: [`stand-in:guard:fixture-key${end}kept`],
+        matches: { 'fixture-key': 1 },
+      });
+    }
+  });
+
+  it('two values with no such character between them are one replacement, counted once', async () => {
+    const guard = patternsGuard([FIXTURE_PATTERN]);
+    const read = await guardValues(guard, 'inbound', [`keys ${fixtureKey()},${fixtureKey()} and ${fixtureKey()}`]);
+    expect(read).toMatchObject({
+      ok: true,
+      values: ['keys stand-in:guard:fixture-key and stand-in:guard:fixture-key'],
+      matches: { 'fixture-key': 2 },
+    });
+  });
+
+  it('the built-in guard replaces an assigned value longer than its pattern reads, to its end', async () => {
+    const guard = await credentialPatternsGuard();
+    for (const mark of VALUE_MARKS) {
+      const tail = randomPart();
+      const text = `set ${assignment(join(pastTheBound(), mark, tail))} and retry`;
+      const read = await guardValues(guard, 'inbound', [{ note: text }]);
+      expect(read, `the value goes on with ${JSON.stringify(mark)}`).toMatchObject({
+        ok: true,
+        values: [{ note: 'set stand-in:guard:secret-assignment and retry' }],
+        matches: { 'secret-assignment': 1 },
+      });
+      expect(has(JSON.stringify(read), tail), 'the end of the value is in the reading').toBe(false);
+    }
   });
 });
 
@@ -656,6 +713,26 @@ describe('the guard on a broker started by startDaemon', () => {
       expectWrittenNowhere(random);
     });
 
+    it('a planted value longer than its pattern reads arrives as one stand-in, with nothing of its end after it', async () => {
+      const tail = randomPart();
+      const long = join(pastTheBound(), '/', tail);
+      apiAnswer = answerJson({ rows: [{ id: 1, note: `customer wrote ${assignment(long)} in the ticket` }] });
+      await startProxy();
+
+      const open = await proxied('GET', '/g/orders-db/orders');
+      expect(has(open.text, tail), 'with no guard the whole value passes').toBe(true);
+
+      const res = await proxied('GET', '/g/orders-replacing/orders');
+      expect(res.status).toBe(200);
+      expect(res.json).toEqual({ rows: [{ id: 1, note: 'customer wrote stand-in:guard:secret-assignment in the ticket' }] });
+      expect(has(res.text, tail), 'the end of the value reached the agent').toBe(false);
+      expect(grantRecords()[1]).toMatchObject({
+        result: 'allowed',
+        guardInbound: { replaced: { 'secret-assignment': 1 }, refused: {}, faults: 0 },
+      });
+      expectWrittenNowhere(tail);
+    });
+
     it('the guard reads after the field rules: a field the grant allows is served, without the planted value', async () => {
       const random = randomPart();
       apiAnswer = answerJson({ rows: [{ id: 1, note: `key: ${assignment(random)}`, email: 'a@example.test' }] });
@@ -846,6 +923,26 @@ describe('the guard on a broker started by startDaemon', () => {
         guardInbound: { replaced: {}, refused: {}, faults: 0 },
       });
       expectWrittenNowhere(random);
+    });
+
+    it('a planted value longer than its pattern reads is sent as one stand-in under a grant that replaces, with nothing of its end after it', async () => {
+      const tail = randomPart();
+      const long = join(pastTheBound(), '/', tail);
+      const body = JSON.stringify({ note: `please use ${assignment(long)} for this` });
+      await startProxy();
+
+      await proxied('POST', '/g/orders-db/orders', { headers: JSON_BODY, body });
+      expect(has(apiBodies[0], tail), 'with no guard the whole value is sent').toBe(true);
+
+      const res = await proxied('POST', '/g/orders-replacing/orders', { headers: JSON_BODY, body });
+      expect(res.status).toBe(200);
+      expect(JSON.parse(apiBodies[1])).toEqual({ note: 'please use stand-in:guard:secret-assignment for this' });
+      expect(has(apiBodies[1], tail), 'the end of the value was sent').toBe(false);
+      expect(grantRecords()[1]).toMatchObject({
+        result: 'allowed',
+        guardOutbound: { replaced: { 'secret-assignment': 1 }, refused: {}, faults: 0 },
+      });
+      expectWrittenNowhere(tail);
     });
 
     it('under a grant that refuses, the request is not sent, no credential is asked for, and the agent reads why', async () => {

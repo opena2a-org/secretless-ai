@@ -136,7 +136,14 @@ patterns `scan` reads plus this tool's bundle and secret-assignment patterns,
 and a local command named under the grant file's new `guards` section, started
 with no shell and ended at its time bound. A match in the answer is replaced in
 place by `stand-in:guard:<class>`. A match in the request is replaced or the
-request is refused, as the binding's `guard.outbound` says. A guard that fails,
+request is refused, as the binding's `guard.outbound` says. A match of
+`credential-patterns` runs from the first character its pattern matched to the
+next white space, double quote, single quote or backtick, or to the end of the
+text, so a value longer than its pattern describes is replaced to that point,
+and two values with none of those characters between them are one stand-in,
+counted once. A value that itself holds one of those characters is replaced up
+to it, and what follows is left as written unless a pattern matches there too.
+A match of a command guard is the span the command gives. A guard that fails,
 exceeds its time bound, or is handed something it cannot read whole (an answer
 that states a `Content-Encoding`, an answer whose bytes are not UTF-8, a path
 that does not percent-decode, text past 1 MiB) is a refusal. A path is read as

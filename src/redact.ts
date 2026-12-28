@@ -150,12 +150,18 @@ export function redactMatches(
  *
  * Exported for `maskCredentials` (line-mask.ts), which finds the spans of every
  * pattern on a line before it replaces any of them.
+ *
+ * `tail` is the characters a span goes on across after its match, one character
+ * per test, in place of `CREDENTIAL_TAIL`. The broker's guard (broker/proxy-guard.ts)
+ * gives a wider one: it rewrites no file of the user's, so a wider span there
+ * deletes nothing of theirs.
  */
 export function credentialSpans(
   text: string,
   regex: RegExp,
-  opts?: { preferCaptureGroup?: boolean },
+  opts?: { preferCaptureGroup?: boolean; tail?: RegExp },
 ): Array<{ from: number; to: number }> {
+  const tail = opts?.tail ?? CREDENTIAL_TAIL;
   const flags = regex.flags.includes('g') ? regex.flags : regex.flags + 'g';
   const scanner = new RegExp(regex.source, flags);
   const spans: Array<{ from: number; to: number }> = [];
@@ -184,7 +190,7 @@ export function credentialSpans(
 
     // Extend past the match across anything that could still be the credential.
     let cutTo = matchStart + m[0].length;
-    while (cutTo < text.length && CREDENTIAL_TAIL.test(text[cutTo])) cutTo++;
+    while (cutTo < text.length && tail.test(text[cutTo])) cutTo++;
 
     spans.push({ from: cutFrom, to: cutTo });
     // The tail is consumed, so continue scanning after it rather than from the
