@@ -103,15 +103,22 @@ An assistant asked to set up or use Secretless for someone runs these commands. 
 
 ```bash
 npx secretless-ai init          # set up the protections for the AI tools of a project
-npx secretless-ai verify        # check that keys are usable and hidden from AI context
+npx secretless-ai verify        # check that keys are usable and hidden from AI context; exits 1 when no API key is set in the environment
 npx secretless-ai status        # show the protection status of the project
 npx secretless-ai scan          # look for hardcoded credentials in the project's files
-npx secretless-ai secret set NAME                    # store a secret: on a terminal the prompt hides the input
+npx secretless-ai secret set NAME                    # store a secret: on a terminal the prompt hides the input; exits 1 when there is no terminal and no value is piped in
 npx secretless-ai secret set NAME --from-clipboard   # store a key copied from a web page, then clear the clipboard
-npx secretless-ai import .env   # store the lines of an existing .env as secrets
+npx secretless-ai import .env   # store the lines of an existing .env as secrets; exits 1 when the project has no .env
 npx secretless-ai secret list   # list the names of the stored secrets
-npx secretless-ai run --only NAME -- <command>       # run one command with the named secret in its environment
+npx secretless-ai run --only NAME -- <command>       # run one command with the named secret in its environment; exits 1 when NAME is not stored
 ```
+
+In a project where nothing is stored yet, a command whose comment states an exit 1 ends that way. The tool is not broken, and running the same command again gives the same exit. Do this instead:
+
+- `verify`: read its output. `AI context: clean` with `WARN No API keys found in env vars.` means that no credential was found there and only a key variable is missing. Carry on: `run --only` gives a stored secret to a command without the variable being set. When the output says `FAIL Credentials found in AI context or transcripts`, tell the person which files it names.
+- `secret set NAME`: ask the person to run it in their own terminal, where it prompts for the value. Nothing was stored.
+- `import .env`: nothing was imported. Ask the person where their keys are: they import a file of another name by its path, or store each key with `secret set NAME`.
+- `run --only NAME -- <command>`: the command was not started. Look for the name in the output of `secret list`, and ask the person to store it when it is not there. Once the secret is stored, `run` exits with the exit code of the command it started.
 
 The README states each of these rules, and an assistant keeps them:
 
@@ -120,7 +127,7 @@ The README states each of these rules, and an assistant keeps them:
 - `secret set NAME=VALUE` is never written, because the value lands in shell history. The tool stores such a value all the same, after a line that says shell history keeps it.
 - `secret list` prints names only. Values are never printed.
 
-[src/llm-instructions-commands.test.ts](src/llm-instructions-commands.test.ts) fails when a `secretless-ai` command or flag written on this page is one the built CLI does not have.
+[src/llm-instructions-commands.test.ts](src/llm-instructions-commands.test.ts) fails when a `secretless-ai` command or flag written on this page is one the built CLI does not have. [src/llm-instructions-walk.test.ts](src/llm-instructions-walk.test.ts) runs the commands in a fresh project and fails when one exits non-zero and the comment beside it does not state that exit and when it happens.
 
 ## Read next
 
