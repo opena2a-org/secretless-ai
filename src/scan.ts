@@ -5,7 +5,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
-import { CREDENTIAL_PATTERNS, SHARED_PATTERNS, ADDED_PATTERNS, CONFIG_FILES, CREDENTIAL_PREFIX_QUICK_CHECK, SOURCE_FILE_EXTENSIONS, SOURCE_SKIP_DIRS, KNOWN_EXAMPLE_KEYS, PLACEHOLDER_INDICATORS, isConfigShaped, type CredentialPattern } from './patterns';
+import { CREDENTIAL_PATTERNS, SHARED_PATTERNS, ADDED_PATTERNS, CONFIG_FILES, CREDENTIAL_PREFIX_QUICK_CHECK, SHARED_PREFIX_QUICK_CHECK, SOURCE_FILE_EXTENSIONS, SOURCE_SKIP_DIRS, KNOWN_EXAMPLE_KEYS, PLACEHOLDER_INDICATORS, isConfigShaped, type CredentialPattern } from './patterns';
 import { redactMatches } from './redact';
 import { maskCredentials, markerAt, credentialUnderMarker, valueStart } from './line-mask';
 import { loadSecretlessIgnore, buildMatcher, defaultIgnoreLines, DEFAULT_IGNORE_PATTERNS, type IgnoreMatcher } from './secretlessignore';
@@ -769,8 +769,15 @@ interface LineCredential {
  * on the line as it is written. A key of the shared catalog that only the
  * decoded value of an MCP server's env holds (one written with a JSON escape)
  * is not found here but by the env rule, which is told which findings on the
- * line are of an added pattern (`reportedSpan`) and still reports the key
- * beside one (`envFindingsOnLine`).
+ * line are of an added pattern (`reportedSpan`) and reports a value that only
+ * such findings lie on as it did before them (`envFindingsOnLine`).
+ *
+ * With `addedOnly`, for a line the shared catalog is not run on
+ * (`sharedCatalogSkips`), the findings are those of the added patterns alone.
+ * The shared catalog is still matched, to tell where its credentials lie: no
+ * finding is made for one and no known example of its is counted, as when the
+ * line was not read, and an added match that starts inside one is not a
+ * finding either (a 44-character Azure key, which `azure-open` matches too).
  *
  * The preview (`maskCredentials`) writes one marker over a credential that two
  * patterns match parts of, named for the pattern whose span starts first: a
@@ -796,9 +803,10 @@ interface LineCredential {
  */
 function lineMatches(
   line: string,
-  opts?: Parameters<typeof findRealMatch>[2],
+  opts?: Parameters<typeof findRealMatch>[2] & { addedOnly?: boolean },
 ): LineCredential[] {
   const includeExamples = opts?.includeExamples === true;
+  const addedOnly = opts?.addedOnly === true;
   const found: Array<LineCredential & { span: LineSpan }> = [];
   let suppressed: LineSpan[] = [];
   const overlaps = (a: LineSpan, b: LineSpan) => a.from < b.to && b.from < a.to;
@@ -825,8 +833,12 @@ function lineMatches(
     }
     suppressed = [];
   };
-  // Counted before an added pattern can find anything.
-  countSuppressed();
+  // Counted before an added pattern can find anything. On a line the shared
+  // catalog is not run on, its known examples are not counted and its
+  // credentials, the first `ofShared` found, are not findings.
+  if (addedOnly) suppressed = [];
+  else countSuppressed();
+  const ofShared = found.length;
   // Then the added patterns. Each match is judged by itself, so one that is
   // set aside takes nothing away. A real match that starts inside a credential
   // found above is that credential, or part of it: a bot token with a longer
@@ -846,9 +858,41 @@ function lineMatches(
     }
   }
   countSuppressed();
-  return found
+  return (addedOnly ? found.slice(ofShared) : found)
     .sort((a, b) => a.span.from - b.span.from)
     .map(({ pattern, match }) => ({ pattern, match }));
+}
+
+/** A reference a config or a template leaves for its reader to fill in: `${NAME}`. */
+const NAME_REFERENCE = /\$\{[A-Z_]+\}/;
+/** The references a line of a source file is skipped for: `${NAME}`, `process.env.NAME` and `os.environ`. */
+const SOURCE_REFERENCES: readonly RegExp[] = [NAME_REFERENCE, /process\.env\.[A-Z_]+/, /os\.environ/];
+
+/**
+ * Whether the shared catalog is not run on `line`: the line holds one of
+ * `references` (`${NAME}` alone when not given) and no prefix of the shared
+ * catalog's quick check. That is the whole rule a line with a reference was
+ * skipped by before a pattern was added after the catalog, so the shared
+ * catalog reads exactly the lines with a reference it read then. A prefix of
+ * an added pattern (`ghu_`, `EAAA`) on such a line makes the added patterns
+ * read it and nothing else (`addedOnly` of `lineMatches`, `addedMatchesOn`).
+ * In a project MCP config the env rule then reads the line's values as it did
+ * (`envFindingsOnLine`): no finding of the shared catalog lies on them.
+ */
+export function sharedCatalogSkips(line: string, references: readonly RegExp[] = [NAME_REFERENCE]): boolean {
+  return references.some((reference) => reference.test(line)) && !SHARED_PREFIX_QUICK_CHECK.test(line);
+}
+
+/**
+ * The findings of the added patterns alone on `line`, in line order, for a
+ * scanner that runs the patterns one by one on a line the shared catalog is
+ * not run on (`sharedCatalogSkips`).
+ */
+export function addedMatchesOn(
+  line: string,
+  opts?: Parameters<typeof findRealMatch>[2],
+): Array<{ pattern: CredentialPattern; match: RegExpMatchArray }> {
+  return lineMatches(line, { ...opts, addedOnly: true });
 }
 
 /**
@@ -1102,7 +1146,7 @@ function scanSingleFile(
       if (/process\.env\.[A-Z_]+/.test(line) && !CREDENTIAL_PREFIX_QUICK_CHECK.test(line)) continue;
       if (/os\.environ/.test(line) && !CREDENTIAL_PREFIX_QUICK_CHECK.test(line)) continue;
 
-      for (const { pattern, match } of lineMatches(line, { ...matchOpts, countedElsewhere: envCountedSpans(env?.get(i + 1)) })) {
+      for (const { pattern, match } of lineMatches(line, { ...matchOpts, countedElsewhere: envCountedSpans(env?.get(i + 1)), addedOnly: sharedCatalogSkips(line, SOURCE_REFERENCES) })) {
         const breakdown = notBelowEnvRule(pattern, scoreFinding({
           pattern: { id: pattern.id, regex: pattern.regex },
           value: match[0],
@@ -1327,7 +1371,7 @@ export function scan(projectDir: string, options?: ScanOptions, stats?: ScanStat
         const line = lines[i];
         if (line.length > 4096) continue;
         if (/\$\{[A-Z_]+\}/.test(line) && !CREDENTIAL_PREFIX_QUICK_CHECK.test(line)) continue;
-        for (const found of lineMatches(line, matchOpts)) {
+        for (const found of lineMatches(line, { ...matchOpts, addedOnly: sharedCatalogSkips(line) })) {
           const masked = maskCredentials(line);
           const finding = buildFinding(global.label, i + 1, found.pattern, found.match, 'critical', masked, line);
           if (finding) findings.push(finding);
@@ -1437,7 +1481,7 @@ export function scan(projectDir: string, options?: ScanOptions, stats?: ScanStat
         }
 
         // One finding per credential on the line
-        for (const found of lineMatches(line, { ...matchOpts, countedElsewhere: envCountedSpans(env?.get(i + 1)) })) {
+        for (const found of lineMatches(line, { ...matchOpts, countedElsewhere: envCountedSpans(env?.get(i + 1)), addedOnly: sharedCatalogSkips(line) })) {
           // Mask every credential on the line in the preview, the env
           // secrets the pass found on it first, as they are written.
           const masked = maskCredentials(maskEnvOnLine(line, env?.get(i + 1)));
@@ -1526,7 +1570,7 @@ export function scan(projectDir: string, options?: ScanOptions, stats?: ScanStat
           // Skip os.environ references (Python)
           if (/os\.environ/.test(line) && !CREDENTIAL_PREFIX_QUICK_CHECK.test(line)) continue;
 
-          for (const found of lineMatches(line, matchOpts)) {
+          for (const found of lineMatches(line, { ...matchOpts, addedOnly: sharedCatalogSkips(line, SOURCE_REFERENCES) })) {
             const masked = maskCredentials(line);
 
             const finding = buildFinding(relPath, i + 1, found.pattern, found.match, 'high', masked, line);

@@ -19,9 +19,10 @@
  * `scan-staged` (the pre-commit hook), `status` and `verify` report each
  * literal in a project's MCP configs as an `mcp-env-secret` finding, or under
  * the credential pattern its value matches, so one value is one finding. One
- * case is two: a value whose line gives only a finding of an added pattern
- * (`ADDED_PATTERNS`), and whose decoded text a pattern of the shared catalog
- * matches, is that finding and the shared pattern's (`envFindingsOnLine`).
+ * case is two: a value whose token only findings of added patterns
+ * (`ADDED_PATTERNS`) lie on, and whose decoded text a pattern of the shared
+ * catalog matches, is those findings and the shared pattern's
+ * (`envFindingsOnLine`).
  * A per-user config (the Claude Desktop config, `~/.claude.json`,
  * `~/.cursor/mcp.json` and the others `mcp-status` reads in the home
  * directory) is read by `mcp-status` alone.
@@ -452,15 +453,23 @@ export function envCountedSpans(secrets: readonly McpEnvSecret[] | undefined): L
  * on the line, or the spans of its findings when it made more than one.
  *
  * A secret whose token a finding of the shared catalog lies on is that
- * finding, and is not reported again. A secret whose token only findings of
+ * finding, and is not reported again: its decoded value is not read, so a
+ * key only the decoded value holds (one written with an escape, `\u0067`,
+ * `\/`) is not reported beside that finding, with a token of an added form
+ * in the value or without one. A secret whose token only findings of
  * added patterns lie on (`added` of the span) is read as it was before those
  * patterns were added: when a pattern of the shared catalog matches its
- * decoded value, it is reported under that pattern, beside the added finding;
- * when none does, the added finding is the value's finding and it is not
- * reported again. The pattern path reads the line as written, where an
- * escape (`\u0067`, `\/`) hides a key from the shared catalog that the
- * decoded value holds, so an added finding on the token says nothing about
- * what the shared catalog finds in the value.
+ * decoded value, it is reported under the first that does, in the catalog's
+ * order, beside the added finding; when none does, the added finding is the
+ * value's finding and it is not reported again.
+ *
+ * Which spans arrive here is the pattern path's part. It runs the shared
+ * catalog on a line by the rule it ran it by before a pattern was added: on a
+ * line with a reference, only when the line holds a prefix of the shared
+ * catalog (`sharedCatalogSkips` in scan.ts, which `scan` and `scan-staged`
+ * ask). A prefix of an added pattern does not make the shared catalog read
+ * such a line, so a finding of the shared catalog lies on a token here only
+ * where it lay before, and the values skipped for one are the same.
  */
 export function envFindingsOnLine(
   secrets: readonly McpEnvSecret[],

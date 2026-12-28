@@ -121,27 +121,41 @@ export const TRANSCRIPT_LOCAL_PATTERNS: readonly LocalPattern[] = [
   localPattern('secret-assignment'),
 ];
 
+/** The alternation of the leading literal prefixes of `patterns`, for a quick check. */
+function prefixQuickCheck(patterns: readonly CredentialPattern[]): RegExp {
+  return new RegExp(
+    patterns.map(p => {
+      const src = p.regex.source;
+      // Extract leading literal prefix (up to first quantifier or alternation)
+      const m = src.match(/^([a-zA-Z0-9_\-.+:/]{3,})/);
+      if (!m) return null;
+      // A trailing X? quantifier makes the last extracted char optional
+      // (rediss? must yield 'redis', not 'rediss') — trim it, or the
+      // quick-check would exclude lines the real pattern matches.
+      const lit = src[m[1].length] === '?' ? m[1].slice(0, -1) : m[1];
+      return lit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    })
+    .filter(Boolean)
+    // Deduplicate prefixes (e.g. multiple sk- patterns)
+    .filter((v, i, a) => a.indexOf(v) === i)
+    .join('|')
+  );
+}
+
 /**
  * Quick-check regex: if a line contains ${VAR} but no credential prefix, skip it.
  * Auto-generated from pattern prefixes so it stays in sync as patterns are added.
  */
-export const CREDENTIAL_PREFIX_QUICK_CHECK = new RegExp(
-  CREDENTIAL_PATTERNS.map(p => {
-    const src = p.regex.source;
-    // Extract leading literal prefix (up to first quantifier or alternation)
-    const m = src.match(/^([a-zA-Z0-9_\-.+:/]{3,})/);
-    if (!m) return null;
-    // A trailing X? quantifier makes the last extracted char optional
-    // (rediss? must yield 'redis', not 'rediss') — trim it, or the
-    // quick-check would exclude lines the real pattern matches.
-    const lit = src[m[1].length] === '?' ? m[1].slice(0, -1) : m[1];
-    return lit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  })
-  .filter(Boolean)
-  // Deduplicate prefixes (e.g. multiple sk- patterns)
-  .filter((v, i, a) => a.indexOf(v) === i)
-  .join('|')
-);
+export const CREDENTIAL_PREFIX_QUICK_CHECK = prefixQuickCheck(CREDENTIAL_PATTERNS);
+
+/**
+ * The quick check of the shared catalog alone, as it was before
+ * `ADDED_PATTERNS` existed. A line with a reference (`${VAR}`) and no prefix
+ * of this check is not read by the shared catalog, whatever prefix of an
+ * added pattern it holds: only the added patterns are run on it
+ * (`sharedCatalogSkips` in scan.ts).
+ */
+export const SHARED_PREFIX_QUICK_CHECK = prefixQuickCheck(SHARED_PATTERNS);
 
 /**
  * Known example/placeholder credentials used in documentation and tutorials.

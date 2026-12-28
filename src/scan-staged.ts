@@ -8,7 +8,7 @@
 import { execFileSync } from 'child_process';
 import * as path from 'path';
 import { CREDENTIAL_PATTERNS, SECRET_FILE_PATTERNS, CREDENTIAL_PREFIX_QUICK_CHECK } from './patterns';
-import { findRealMatch, matchUnderMarker } from './scan';
+import { addedMatchesOn, findRealMatch, matchUnderMarker, sharedCatalogSkips } from './scan';
 import { buildMatcher, defaultIgnoreLines, loadSecretlessIgnore, type IgnoreMatcher } from './secretlessignore';
 import { BUNDLE_EXTENSION } from './bundle';
 import { MCP_ENV_SECRET_NAME, envCountedSpans, envFindingsOnLine, homeMcpConfigPaths, isProjectMcpConfig, mcpEnvSecretsByLine, reportedSpan, type LineSpan } from './mcp/env-secrets';
@@ -285,6 +285,17 @@ export function scanStagedFiles(options?: ScanStagedOptions): ScanStagedResult {
       }
 
       const lineOpts = { ...matchOpts, countedElsewhere: envCountedSpans(env?.get(i + 1)) };
+      if (sharedCatalogSkips(line)) {
+        // The reference keeps the shared catalog off the line, as it did
+        // before a pattern was added after it: the line's one finding is the
+        // first an added pattern makes, and the env rule reads its values below.
+        const [first] = addedMatchesOn(line, lineOpts);
+        if (first) {
+          fileFindings.push({ file, line: i + 1, patternName: first.pattern.name });
+          reported.set(i + 1, reportedSpan(first.pattern, first.match));
+        }
+        continue;
+      }
       for (const pattern of CREDENTIAL_PATTERNS) {
         const real = findRealMatch(line, pattern, lineOpts);
         if (!real) continue;

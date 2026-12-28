@@ -60,9 +60,16 @@ before, and a longer match that is set aside as a placeholder, or that runs
 into the next key on the line, hides no key those patterns report. In a
 project MCP config, a key of the 57 patterns written with a JSON escape
 (`\u0067hp_...`, `postgres:\/\/...`) matches only once the `env` value is
-decoded: `scan`, `scan-staged` and `verify` report it under its own pattern,
-with the confidence it has alone, also when a token in a new form stands in
-the same value, and the token is a finding of its own. The open
+decoded. A value that holds such a key and a token in a new form is reported
+by `scan`, `scan-staged` and `verify` under the key's pattern, with the
+confidence it has without the token, and the token is a finding of its own.
+A line with a `${NAME}` reference is read by the 57 patterns only when it
+holds the prefix of one of them, as before: a `ghu_` or `EAAA` token on such a
+line is a finding and does not make them read it. So an `env` value on that
+line that holds the reference, a 44-character Azure key and a key written with
+a JSON escape is reported by `scan` and `scan-staged` under the first of the 57
+patterns that matches it decoded, as it is without the token, and the token
+beside it. The open
 run of an Azure, Slack or `ghu_` match stops where a next key starts, so a
 key written directly after placeholder text is matched by itself. A value
 that a fixed-length pattern and its open form both match is one value: a
