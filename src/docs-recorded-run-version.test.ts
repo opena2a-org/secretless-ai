@@ -13,6 +13,7 @@ const ROOT = path.resolve(__dirname, '..');
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 const INSTALL = 'docs/install.md';
+const STORAGE_CAPTURE = 'docs/captures/storage-backends.txt';
 
 /** Every `.md` file under docs/, as a path from the repository root. */
 function pages(dir = 'docs'): string[] {
@@ -94,5 +95,28 @@ describe('a recorded run on a docs page', () => {
     const guardRows = blocks.flatMap(block => [...block.matchAll(/the (?:guard|one) secretless-ai (\d+\.\d+\.\d+) writes/g)].map(m => m[1]));
     expect(guardRows.length).toBeGreaterThanOrEqual(2);
     expect([...new Set(guardRows)]).toEqual([build]);
+  });
+});
+
+describe('the storage backends capture', () => {
+  /** The version the first line says the run used, and the address the run gave its Vault stand-in. */
+  function versionAndAddress(capture: string): { version: string | undefined; address: string | undefined } {
+    return {
+      version: capture.split('\n')[0].match(/^Secretless v(\d+\.\d+\.\d+),/)?.[1],
+      address: capture.match(/VAULT_ADDR is (http:\/\/127\.0\.0\.1:\d+)/)?.[1],
+    };
+  }
+
+  it('names the version of the run whose address it shows', () => {
+    // The port was picked when the run started, so it marks which run the
+    // file holds. That run used a build that read 0.23.1. A new run gets a
+    // new port: record the whole file again and change both values here.
+    expect(versionAndAddress(read(STORAGE_CAPTURE))).toEqual({ version: '0.23.1', address: 'http://127.0.0.1:59368' });
+  });
+
+  it('reads the version from the first line alone and the address from the text under it', () => {
+    const capture = ['Secretless v1.2.3, built from this tree.', '', 'From part 4 on, VAULT_ADDR is http://127.0.0.1:4321 and VAULT_TOKEN is made at run time.', '  Secretless v9.9.9,'].join('\n');
+    expect(versionAndAddress(capture)).toEqual({ version: '1.2.3', address: 'http://127.0.0.1:4321' });
+    expect(versionAndAddress('no label')).toEqual({ version: undefined, address: undefined });
   });
 });
