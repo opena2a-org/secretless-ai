@@ -5,7 +5,7 @@
 
 After `protect-mcp`, an MCP config entry no longer starts the server itself. It starts the Secretless wrapper, and the wrapper reads the stored secrets and then starts the server's own command, the part after `--`. When the wrapper cannot do that, it prints why on standard error and exits. Your AI tool usually shows only that the server failed, or that it has no tools, and hides what the wrapper printed. This page shows how to run the entry's command by hand to see the message, then gives each message we could produce, what it means, the command that fixes it and the command that confirms the fix.
 
-Every output block below is the real output of the source build at version 0.24.0. Each case was run in a new temporary home directory with `SECRETLESS_OS_KEYCHAIN=off`, so no real MCP config, keychain entry or store was read or changed. The temporary home is shown as `<HOME>`, the repository as `<repo>`, the path of the `node` binary as `<node>` and the binding id `protect-mcp` wrote as `<binding id>`. A source build names itself as `'<node>' '<repo>/dist/cli.js'` when it prints a command. An installed package prints its own command instead.
+Every output block below is the real output of the source build at version 0.23.1. Each case was run in a new temporary home directory with `SECRETLESS_OS_KEYCHAIN=off`, so no real MCP config, keychain entry or store was read or changed. The temporary home is shown as `<HOME>`, the repository as `<repo>`, the path of the `node` binary as `<node>` and the binding id `protect-mcp` wrote as `<binding id>`. A source build names itself as `'<node>' '<repo>/dist/cli.js'` when it prints a command. An installed package prints its own command instead.
 
 ## 1. Run the entry's command by hand
 

@@ -2,7 +2,7 @@
 
 Use this page when Secretless did something the docs do not explain: a message that [Troubleshooting](troubleshooting.md) does not list, a command that failed with no hint, or a result that does not match what a page says. A report a maintainer can act on needs a few facts about your machine and the outputs below. This page says what each of those outputs holds, so you can decide what to post before you post it.
 
-The claims about what each command prints come from the CLI built from this repository at version 0.24.0, run on macOS with zsh in a new temporary home directory and a new temporary project directory, with `SECRETLESS_OS_KEYCHAIN=off`, `OPENA2A_TELEMETRY=off`, the `local` backend and one stored secret, `DEMO_API_KEY`, whose value was made at run time. Each output was searched for that value, for the name and for the temporary home directory's path.
+The claims about what each command prints come from the CLI built from this repository at version 0.23.1, run on macOS with zsh in a new temporary home directory and a new temporary project directory, with `SECRETLESS_OS_KEYCHAIN=off`, `OPENA2A_TELEMETRY=off`, the `local` backend and one stored secret, `DEMO_API_KEY`, whose value was made at run time. Each output was searched for that value, for the name and for the temporary home directory's path.
 
 ## 1. What to collect
 

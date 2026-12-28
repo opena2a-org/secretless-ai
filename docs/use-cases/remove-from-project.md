@@ -7,7 +7,7 @@ Trying Secretless in a project should not commit you to it. This page shows what
 
 No command undoes `init`. `clean` redacts session transcripts, `hook uninstall` removes the git pre-commit hook that `hook install` adds, and `mcp-unprotect` restores MCP configs. None of them touches what `init` writes, so the steps below are done by hand.
 
-Every output block below is the real output of the source build at version 0.24.0, run as `secretless-ai`, the name the package's `bin` entry gives it, and every file shown is the real file afterwards. Each run used a new temporary project and a new temporary home directory, with `SECRETLESS_OS_KEYCHAIN=off` and `OPENA2A_TELEMETRY=off`, so no real profile, keychain entry or setting was read or changed. The runs were on macOS: the `Backend` line of `status` differs on other systems. No secret was stored for this page.
+Every output block below is the real output of the source build at version 0.23.1, run as `secretless-ai`, the name the package's `bin` entry gives it, and every file shown is the real file afterwards. Each run used a new temporary project and a new temporary home directory, with `SECRETLESS_OS_KEYCHAIN=off` and `OPENA2A_TELEMETRY=off`, so no real profile, keychain entry or setting was read or changed. The runs were on macOS: the `Backend` line of `status` differs on other systems. No secret was stored for this page.
 
 ## 1. What init wrote
 
@@ -20,7 +20,7 @@ secretless-ai init
 It printed this and exited 0:
 
 ```
-  Secretless v0.24.0
+  Secretless v0.23.1
   Keeping secrets out of AI
 
   Configured: Claude Code (1 of 1 detected)

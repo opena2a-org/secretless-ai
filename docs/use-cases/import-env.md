@@ -5,7 +5,7 @@
 
 A project with a `.env` file keeps its values in a plain file. `import` copies each entry of that file into your storage backend, `secret list` shows the names that were stored, and `run` starts a command with the stored values in its environment. [Migrate from .env](migrate-from-dotenv.md) covers the wider move: scanning, `.gitignore` and the deny rules. This page runs the three commands once, end to end, and shows what each one printed, including a name that is not stored and the way back.
 
-Every output block below is the real output of the source build at version 0.24.0, trimmed where long. The run used a new temporary home directory and a new temporary project, so nothing of the machine running it was read or written. The temporary home is shown as `<HOME>`.
+Every output block below is the real output of the source build at version 0.23.1, trimmed where long. The run used a new temporary home directory and a new temporary project, so nothing of the machine running it was read or written. The temporary home is shown as `<HOME>`.
 
 ## 1. Make a throwaway home and a sample .env
 

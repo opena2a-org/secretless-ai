@@ -74,11 +74,11 @@ A config can name a backend this version does not implement, for example when a 
 ```
 $ npx secretless-ai secret list
 
-  Error: Backend "quantum-vault" is not supported by secretless-ai 0.24.0.
+  Error: Backend "quantum-vault" is not supported by secretless-ai 0.23.1.
 
   Backend:        quantum-vault
-  Installed:      0.24.0
-  First version that supports it: none known (no release up to 0.24.0 implements it)
+  Installed:      0.23.1
+  First version that supports it: none known (no release up to 0.23.1 implements it)
 
   ~/.secretless-ai/config.json names it. Nothing was read from or written to any
   store: secretless-ai will not use a different one in its place, because a
@@ -101,7 +101,7 @@ $ npx secretless-ai backend set local
   Backend set to: local
 
   Run `npx secretless-ai protect-mcp` to re-protect MCP servers with the new backend.
-  The config named quantum-vault (unsupported by 0.24.0): its secrets were not read and are not migrated.
+  The config named quantum-vault (unsupported by 0.23.1): its secrets were not read and are not migrated.
 ```
 
 It exits 0, and `secret list` works again. The secrets held by the unsupported backend were not read and are not copied: they are still where they were.
@@ -115,7 +115,7 @@ $ npx secretless-ai backend
 
   Secretless Backend
 
-  Current:      quantum-vault (unsupported by 0.24.0)
+  Current:      quantum-vault (unsupported by 0.23.1)
   Config file:  quantum-vault
   Not read:     secret store not read: backend quantum-vault is not supported by this version; every secret command refuses it
   ...
@@ -126,11 +126,11 @@ $ npx secretless-ai backend
 ```
 $ npx secretless-ai status
   ...
-  Backend   quantum-vault (unsupported by 0.24.0) (user-config: ~/.secretless-ai/config.json)
-  Project   not read, backend quantum-vault (unsupported by 0.24.0) (default)
-  Identity  not read, backend quantum-vault (unsupported by 0.24.0) (default)
+  Backend   quantum-vault (unsupported by 0.23.1) (user-config: ~/.secretless-ai/config.json)
+  Project   not read, backend quantum-vault (unsupported by 0.23.1) (default)
+  Identity  not read, backend quantum-vault (unsupported by 0.23.1) (default)
   ...
-  ⚠ backend: quantum-vault (unsupported by 0.24.0)                                     → secretless-ai backend set local
+  ⚠ backend: quantum-vault (unsupported by 0.23.1)                                     → secretless-ai backend set local
     secret store not read: backend quantum-vault is not supported by this version; every secret command refuses it
 
 $ npx secretless-ai verify
