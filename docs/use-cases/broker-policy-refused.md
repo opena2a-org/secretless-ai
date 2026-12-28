@@ -5,7 +5,7 @@
 
 `secretless-ai broker start` reads your policy file before it creates a key, a socket or a token. When it cannot apply the file exactly as written, it does not start: it prints one `Error:` line that names the file and the reason, and exits 1. This page shows that line, what it means, how to correct the file and how to confirm the fix.
 
-Every output block below is from [the captured run](../captures/broker-policy-refused.txt) of the source build at version 0.24.0, made in new temporary home folders with `OPENA2A_TELEMETRY=off` and `SECRETLESS_OS_KEYCHAIN=off`. The home folder is shown as `/Users/you`. Blocks marked trimmed leave out lines.
+Every output block below is from [the captured run](../captures/broker-policy-refused.txt) of the source build at version 0.23.1, made in new temporary home folders with `OPENA2A_TELEMETRY=off` and `SECRETLESS_OS_KEYCHAIN=off`. The home folder is shown as `/Users/you`. Blocks marked trimmed leave out lines.
 
 ## When you meet it
 
