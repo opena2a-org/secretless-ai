@@ -97,6 +97,31 @@ These tests hold the README and the docs to what the tool does, so a change to a
 - Contributions are accepted under the Apache License 2.0, the repository's [LICENSE](LICENSE).
 - A security issue is reported privately, never in a public issue.
 
+## Running secretless-ai for a user
+
+An assistant asked to set up or use Secretless for someone runs these commands. The [assistant guide](docs/llm-instructions.md) gives the exit codes of each and the rest of what the tool does.
+
+```bash
+npx secretless-ai init          # set up the protections for the AI tools of a project
+npx secretless-ai verify        # check that keys are usable and hidden from AI context
+npx secretless-ai status        # show the protection status of the project
+npx secretless-ai scan          # look for hardcoded credentials in the project's files
+npx secretless-ai secret set NAME                    # store a secret: on a terminal the prompt hides the input
+npx secretless-ai secret set NAME --from-clipboard   # store a key copied from a web page, then clear the clipboard
+npx secretless-ai import .env   # store the lines of an existing .env as secrets
+npx secretless-ai secret list   # list the names of the stored secrets
+npx secretless-ai run --only NAME -- <command>       # run one command with the named secret in its environment
+```
+
+The README states each of these rules, and an assistant keeps them:
+
+- A secret is referred to by its name, such as `STRIPE_SECRET_KEY`. Commands and AI tools see the name, and the value goes to the process that uses it.
+- The person is never asked to paste a value into the chat. They run `secret set NAME` in their own terminal and type or paste the value at the hidden prompt, or copy the key and add `--from-clipboard`.
+- `secret set NAME=VALUE` is never written, because the value lands in shell history. The tool stores such a value all the same, after a line that says shell history keeps it.
+- `secret list` prints names only. Values are never printed.
+
+[src/llm-instructions-commands.test.ts](src/llm-instructions-commands.test.ts) fails when a `secretless-ai` command or flag written on this page is one the built CLI does not have.
+
 ## Read next
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to contribute, with the full text of the sign-off.
