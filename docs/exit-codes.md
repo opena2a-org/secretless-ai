@@ -38,7 +38,8 @@ Exit 0 is not in every run a statement that nothing failed. These runs exited 0 
 
 Exit 0 is not in every run a statement that everything was read, either. These runs exited 0 over a part that was not read, and no line of the output names that part:
 
-- `secretless-ai verify` over a `.env` or a `CLAUDE.md` that could not be read or is over 10 MB, and over a line of either file longer than 4,096 characters. See [`secretless-ai verify`](#secretless-ai-verify).
+- `secretless-ai verify` over a `.env` or a `CLAUDE.md` that could not be read or is over 10 MB, and over a line of either file longer than 4,096 characters. The same holds for `~/.claude/CLAUDE.md` and `~/.claude/settings.json`, and each other project file it reads was passed over when it could not be read. See [`secretless-ai verify`](#secretless-ai-verify).
+- `secretless-ai verify` over a transcript that is not one of the five most recent. See [`secretless-ai verify`](#secretless-ai-verify).
 - `secretless-ai scan` over `~/.claude/CLAUDE.md`, `~/.claude/settings.json`, `~/.claude.json` or `~/.cursor/mcp.json` when the file could not be read, or when `~/.claude` or `~/.cursor` could not be searched. A file of the scanned folder that could not be read gives exit 1, and these four do not. See [`secretless-ai scan`](#secretless-ai-scan).
 - `secretless-ai scan` over a line longer than 4,096 characters in a file it read, and over a comment line that starts with `//` and holds the word `regex`. See [`secretless-ai scan`](#secretless-ai-scan).
 - `secretless-ai scan` with a file as the target, over a credential in one of those four files of the home directory: a scan of one file reads that file only. See [`secretless-ai scan`](#secretless-ai-scan).
@@ -133,6 +134,12 @@ Exit 0 with the `PASS` line does not mean that every file and every line was rea
 
 - A file that was passed over is missing from the `files read:` line near the top of the output, which names each context file that was read. A script that expects `.env` or `CLAUDE.md` to be checked reads that line for the file's name.
 - Nothing in the output marks a line that was not read: with both files holding the long line, that line was `files read: CLAUDE.md, .env`. A script that needs that answer checks the length of the lines itself before the run.
+
+The file that is passed over need not be `.env` or `CLAUDE.md`. `verify` was also run once for each other project file it reads for credentials (`.cursorrules`, `.windsurfrules`, `.clinerules`, `.github/copilot-instructions.md`, `.claude/settings.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `mcp.json`, `.mcp.json`, `.env.local` and `config.json`) and for the two files of the home directory it reads, `~/.claude/CLAUDE.md` and `~/.claude/settings.json`, with a credential on a short line of the file and no read permission on it. All thirteen runs printed the `PASS` line and exited 0, and each of the thirteen files left readable gave the `FAIL` line and exit 1. Each of the two files of the home directory was run over 10 MB as well, and with the credential on a line of 4,160 characters, and those four runs printed the `PASS` line and exited 0.
+
+`verify` reads the five most recent transcripts and no more. With six transcripts under `~/.claude/projects` and a credential in the oldest, the run printed `files read: 5 recent transcripts` and the `PASS` line and exited 0. With five and the credential in the oldest, it printed the `FAIL` line and exited 1.
+
+These are the cases a run confirmed, and the list is not complete: a file or a line that is on no row and in no paragraph here was not run.
 
 ## `secretless-ai status`
 
