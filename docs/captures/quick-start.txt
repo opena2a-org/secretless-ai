@@ -1,4 +1,4 @@
-  Secretless v0.23.1
+  Secretless v0.24.0
   Keeping secrets out of AI
 
   Configured: Claude Code (no AI tools detected — defaulted to Claude Code)

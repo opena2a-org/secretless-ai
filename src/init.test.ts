@@ -891,7 +891,7 @@ describe('init', { timeout: 120_000 }, () => {
       const pkg = JSON.parse(
         fs.readFileSync(path.resolve(__dirname, '..', 'package.json'), 'utf-8'),
       );
-      expect(pkg.version).toBe('0.23.1');
+      expect(pkg.version).toBe('0.24.0');
     });
   });
 

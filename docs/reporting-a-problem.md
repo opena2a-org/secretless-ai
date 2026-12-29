@@ -6,7 +6,7 @@ The claims about what each command prints come from the CLI built from this repo
 
 ## 1. What to collect
 
-- **The version.** Run `secretless-ai --version` (`-v` and `-V` do the same) and copy the first line, such as `secretless-ai 0.23.1`. If you run the tool through `npx`, run `npx secretless-ai --version`, so the version is the one that failed.
+- **The version.** Run `secretless-ai --version` (`-v` and `-V` do the same) and copy the first line, such as `secretless-ai 0.24.0`. If you run the tool through `npx`, run `npx secretless-ai --version`, so the version is the one that failed.
 - **The operating system** and its version, such as macOS 27.2 or Ubuntu 24.04.
 - **The Node.js version**: the output of `node --version`, such as `v26.13.1`.
 - **The exact command you ran and everything it printed**, from the command line to the last line of output, and its exit code if you know it (`echo $?` right after the command, in bash or zsh).

@@ -1063,6 +1063,28 @@ export function wrapperChecksBinding(theirs: WrapperBuild, version: string | nul
 }
 
 /**
+ * The newest released version whose wrapper does not check an entry's
+ * binding. No version above it and below FIRST_BINDING_VERSION was released.
+ */
+export const LAST_RELEASE_BEFORE_BINDING = '0.23.0';
+
+/**
+ * Whether the wrapper a server runs through reads a version that was never
+ * released: above LAST_RELEASE_BEFORE_BINDING and below FIRST_BINDING_VERSION,
+ * at a path other than this build's. Such a wrapper was built from source
+ * between the two releases, where some builds check the binding and some do
+ * not, and the version does not say which. So mcp-status computes no binding
+ * state and no start clause for it, says so on the entry's line, and counts
+ * it. A build that reads such a version itself takes a wrapper at or above
+ * its own as its own checks (wrapperChecksBinding), which is not this case.
+ */
+export function wrapperOfUnreleasedVersion(theirs: WrapperBuild, version: string | null): theirs is { build: 'version'; version: string } {
+  if (theirs.build !== 'version' || wrapperChecksBinding(theirs, version)) return false;
+  return (compareVersions(theirs.version, LAST_RELEASE_BEFORE_BINDING) ?? -1) > 0
+    && (compareVersions(theirs.version, FIRST_BINDING_VERSION) ?? 1) < 0;
+}
+
+/**
  * The state of a server that runs through the wrapper, by where the binding
  * stored for the pair it reads, `record`, points relative to its entry, first
  * match winning: (a) no record: `unbound` in a config protect-mcp rewrites,

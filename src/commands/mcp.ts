@@ -9,6 +9,7 @@ import {
   sameFile,
   wrapperBuild,
   wrapperChecksBinding,
+  wrapperOfUnreleasedVersion,
 } from '../mcp/protect';
 import type {
   BindingCopyFile,
@@ -722,6 +723,24 @@ const OLD_WRAPPER_LINE = (server: string, ending: string): string =>
   `    ? ${listedName(server)}: protected, but it runs through a wrapper that does not check its binding${ending}`;
 
 /**
+ * The line for an entry whose wrapper reads a version that was never released
+ * (wrapperOfUnreleasedVersion): the entry is protected, and its binding state
+ * and start verdict were not checked, since a build with that version may or
+ * may not check its binding. The line says so and why. `ending` is what
+ * protect-mcp does about it (see repointEnding).
+ */
+const UNRELEASED_WRAPPER_LINE = (server: string, wrapperVersion: string, ending: string): string =>
+  `    ? ${listedName(server)}: protected, but its binding state and start verdict were not checked: its wrapper reads version ${escapeForDisplay(wrapperVersion)}, which was never released, and a build with that version may or may not check its binding${ending}`;
+
+/**
+ * The footer that counts the entries printed with UNRELEASED_WRAPPER_LINE:
+ * none of them is in the count of servers not bound, started with another
+ * entry's secrets, or not started from this directory, and this line says so.
+ */
+const UNRELEASED_WRAPPER_FOOTER = (count: number): string =>
+  `  ${count} protected server(s) were left unchecked: each runs through a wrapper of a version that was never released, so its binding state and start verdict were not checked, and no count above includes it.`;
+
+/**
  * The line for an entry whose wrapper's version could not be read: a bare
  * name, a path that does not exist, or a wrapper that reads none. The entry
  * is protected, and no start clause is computed. `ending` is what
@@ -912,6 +931,9 @@ export async function runMcpStatus(): Promise<number> {
   // another entry's binding, or a changed command), or in a project-level
   // config protect-mcp does not rewrite; and those it starts with another
   // entry's secrets.
+  // Wrapped entries whose binding state and start verdict were not checked,
+  // since their wrapper reads a version that was never released.
+  let unreleasedWrapperCount = 0;
   let notBoundCount = 0;
   let otherEntryCount = 0;
   let projectLevelCount = 0;
@@ -989,7 +1011,14 @@ export async function runMcpStatus(): Promise<number> {
           // The wrapper this entry runs makes none of the checks checkStart
           // runs, so no start clause is computed for it.
           const ending = repointEnding(rewritten, theirs, server.command, wrapperPath, version);
-          console.log(theirs.build === 'unread' ? UNREAD_WRAPPER_LINE(server.name, ending) : OLD_WRAPPER_LINE(server.name, ending));
+          if (wrapperOfUnreleasedVersion(theirs, version)) {
+            // Whether this wrapper checks its binding is not known, so the
+            // line does not say it does not: it says what was left unchecked.
+            console.log(UNRELEASED_WRAPPER_LINE(server.name, theirs.version, ending));
+            unreleasedWrapperCount++;
+          } else {
+            console.log(theirs.build === 'unread' ? UNREAD_WRAPPER_LINE(server.name, ending) : OLD_WRAPPER_LINE(server.name, ending));
+          }
         } else {
           // The state comes from the record and the entry's place; whether the
           // wrapper starts the entry comes from checkStart, the function the
@@ -1073,6 +1102,9 @@ export async function runMcpStatus(): Promise<number> {
     console.log(`  Run \`${cliCommand('protect-mcp')}\` to encrypt exposed secrets.\n`);
   } else if (protectedCount > 0 && !unsupported) {
     console.log(`  All protected servers use the ${backend} backend for secret storage.\n`);
+  }
+  if (unreleasedWrapperCount > 0) {
+    console.log(`${UNRELEASED_WRAPPER_FOOTER(unreleasedWrapperCount)}\n`);
   }
   if (notBoundCount > 0) {
     console.log(`  ${notBoundCount} protected server(s) are not bound, so the wrapper does not start them.`);

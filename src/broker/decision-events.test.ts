@@ -27,6 +27,7 @@ vi.mock('os', async () => {
 });
 
 import { AuditLogger } from './audit';
+import { headingsRecording } from '../changelog-record.test-support';
 import { BrokerServer } from './server';
 import type { CredentialResolver } from './resolver';
 import { AUDIT_REASONS, type AuditEntry, type AuditReason, type PolicyConstraints } from './types';
@@ -157,6 +158,20 @@ describe('the page docs/use-cases/broker-decision-events.md', () => {
     const section = page.slice(page.indexOf('\n## The table\n'), page.indexOf('\n## What is not done\n'));
     const rows = section.split('\n').filter((line) => line.startsWith('| ')).slice(1);
     expect(rows).toEqual(rendered);
+  });
+
+  it('names the heading of CHANGELOG.md that lists decision events, and does not say that none lists them', () => {
+    // The record is found by what it holds, so this passes before and after a release moves it.
+    const headings = headingsRecording(['`gen_ai.tool.call.decision`', '`docs/use-cases/broker-decision-events.md`']);
+    expect(headings).toHaveLength(1);
+    const name = /^## (\[[^\]]+\])/.exec(headings[0])?.[1];
+    expect(name, headings[0]).toBeDefined();
+
+    const section = page.slice(page.indexOf('\n## Which version has it\n'), page.indexOf('\n## Turn it on\n'));
+    expect(section).toContain(`\`CHANGELOG.md\` lists decision events under \`${name}\``);
+    expect(section).not.toMatch(/not listed under any/);
+    // No other heading of the file is named there.
+    expect(section.match(/`\[[^\]]+\]`/g)).toEqual([`\`${name}\``]);
   });
 
   it('shows, for a refused call, the event this build writes for that record', () => {

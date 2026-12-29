@@ -297,7 +297,7 @@ secretless-ai doctor
 
 If that does not clear it, ask on the [Discord](https://discord.gg/uRZa3KXgEn) that the [README](../README.md) names. Include:
 
-- the version, the first line of `secretless-ai --version`, such as `secretless-ai 0.23.1`;
+- the version, the first line of `secretless-ai --version`, such as `secretless-ai 0.24.0`;
 - the command you ran and the message it printed;
 - the output of `secretless-ai doctor`.
 

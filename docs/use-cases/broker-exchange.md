@@ -15,7 +15,7 @@ You need this page when you move from `broker try`, which runs a grant against s
 
 ## Which version has it
 
-The exchange with client authentication and the `adapter` field were merged on 2026-12-04 (#615). `package.json` in the repository reads `0.23.1`, and `CHANGELOG.md` mentions neither `adapter` nor `clientId` under any heading. Its newest released heading is `0.23.0` (2026-08-19). So the published package may not have them. Until a release lists them, build from source, as [Install: From source](../install.md#from-source) shows:
+The exchange with client authentication and the `adapter` field were merged on 2026-12-04 (#615). `package.json` in the repository reads `0.24.0`, and `CHANGELOG.md` mentions neither `adapter` nor `clientId` under any heading. The newest published version is `0.23.0` (2026-08-19). So the published package may not have them. Until 0.24.0 is published, build from source, as [Install: From source](../install.md#from-source) shows:
 
 ```bash
 git clone https://github.com/opena2a-org/secretless-ai.git

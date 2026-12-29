@@ -6,10 +6,10 @@
     "metadata": {
         "component": {
             "type": "application",
-            "bom-ref": "pkg:npm/secretless-ai@0.23.1",
+            "bom-ref": "pkg:npm/secretless-ai@0.24.0",
             "name": "secretless-ai",
-            "version": "0.23.1",
-            "purl": "pkg:npm/secretless-ai@0.23.1"
+            "version": "0.24.0",
+            "purl": "pkg:npm/secretless-ai@0.24.0"
         }
     },
     "components": [

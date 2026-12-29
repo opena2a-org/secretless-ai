@@ -9,7 +9,7 @@ It sends nothing to your identity provider. [`broker check`](broker-check.md) do
 
 ## Which version has it
 
-`package.json` in this repository is at version 0.23.1, and this build has `broker connect`. `CHANGELOG.md` does not list `broker connect` under any heading yet. Its newest released heading is 0.23.0, and the `v0.23.0` tag was cut before the command was added. So the published package may not have `broker connect`. Until a release lists it, build from source, as [Install: From source](../install.md#from-source) shows:
+`package.json` in this repository is at version 0.24.0, and this build has `broker connect`. `CHANGELOG.md` does not list `broker connect` under any heading yet. The newest published version is 0.23.0, and its `v0.23.0` tag was cut before the command was added. So the published package may not have `broker connect`. Until 0.24.0 is published, build from source, as [Install: From source](../install.md#from-source) shows:
 
 ```bash
 git clone https://github.com/opena2a-org/secretless-ai.git

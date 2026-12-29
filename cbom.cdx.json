@@ -6,10 +6,10 @@
   "metadata": {
     "component": {
       "type": "application",
-      "bom-ref": "pkg:npm/secretless-ai@0.23.1",
+      "bom-ref": "pkg:npm/secretless-ai@0.24.0",
       "name": "secretless-ai",
-      "version": "0.23.1",
-      "purl": "pkg:npm/secretless-ai@0.23.1"
+      "version": "0.24.0",
+      "purl": "pkg:npm/secretless-ai@0.24.0"
     }
   },
   "components": [
@@ -5772,7 +5772,7 @@
   ],
   "dependencies": [
     {
-      "ref": "pkg:npm/secretless-ai@0.23.1",
+      "ref": "pkg:npm/secretless-ai@0.24.0",
       "dependsOn": [
         "crypto:scripts/draw-first-run.mjs:68:24",
         "crypto:src/aws-sigv4.ts:42:10",

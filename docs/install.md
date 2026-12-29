@@ -47,7 +47,7 @@ secretless-ai --version                          # also -v or -V; with npx: npx 
 `--version` prints the version on its first line and the telemetry setting on its second. From the build of this repository, with `OPENA2A_TELEMETRY=off`:
 
 ```
-secretless-ai 0.23.1
+secretless-ai 0.24.0
 Telemetry: off (turn on: unset OPENA2A_TELEMETRY  •  details: opena2a.org/telemetry)
 ```
 
@@ -230,7 +230,7 @@ If `protect-mcp` protects your MCP servers, run it once after upgrading to 0.24.
 npx secretless-ai protect-mcp
 ```
 
-From 0.24.0 the `secretless-mcp` wrapper starts a server only from a config entry that `protect-mcp` has bound to the server's stored secrets. An entry runs the wrapper build its command names, so this check is made where that build is 0.24.0 or later. `protect-mcp` binds the entries it protected and lists each one it cannot bind, with what to change. In the configs it rewrites, it also moves each entry that runs through an earlier build's wrapper, or one whose version it cannot read, onto its own build's wrapper. Until it runs, the wrapper does not start a server from an unbound entry, and it prints this command. `mcp-status` names each entry that runs through a wrapper that does not check its binding, or one whose version it cannot read.
+From 0.24.0 the `secretless-mcp` wrapper starts a server only from a config entry that `protect-mcp` has bound to the server's stored secrets. An entry runs the wrapper build its command names, so this check is made where that build is 0.24.0 or later. `protect-mcp` binds the entries it protected and lists each one it cannot bind, with what to change. In the configs it rewrites, it also moves each entry that runs through an earlier build's wrapper, or one whose version it cannot read, onto its own build's wrapper. Until it runs, the wrapper does not start a server from an unbound entry, and it prints this command. `mcp-status` names each entry that runs through a wrapper that does not check its binding, or one whose version it cannot read. For an entry on a wrapper that reads a version that was never released, such as 0.23.1, it prints that the binding state and start verdict were not checked, and why, and it gives the count of those entries.
 
 ## Uninstall
 

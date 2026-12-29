@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-28
+
+**`mcp-status` names each entry it leaves unchecked because its wrapper reads
+a version that was never released, and counts them.** No version above 0.23.0
+and below 0.24.0 was released, so a wrapper that reads one, such as 0.23.1, was
+built from source between the two, where some builds check an entry's binding
+and some do not. The version does not say which. For an entry on such a
+wrapper, at a path other than this build's, `mcp-status` computes no binding
+state and no start verdict, and the entry's line says so and why: `protected,
+but its binding state and start verdict were not checked: its wrapper reads
+version 0.23.1, which was never released, and a build with that version may or
+may not check its binding`. The line ends with what `protect-mcp` does about
+it, as the line for an earlier wrapper does: in a config it rewrites it
+re-points the entry to this version's wrapper. A footer gives the count: `N
+protected server(s) were left unchecked: each runs through a wrapper of a
+version that was never released, so its binding state and start verdict were
+not checked, and no count above includes it.` An entry on a wrapper that reads
+0.23.0 or lower keeps its line, and one on 0.24.0 or higher is checked as
+before. The exit code is unchanged.
+
 **`init` ends on one line that names the next command, and the README's first
 screen is captured in an empty folder.** After a set-up that succeeded, the
 last line `init` prints is `Next: npx secretless-ai status`. It is written
