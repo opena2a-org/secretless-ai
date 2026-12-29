@@ -71,6 +71,7 @@ Removing the package (`npm uninstall -g secretless-ai`, or `brew uninstall secre
 - [use-cases/team-setup.md](use-cases/team-setup.md): a team that resolves secrets from one shared backend.
 - [use-cases/storage-backends.md](use-cases/storage-backends.md): which backend is in use, switching it, and a refusal or "not read" line for a backend this version does not implement.
 - [use-cases/named-profiles.md](use-cases/named-profiles.md): choosing which store a command uses, listing every profile, and a miss that names another profile.
+- [use-cases/move-secrets.md](use-cases/move-secrets.md): moving stored secrets from one machine to another: `export --out <file>.secretless-bundle` on the first, the bundle carried as a file and the passphrase by another route, `import <bundle>` on the second and `secret list` to confirm the names, with each refusal (`export` inside an AI agent session, a wrong passphrase, a name already stored) and the real output of each step.
 - [use-cases/run-broker.md](use-cases/run-broker.md): running the local daemon that mediates credential access for agents under policy rules.
 - [use-cases/broker-proxy.md](use-cases/broker-proxy.md): pointing an agent's API base URL at the broker's proxy route.
 - [use-cases/broker-exchange.md](use-cases/broker-exchange.md): how the broker exchanges a signed assertion at an identity provider's token endpoint.

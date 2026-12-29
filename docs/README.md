@@ -40,6 +40,7 @@ The guides themselves are in [use-cases/](use-cases/):
 - [I want to set up secretless for my team](use-cases/team-setup.md): how does every team member resolve secrets from the same shared backend?
 - [Storage backends](use-cases/storage-backends.md): how do I see which backend is in use, switch it, and read the refusal or "not read" line for a backend this version does not support?
 - [Named profiles](use-cases/named-profiles.md): how do I choose which store a command uses, list the names in every profile, and read a miss that says another profile holds the name?
+- [Move secrets to another machine](use-cases/move-secrets.md): how do I take the secrets one machine stores to a second machine with `export` and `import`, what do I carry between them, what must never be pasted or committed, and which line confirms each step?
 - [Run the broker](use-cases/run-broker.md): how do I run the local daemon that mediates credential access for one or more agents under policy rules?
 - [broker start was refused: the policy file is malformed](use-cases/broker-policy-refused.md): what does `Failed to load policies from` mean, how do I correct the policy file, which line confirms the fix, and is there anything to clean up first?
 - [Point an agent's API base URL at the broker](use-cases/broker-proxy.md): how does an agent keep calling its API the way it always has while the broker adds a short-lived scoped token?

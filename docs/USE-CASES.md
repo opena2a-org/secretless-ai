@@ -23,6 +23,7 @@ Step-by-step guides for common secretless-ai workflows. Each guide takes 2-10 mi
 | [Storage Backends](use-cases/storage-backends.md) | Choose a backend, switch, and read the refusal or "not read" line for a backend this version does not support | 5 min |
 | [Identity File Errors](use-cases/identity-file-errors.md) | What an identity.json error means and the command that fixes it | 3 min |
 | [Team Setup](use-cases/team-setup.md) | Set up secretless for a team with shared backend | 5 min |
+| [Move Secrets to Another Machine](use-cases/move-secrets.md) | Export a passphrase-encrypted bundle, carry it, import it on the second machine and confirm the names (source build) | 5 min |
 | [Migrate from .env](use-cases/migrate-from-dotenv.md) | Move from .env files to secure storage | 3 min |
 | [Import a .env File](use-cases/import-env.md) | Import a project's .env file, check the stored names and run a command with the values (source build) | 5 min |
 | [Run doctor](use-cases/run-doctor.md) | When to run `doctor`, what each line means and the command that fixes it | 5 min |
