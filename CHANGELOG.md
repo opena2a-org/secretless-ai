@@ -2,6 +2,48 @@
 
 ## [Unreleased]
 
+**The guard hook refuses a Bash command that reads any file on the tool's
+list of secret files, not the dotenv, key and certificate names only.** The
+list is `SECRET_FILE_PATTERNS` in `src/patterns.ts`, the files an AI tool must
+never read. The hook's file rule (Read, Grep, Glob, Edit, Write) refused every
+entry; its rule for a Bash command matched a reading program followed by
+`.env`, `.key`, `.pem`, `.p12`, `.pfx` or `.crt`, so `cat ~/.aws/credentials`,
+`cat ~/.ssh/id_ed25519`, `cat ~/.npmrc` and `cat secrets/db.txt` were allowed
+while a Read of the same file was refused. Now refused, with python3 and
+without, after any reading program the hook names (`cat`, `head`, `tail`,
+`less`, `grep`, `awk`, `sed`, `strings`, `xxd` and their variants) and in a
+python or node one-liner: `.aws/credentials`, every file under `.ssh/`,
+`.docker/config.json`, `.git-credentials`, `.npmrc`, `.pypirc`, `.netrc`,
+`*.tfstate`, `*.tfvars`, and files under `secrets/` and `credentials/`. A
+public key and `known_hosts` are refused with the rest of `.ssh/`, because the
+file rule refuses every path under that folder and the two rules give one
+answer. **A command that worked before may be refused now.** The message is
+the one already printed for a secret file, `Secretless: blocked command that
+reads secret files`, and its `Safe path` line is the way on: the Read and Grep
+tools for a committed template or a search, and a single-quoted heredoc,
+`printf` or `echo` for a note that names such a file. What stays allowed: a
+command that lists, writes, copies or removes and does not read (`ls ~/.ssh`,
+`touch .npmrc`, `rm terraform.tfstate`), a path handed to a program that is
+not a reading program (`ssh -i ~/.ssh/id_ed25519 host uptime`,
+`terraform plan -var-file=prod.tfvars`), and, with python3, a search for the
+name as text (`grep -rn 'secrets/' src`) or a message that mentions it;
+without python3 such a search is refused, as a search for `.env` is. The store
+folder of this tool keeps its own rule, which refuses it to every program.
+The hook is a gate on the assistant's tool path, not a boundary around the
+machine: it judges the text of a command. Both rules are now generated from
+the one list (`secretFileRuleParts` in `src/init.ts`), so an entry added to it
+is refused on both paths. `src/guard-secret-file-list.test.ts` sends a Read
+and a `cat` of every entry to the hook init writes and fails when either is
+allowed, and fails when an entry has no refused line in
+`src/fixtures/guard-corpus.txt`. The corpus gains 82 commands; in
+`src/fixtures/guard-verdicts.txt` 77 recorded verdicts move from allow to
+deny and none moves from deny to allow. A command that names a secret file
+and no reading program (`cp .env /tmp/copy`) no longer starts `grep` for this
+rule. Over the corpus sample `src/guard-hook-process-count.test.ts` measures,
+the median of programs one call starts is 7 with python3, as before, and 6
+without, where it was 5, because more of the sample is refused and a refusal
+quotes what it matched; both are within the bounds that test holds, 8 and 6.
+
 **The README's list of what an event holds names its `event` type.** Every
 usage event carries an `event` key, `command` for a command that ran and
 `error` for the extra event of a command that threw or that the Keychain
