@@ -250,7 +250,7 @@ Your system sets these. They matter in a container or a wrapper script, where on
 | `HOME` | Where `~/.secretless-ai`, `~/.claude`, `~/.aim`, `~/.opena2a` and the other files under `~` are. It is also part of the key that encrypts the `local` store | A folder. An empty value is used as given: `HOME= npx secretless-ai backend set local` wrote `.secretless-ai` into the current folder | `USERPROFILE`, then `/tmp`, for the store and its config; Node's answer for the rest. Source: `src/backends/local.ts` |
 | `USERPROFILE` | The home folder on Windows, and wherever `HOME` is unset | A folder | As above |
 | `USER` | Part of the key that encrypts the `local` store, the value cache and the MCP backups | A user name. An empty value is used as given | The word `default` (source: `src/backends/local.ts`, `src/backends/cache.ts`, `src/mcp/rewrite.ts`) |
-| `SHELL` | Which shell profiles `doctor` and `init` check, and where `secret set` offers its hook | A path that ends in `zsh` or `bash`. For any other value, an empty one included: zsh files on macOS, bash files elsewhere | The same as any other value |
+| `SHELL` | Which shell profiles `doctor` and `init` check. Off macOS, also the file `secret set` offers its hook in. On macOS that file is `~/.zshenv` whatever the value is | A path that ends in `zsh` or `bash`. For any other value, an empty one included, `doctor` and `init` check zsh files on macOS and bash files elsewhere. For the hook off macOS: `~/.zshenv` when the value ends in `/zsh`, `~/.bashrc` for any other (source: `src/env.ts`) | The same as any other value |
 | `PATH` | Where `op`, `git`, `node`, `az`, `secret-tool` and the clipboard programs are found. Source: `src/env.ts`, `src/backends/factory.ts`, `src/clipboard.ts` | A list of folders | They are not found |
 | `PATHEXT` | On Windows, the file endings tried when looking for `op`. Source: `src/backends/factory.ts` | A list such as `.EXE;.CMD`. Empty is unset | `.EXE` |
 | `TMPDIR`, `TMP`, `TEMP` | The folder for temporary files, as Node chooses it: `broker try` works there, and a write to 1Password passes through a file there (source: `src/broker/try.ts`, `src/backends/onepassword.ts`) | A folder that exists | `/tmp` on macOS and Linux |
@@ -269,6 +269,12 @@ A `local` store opens only with the `HOME` and `USER` it was written with. `USER
     - ~/.bashrc (RECOMMENDED): not found
     - ~/.bash_profile (login-only): not found
     - ~/.profile (login-only): not found
+```
+
+The hook `secret set` offers does not follow `SHELL` on macOS. `SHELL=/bin/bash npx secretless-ai secret set DEMO_WORD`, on macOS with a value piped in and no terminal, named `~/.zshenv`, as it did with `SHELL=/bin/zsh` and with `SHELL` unset:
+
+```
+  Shell profile not changed: there is no terminal to ask on before editing ~/.zshenv.
 ```
 
 `diff` ignores eight git variables, so that it always reads the repository you are in: `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`, `GIT_PREFIX`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES` and `GIT_NAMESPACE`. Source: `src/commands/diff.ts`.
