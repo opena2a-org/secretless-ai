@@ -52,6 +52,7 @@ Removing the package (`npm uninstall -g secretless-ai`, or `brew uninstall secre
 - `src/command-help.ts`: the text a command prints for `<command> --help`; `src/commands/help.ts` prints the full list for `--help`.
 - [docs/commands.md](commands.md): the commands, MCP server protection and exit codes.
 - [docs/scanning.md](scanning.md): what a scan opens, which gaps fail a build, and scanning in CI.
+- [docs/json-output.md](json-output.md): the commands that take `--json`, the fields each prints, which of them a script can rely on, and a sample of each.
 - [docs/managing-secrets.md](managing-secrets.md): storing secrets, using them by name, moving them and asking an assistant to use one.
 
 ## Which page to open
