@@ -306,7 +306,7 @@ $SL scan-staged; echo "exit=$?"     # finds the planted credential, "Remove the 
 git rm --cached staged.js -q && rm staged.js
 $SL diff main 2>&1 | head -3        # $TMP has no commit yet: "This repository has no commits yet, so there is no main to compare against." and a Fix: line; diff itself ends with exit 2, which head hides
                                     # in a repo with a commit and no secretless-managed changes: clean/empty audit
-cd / && $SL diff 2>&1 | head -3     # outside a repo: friendly "Not a git repository" + git init hint, no stack trace
+cd / && $SL diff 2>&1 | head -3     # outside a repo: friendly "Not a git repository" + git init hint, no stack trace; diff itself ends with exit 2, which head hides
 ```
 
 ---

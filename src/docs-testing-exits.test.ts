@@ -38,7 +38,9 @@ import { shellWords, withoutComment } from './shell-words.test-support';
  *     which is stricter than the shell's for a pipe: a shell gives the filter's;
  *   - `2>&1`, `< /dev/null` and `> /dev/null` are dropped: a run has no
  *     standard input and its output is kept whole;
- *   - `cd` is not followed: every command runs in the one project;
+ *   - `cd` is not followed: a command runs in the one project, unless its own
+ *     line changes to a directory of OTHER_DIRS before it (`cd / && COMMAND`).
+ *     Then it runs in the directory OTHER_DIRS makes for that one;
  *   - a directory the page makes with shell lines (`"$TMP"`, `/tmp/sl-clean`)
  *     is one SCENES makes here, under the temporary root, and the lines of the
  *     page that change files between two commands are the ones STEPS carries out.
@@ -51,7 +53,8 @@ import { shellWords, withoutComment } from './shell-words.test-support';
  *   2. a command cannot be run as written and NOT_RUN does not list it;
  *   3. a line starts the tool in a form this test does not read, or in a
  *      fence that is not a shell fence;
- *   4. an entry of NOT_RUN, SCENES or STEPS matches nothing on any page;
+ *   4. an entry of NOT_RUN, SCENES, OTHER_DIRS or STEPS matches nothing on any
+ *      page;
  *   5. no page, or no command at all, is found.
  */
 
@@ -63,9 +66,7 @@ const COMMAND_TIMEOUT_MS = 30_000;
  * The commands a walk cannot run, as the page writes the tool's part of the
  * line, each with one line on why.
  */
-const NOT_RUN: { command: string; reason: string }[] = [
-  { command: '$SL diff 2>&1', reason: 'The page runs it in `/`, outside the temporary project.' },
-];
+const NOT_RUN: { command: string; reason: string }[] = [];
 
 /**
  * A value an Anthropic key pattern matches, joined here at run time: no file
@@ -104,6 +105,18 @@ const SCENES: { written: string; is: string; make: (dir: string) => void }[] = [
   { written: '$ADV', is: 'A new directory with .windsurf in it.', make: dir => write(dir, { '.windsurf/.keep': '' }) },
   { written: '$AID', is: 'A new directory with an empty .aider.conf.yml.', make: dir => write(dir, { '.aider.conf.yml': '' }) },
   { written: '$UNW', is: 'A new directory with .claude in it.', make: dir => write(dir, { '.claude/.keep': '' }) },
+];
+
+/**
+ * The directories a line of the page changes to before the tool, as
+ * `cd DIR && COMMAND` writes DIR. `is` is what the page takes that directory
+ * for, and `make` makes one that is the same to the command under the
+ * temporary root: the walk does not go to the directory of this machine. git
+ * does not look above the temporary root for a repository, so a directory made
+ * here is in none, wherever the temporary root is.
+ */
+const OTHER_DIRS: { written: string; is: string; make: (dir: string) => void }[] = [
+  { written: '/', is: 'A directory that is in no git repository.', make: dir => write(dir, {}) },
 ];
 
 /** Where each scene of a walk is, by the way the page writes it. */
@@ -188,6 +201,8 @@ interface SmokeCommand {
   command: string;
   /** What follows the tool's name, before a scene is put in place of its name. */
   rest: string;
+  /** The directory of OTHER_DIRS the command's line changes to before it, as the page writes it. */
+  cwd?: string;
   /** Why the command cannot be run as written, when it cannot. */
   refused?: string;
   /** What `echo` gives the command behind a pipe. */
@@ -300,7 +315,8 @@ function readPage(text: string): { commands: SmokeCommand[]; steps: StepAt[]; un
           const set = begins[1].replace(/^time\s+/, '').split(/\s+/).filter(word => word !== '' && !ASSIGNED.has(word));
           const cd = pieces.slice(0, i).map(p => p.text.match(/^cd\s+(.+)$/)).find(m => m && m[1] !== '"$TMP"');
           if (set.length > 0) found.refused = `the line sets ${set.join(' ')}, which the walk does not`;
-          else if (cd) found.refused = `the line changes directory to ${cd[1]}, and every command of the walk runs in the project`;
+          else if (cd && OTHER_DIRS.some(dir => dir.written === cd[1])) found.cwd = cd[1];
+          else if (cd) found.refused = `the line changes directory to ${cd[1]}, and OTHER_DIRS holds no such directory`;
           const fed = pieces[i - 1];
           if (piece.after === '|' && fed && !found.refused) {
             const echoed = fed.text.match(/^echo\s+(.*)$/);
@@ -375,6 +391,9 @@ function staleEntries(pages: Record<string, string>, notRun: NotRun = NOT_RUN): 
   for (const { written } of SCENES) {
     if (!commands.some(c => c.command.includes(written))) problems.push(`SCENES holds ${written}, and no command of a page under ${PAGES_DIR} names it`);
   }
+  for (const { written } of OTHER_DIRS) {
+    if (!commands.some(c => c.cwd === written)) problems.push(`OTHER_DIRS holds ${written}, and no line of a page under ${PAGES_DIR} changes to it before a command`);
+  }
   STEPS.forEach(({ line }, step) => {
     if (!read.some(r => r.steps.some(s => s.step === step))) problems.push(`STEPS holds ${line}, and no line of a page under ${PAGES_DIR} matches it`);
   });
@@ -397,9 +416,15 @@ async function runAll(text: string, notRun: NotRun = NOT_RUN): Promise<(Run | un
     at[written] = path.join(root, `scene-${i}`);
     make(at[written]);
   });
+  const other: Places = {};
+  OTHER_DIRS.forEach(({ written, make }, i) => {
+    other[written] = path.join(root, `other-${i}`);
+    make(other[written]);
+  });
   const dirs = { project: at.$TMP, home: at.$H, scratch: path.join(root, 'scratch') };
   fs.mkdirSync(dirs.scratch);
-  const env = { ...walkEnv(dirs), GIT_CONFIG_NOSYSTEM: '1' };
+  // git stops at the temporary root when it looks for a repository, so a directory of OTHER_DIRS is in none.
+  const env = { ...walkEnv(dirs), GIT_CONFIG_NOSYSTEM: '1', GIT_CEILING_DIRECTORIES: fs.realpathSync(root) };
   // The commands that read a repository start git by name. It is the one program beside node on their PATH.
   const gitPath = (process.env.PATH ?? '').split(path.delimiter).map(dir => path.join(dir, 'git')).find(file => fs.existsSync(file));
   if (!gitPath) throw new Error('git is not on PATH, and the pages under docs/testing make a repository');
@@ -426,7 +451,8 @@ async function runAll(text: string, notRun: NotRun = NOT_RUN): Promise<(Run | un
       stdinFile = path.join(dirs.scratch, 'input');
       fs.writeFileSync(stdinFile, command.stdin);
     }
-    const run = await start(cli, split.argv, dirs.project, env, output, COMMAND_TIMEOUT_MS, undefined, stdinFile);
+    const cwd = command.cwd === undefined ? dirs.project : other[command.cwd];
+    const run = await start(cli, split.argv, cwd, env, output, COMMAND_TIMEOUT_MS, undefined, stdinFile);
     runs.push({ status: run.status, output: normalize(run.output, dirs.home) });
   }
   return runs;
@@ -465,6 +491,7 @@ describe('what the test reads from a page under docs/testing', () => {
       'UNW=$(mktemp -d) && $SL init "$UNW" && npx secretless-ai@latest status --json "$UNW" | jq .a', // 12
       'time SECRETLESS_OS_KEYCHAIN=off HOME="$H" $SL protect-mcp < /dev/null', // 13
       'cd secretless-ai && npm install -g secretless-ai',                     // 14
+      'cd / && $SL diff 2>&1 | head -3   # not a repository; exit 2, which head hides', // 15
     );
     const { commands, unread } = readPage(text);
     expect(unread).toEqual([]);
@@ -480,21 +507,24 @@ describe('what the test reads from a page under docs/testing', () => {
       [12, '$SL init "$UNW"', { argv: ['init', '/u'] }, undefined],
       [12, 'npx secretless-ai@latest status --json "$UNW"', { argv: ['status', '--json', '/u'] }, undefined],
       [13, 'time SECRETLESS_OS_KEYCHAIN=off HOME="$H" $SL protect-mcp < /dev/null', { argv: ['protect-mcp'] }, undefined],
+      [15, '$SL diff 2>&1', { argv: ['diff'] }, 2],
     ]);
     expect(commands[3].stdin).toBe('a value\n');
+    // The last command runs in the directory OTHER_DIRS makes for `/`, and every other one in the project.
+    expect(commands.map(c => c.cwd)).toEqual([...commands.slice(1).map(() => undefined), '/']);
   });
 
   it('refuses a line it cannot run as written, and names a line that starts the tool in a form it does not read', () => {
     const text = fence(
       'SL="node dist/cli.js"',
-      'cd / && $SL diff',
+      'cd /srv && $SL diff',
       'OPENA2A_TELEMETRY=on $SL status',
       '$SL status "$ELSEWHERE"',
       'cat key.txt | $SL secret set NAME',
       'if $SL status; then echo ok; fi',
     );
     expect(readPage(text).commands.map(c => argvOf(c, NOWHERE))).toEqual([
-      { refused: 'the line changes directory to /, and every command of the walk runs in the project' },
+      { refused: 'the line changes directory to /srv, and OTHER_DIRS holds no such directory' },
       { refused: 'the line sets OPENA2A_TELEMETRY=on, which the walk does not' },
       { refused: 'a shell expands "$" inside double quotes' },
       { refused: 'the line pipes into the tool from a command that is not `echo`' },
@@ -503,7 +533,7 @@ describe('what the test reads from a page under docs/testing', () => {
     expect(problems).toHaveLength(5);
     expect(problems[0]).toBe('page.md:7: `if $SL status; then echo ok; fi` starts the tool in a form the test does not read');
     expect(problems[1]).toBe(
-      'page.md:3: `$SL diff` was not run (the line changes directory to /, and every command of the walk runs in the project) and is not in NOT_RUN',
+      'page.md:3: `$SL diff` was not run (the line changes directory to /srv, and OTHER_DIRS holds no such directory) and is not in NOT_RUN',
     );
     // A fence with no language shows output, and a command put in one is named.
     expect(problemsOf('page.md', '```\nsecretless-ai 0.x.x\nsecretless-ai status\n$ npx secretless-ai --version\n```\n', [], [])).toEqual([
@@ -585,5 +615,19 @@ describe.skipIf(process.platform === 'win32')('running each secretless-ai comman
   it('fails on a command the tool refuses', async () => {
     const text = fence('npx secretless-ai no-such-command');
     expect(problemsOf('page.md', text, await runAll(text), [])[0]).toContain('page.md:2: `npx secretless-ai no-such-command` exited 2');
+  }, 3 * COMMAND_TIMEOUT_MS);
+
+  it('runs `diff` behind `cd /` outside the repository of the project, and fails when the page states no exit for it', async () => {
+    const outside = 'cd / && npx secretless-ai diff 2>&1 | head -3';
+    // The project is a repository here, as it is on the page when the line is reached.
+    const text = fence('cd "$TMP" && git init -q', `${outside}   # "Not a git repository"; exit 2, which head hides`);
+    const runs = await runAll(text, []);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.status).toBe(2);
+    expect(runs[0]?.output).toContain('Not a git repository');
+    expect(problemsOf('page.md', text, runs, [])).toEqual([]);
+    const omitted = problemsOf('page.md', fence('cd "$TMP" && git init -q', outside), runs, []);
+    expect(omitted).toHaveLength(1);
+    expect(omitted[0]).toContain('page.md:3: `npx secretless-ai diff 2>&1` exited 2, and the page states no exit beside it.');
   }, 3 * COMMAND_TIMEOUT_MS);
 });
