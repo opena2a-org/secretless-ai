@@ -33,7 +33,7 @@ Exit 0 is not in every run a statement that nothing failed. These runs exited 0 
 
 - `secretless-ai import --detect` over a `.env` file it could not import, because the store could not be used or the file could not be read. See [`secretless-ai import`](#secretless-ai-import).
 - `secretless-ai scan --history` over a history file it could not read, or over lines it did not read. A file that could not be read gives exit 1 in `secretless-ai scan` over files, and does not here. See [`secretless-ai scan`](#secretless-ai-scan).
-- `secretless-ai doctor` over a shell profile it could not read. See [`secretless-ai doctor`](#secretless-ai-doctor).
+- `secretless-ai doctor` over a shell profile it could not read, or over a secret store it could not read. See [`secretless-ai doctor`](#secretless-ai-doctor).
 
 Exit 0 is not in every run a statement that everything was read, either. These runs exited 0 over a part that was not read, and no line of the output names that part:
 
@@ -133,6 +133,7 @@ A project that is not set up and holds a credential in a source file also exited
 | `0` | `secretless-ai doctor --fix` copied an export line to the profile every shell reads. | `Auto-fix applied:` |
 | `0` | A git credential file holds a credential in plain text. It is a warning and does not set the code. | `[WARN] ~/.git-credentials holds 1 plaintext credential line (line 1) for git.example.com` |
 | `0` | A profile exists and could not be read, so it was not checked. | `Not checked: ~/.zshenv (EACCES). Export lines in these files were not read.` |
+| `0` | No key was found, and the secret store could not be read, here because the configuration names the `vault` backend and neither `VAULT_ADDR` nor `VAULT_TOKEN` is set. | `No API keys found in the environment or in shell profiles. The secret store could not be read, so what it holds was not checked. See why: npx secretless-ai secret list` |
 | `1` | A profile read only by interactive shells exports a known key, and the environment does not hold it. | `BROKEN: Keys are not available to subprocesses.` |
 | `1` | The same profile exports the key, and the environment holds it too. | `DEGRADED: Keys work in your terminal but may fail in subprocesses.` |
 | `1` | A profile holds a secret in plain text under a name that is not a known key. `--fix` does not change this, and exited 1 as well. | `DEGRADED: A shell profile holds a secret in plain text.` |
@@ -140,7 +141,7 @@ A project that is not set up and holds a credential in a source file also exited
 | `2` | A flag `doctor` does not have, here `--fixx`. | `Unknown option: --fixx (did you mean --fix?)` |
 | `2` | An argument, here the word `now`. `doctor` takes none. | `` `doctor` takes no argument; leave the argument out: now `` |
 
-Exit 0 is not a statement about git credentials or about a profile that could not be read: both are reported in the text only. [Run doctor](use-cases/run-doctor.md) shows the whole output of each state.
+Exit 0 is not a statement about git credentials, about a profile that could not be read, or about a store that could not be read: all three are reported in the text only. The cause of an unread store decided the code in these runs: a backend this version does not implement exited 1, as in the table, and a backend it implements and could not reach exited 0, in `secretless-ai doctor` and `secretless-ai doctor --fix` alike. `secretless-ai secret list`, which the line points to, exited 1 in the same state with `Error: Configured backend "vault" is not reachable: VAULT_ADDR and VAULT_TOKEN must be set`. A script that gates on the store being readable runs `secretless-ai secret list`, or reads the output of `doctor` for `The secret store could not be read`. [Run doctor](use-cases/run-doctor.md) shows the whole output of each state.
 
 ## `secretless-ai init`
 
