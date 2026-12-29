@@ -23,11 +23,15 @@ In the commands on this page:
 
 | Exit code | Meaning |
 |---|---|
-| `0` | The command ran and has no failure to report. |
+| `0` | The command ran and its code reports no failure. In the runs listed under this table the text reports a failure that the code does not. |
 | `1` | The command ran and the answer is a failure: a credential was found, a part was not read, a check did not pass, or the work was not done. |
 | `2` | The command line was refused before anything ran. Nothing was read and nothing was changed. |
 
 Gate on `2` separately from `1`: it means the tool did not answer the question, not that the answer was bad. `secretless-ai run` is the exception to this table, because it hands on the exit code of the command it starts. See [`secretless-ai run`](#secretless-ai-run).
+
+Exit 0 is not in every run a statement that nothing failed. These runs exited 0 with the failure in the text only, so a script reads the line named in the command's section and not the code alone:
+
+- `secretless-ai import --detect` over a `.env` file it could not import, because the store could not be used or the file could not be read. See [`secretless-ai import`](#secretless-ai-import).
 
 These were confirmed with the same runs:
 
@@ -160,7 +164,7 @@ Not confirmed by a run: the source also returns 1, without starting the command,
 
 ## `secretless-ai import`
 
-`import` is on this page because exit 0 does not always mean that something was stored.
+`import` is on this page because exit 0 does not always mean that something was stored, and with `--detect` it does not mean that the import worked.
 
 | Exit code | Condition | A line of the output |
 |---|---|---|
@@ -168,10 +172,14 @@ Not confirmed by a run: the source also returns 1, without starting the command,
 | `0` | The file holds no `KEY=value` line. Nothing was stored. | `No secrets found in file.` |
 | `0` | `secretless-ai import --detect` found a `.env` file in the current directory and stored its lines. | `Total: 1 secret(s) imported.` |
 | `0` | `secretless-ai import --detect` found no `.env` file. Nothing was stored. | `No .env files found in current directory.` |
+| `0` | `secretless-ai import --detect` found a `.env` file and could not import it, here because the configuration names a backend this version does not implement. Nothing was stored. | `Error importing <path>: Backend "nosuch" is not supported by secretless-ai 0.23.1.` |
+| `0` | `secretless-ai import --detect` found a `.env` file that could not be read. Nothing was stored. | `Error importing <path>: EACCES: permission denied, open '<path>'` |
 | `1` | The file given does not exist. | `File not found: .env` |
-| `1` | The store could not be used, here because the configuration names a backend this version does not implement. | `Error: Backend "nosuch" is not supported by secretless-ai 0.23.1.` |
+| `1` | A file was given, here `.env`, and the store could not be used, because the configuration names a backend this version does not implement. | `Error: Backend "nosuch" is not supported by secretless-ai 0.23.1.` |
 | `2` | No file and no `--detect`. | `Usage: secretless-ai import <file> or secretless-ai import --detect` |
 | `2` | `--force` given with a `.env` file. It applies to an encrypted bundle only. | `A .env import already replaces names that exist. Nothing was imported.` |
+
+`secretless-ai import --detect` does not set its code on a file it could not import. It reports the failure of each file on standard error in a line that starts with `Error importing`, goes on to the next file, and exits 0. Both such runs ended on `Total: 0 secret(s) imported.` on standard output. A script that runs `--detect` therefore reads the text and not the code: the import worked when standard error holds no `Error importing` line and the `Total:` line counts the secrets expected. To gate on the code, give the file: `secretless-ai import .env` exited 1 over the same unsupported backend.
 
 ## A step that gates on these codes
 
