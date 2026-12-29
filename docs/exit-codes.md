@@ -24,7 +24,7 @@ In the commands on this page:
 | Exit code | Meaning |
 |---|---|
 | `0` | The command ran and its code reports no failure. In the runs listed under this table the text reports a failure that the code does not. |
-| `1` | The command ran and the answer is a failure: a credential was found, a part was not read, a check did not pass, or the work was not done. |
+| `1` | The command ran and the answer is a failure: a credential was found, a part was not read, a check did not pass, or the work was not done. The runs listed under this table are the exceptions. |
 | `2` | The command line was refused before anything ran. Nothing was read and nothing was changed. |
 
 Gate on `2` separately from `1`: it means the tool did not answer the question, not that the answer was bad. `secretless-ai run` is the exception to this table, because it hands on the exit code of the command it starts. See [`secretless-ai run`](#secretless-ai-run).
@@ -32,6 +32,8 @@ Gate on `2` separately from `1`: it means the tool did not answer the question, 
 Exit 0 is not in every run a statement that nothing failed. These runs exited 0 with the failure in the text only, so a script reads the line named in the command's section and not the code alone:
 
 - `secretless-ai import --detect` over a `.env` file it could not import, because the store could not be used or the file could not be read. See [`secretless-ai import`](#secretless-ai-import).
+- `secretless-ai scan --history` over a history file it could not read, or over lines it did not read. An unread part gives exit 1 in `secretless-ai scan` over files and in `secretless-ai verify`, and does not here. See [`secretless-ai scan`](#secretless-ai-scan).
+- `secretless-ai doctor` over a shell profile it could not read. See [`secretless-ai doctor`](#secretless-ai-doctor).
 
 These were confirmed with the same runs:
 
@@ -64,9 +66,15 @@ In each of the four incomplete rows the verdict line is `No credentials found in
 
 | Exit code | Condition | A line of the output |
 |---|---|---|
-| `0` | No history file holds a credential. | `No credentials found in shell history.` |
+| `0` | Every history file that exists was read whole, and none holds a credential. With no history file at all the run is the same. | `No credentials found in shell history.` |
+| `0` | No credential was found, but the one history file, here `~/.zsh_history`, could not be read. Nothing was scanned. | `No history file was read.` |
+| `0` | No credential was found in `~/.bash_history`, but `~/.zsh_history` could not be read. | `1 history file not read, so not known to be clean:` |
+| `0` | No credential was found, but the file holds more than 10,000 lines, here 10,001. Only the last 10,000 are read. | `1 line not read, so not known to be clean:` |
+| `0` | No credential was found, but a line is longer than 4,096 characters and was not read. | `~/.zsh_history:1: longer than 4096 characters` |
 | `1` | A history file holds a credential. | `Found 1 credential(s):` |
 | `2` | A path was given with `--history`, here `./x`. | `--history scans shell history and takes no path; give the path without --history to scan it: ./x` |
+
+Unlike `secretless-ai scan` over files, `secretless-ai scan --history` does not exit 1 for what it could not read: the code says only whether a credential was found in the lines that were read. Do not take exit 0 from it as a clean history. In the three rows with a file that was read and a part that was not, the verdict line is `No credentials found in the lines that were read.` and not `No credentials found in shell history.`, and a line ending in `not read, so not known to be clean:` lists each unread file or run of lines. A script that gates on history either reads those lines or reads `secretless-ai scan --history --json`: it exited 0 in the same four runs, with the unread file in `notRead.files` or the unread lines in `notRead.lines`, and both lists were empty in the two runs of the first row.
 
 ## `secretless-ai verify`
 
