@@ -198,7 +198,7 @@ A test compares the full list of top-level names, so every field in this table i
 | `settingsUnreadable` | `path` and `reason` when `.claude/settings.json` is not a JSON object, otherwise `null` | Yes |
 | `settingsAmbiguous` | `path` and `reason` when that file repeats a key, otherwise `null` | Yes, with both |
 | `userSettings` | What `~/.claude/settings.json` adds, or `null` when there is none | Yes, with `coversProject`, `guardReachable` and `unreadable` |
-| `transcriptProtection` | The transcript hooks, the watcher and the recent transcripts read | Yes, with `stopHookInstalled`, `stopHookScope`, `watcherRunning`, `watcherDirs`, `transcriptFiles`, `transcriptFilesScanned`, `transcriptSecretsFound` and `transcriptsNotRead`, which is there only when a transcript was not read |
+| `transcriptProtection` | The transcript hooks, the watcher and the recent transcripts read | Yes, with `stopHookInstalled`, `stopHookScope`, `stopHookTargetMissing`, `promptCheckInstalled`, `promptCheckTargetMissing`, `watcherRunning`, `watcherDirs`, `transcriptFiles`, `transcriptFilesScanned`, `transcriptSecretsFound` and `transcriptsNotRead`, which is there only when a transcript was not read |
 | `exposuresOpen` | Exposed secrets not yet rotated, or `null` when the record could not be read | Yes |
 | `gitCredentials` | Plaintext git credential files, with paths and line numbers and never a value | Yes, with `files`, `configChecked` and `findings` |
 | `backend` | The storage backend in use | Yes |
