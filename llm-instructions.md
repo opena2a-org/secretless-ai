@@ -113,6 +113,8 @@ npx secretless-ai secret list   # list the names of the stored secrets
 npx secretless-ai run --only NAME -- <command>       # run one command with the named secret in its environment; exits 1 when NAME is not stored
 ```
 
+With `--json` a command prints one JSON document in place of the terminal layout, which an assistant reads more reliably: `npx secretless-ai scan --json`, `npx secretless-ai status --json`, `npx secretless-ai secret list --json` and `npx secretless-ai secret show NAME --json`, which exits 1 when NAME is not stored and never prints the value. [JSON output](docs/json-output.md) names the fields of each. No other command takes the flag.
+
 In a project where nothing is stored yet, a command whose comment states an exit 1 ends that way. The tool is not broken, and running the same command again gives the same exit. Do this instead:
 
 - `verify`: read its output. `AI context: clean` with `WARN No API keys found in env vars.` means that no credential was found there and only a key variable is missing. Carry on: `run --only` gives a stored secret to a command without the variable being set. When the output says `FAIL Credentials found in AI context or transcripts`, tell the person which files it names.
@@ -165,7 +167,7 @@ Leave these to the user:
 - `npx secretless-ai trust`: trusts the repository's own Secretless file, so the profile it names is followed. Leave it to the user, because it decides which store commands use. It exits 1 when the repository has no such file.
 - `npx secretless-ai warm --no-broker`: warms the biometric session (Touch ID on macOS). Leave it to the user, because it can ask for their fingerprint. Without `--no-broker` it also starts the broker daemon.
 
-[src/llm-instructions-commands.test.ts](src/llm-instructions-commands.test.ts) fails when a `secretless-ai` command or flag written on this page is one the built CLI does not have. [src/llm-instructions-walk.test.ts](src/llm-instructions-walk.test.ts) runs the commands in a fresh project and fails when one exits non-zero and the comment beside it does not state that exit and when it happens. [src/llm-instructions-coverage.test.ts](src/llm-instructions-coverage.test.ts) fails when the built CLI has a command this page does not name.
+[src/llm-instructions-commands.test.ts](src/llm-instructions-commands.test.ts) fails when a `secretless-ai` command or flag written on this page is one the built CLI does not have. [src/llm-instructions-walk.test.ts](src/llm-instructions-walk.test.ts) runs the commands in a fresh project and fails when one exits non-zero and the comment beside it does not state that exit and when it happens. [src/llm-instructions-coverage.test.ts](src/llm-instructions-coverage.test.ts) fails when the built CLI has a command this page does not name. [src/llm-instructions-json.test.ts](src/llm-instructions-json.test.ts) fails when a command whose `--help` lists `--json` is not shown with it here.
 
 ## Read next
 
