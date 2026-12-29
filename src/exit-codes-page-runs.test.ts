@@ -672,8 +672,22 @@ interface Claim {
   verb?: string;
 }
 
-/** A code in a sentence, and the further ones of `0, 1, 2 and 3` or `0 in a clean folder and 1 over a finding`. */
-const MENTION = /\b(?:exit(?:s|ed)?|exit codes?|return(?:s|ed)?|receive[sd]?|code (?:stays|is|was)) (?:with )?`?(\d+)\b/gi;
+/** `code 1`, `exit code 1`, `status 1`, `the exit status 1`, `a code of 1`: the noun a sentence may put before the number. */
+const NOUN = '(?:(?:a |an |the )?(?:exit |return )?(?:status code|codes?|status)(?: of)?)';
+/**
+ * A code in a sentence, and the further ones of `0, 1, 2 and 3` or `0 in a clean folder and 1 over a finding`.
+ * The number stands after the verb (`exits 1`, `exits with 1`), after the verb and the noun (`exits with code 1`,
+ * `exited with status 1`, `returns an exit code of 1`), after the noun given by another verb (`ends with code 1`,
+ * `gives status 1`), or after the noun and `is` (`the code is 1`).
+ */
+const MENTION = new RegExp(
+  '\\b(?:'
+    + `(?:exit(?:s|ed|ing)?|return(?:s|ed|ing)?|receiv(?:e|es|ed|ing))(?: with)?(?: ${NOUN})?`
+    + `|(?:with|gives?|gave|giving) ${NOUN}`
+    + '|(?:codes?|status) (?:stays?|is|are|was|were)'
+    + ') `?(\\d+)\\b',
+  'gi',
+);
 const FURTHER = /(?:, | and | or |, and )`?(\d+)`?(?=[,.;:]| and\b| or\b| over\b| when\b| in\b| if\b| for\b| with\b| on\b)/g;
 /**
  * `exit 0` as the subject of a sentence about what the code means, or as the
@@ -911,8 +925,16 @@ describe('the claims of docs/exit-codes.md', () => {
     for (const claim of [
       'over a file it exits 1; ', 'over a file it exited `3`; ', 'over a file it gives exit 1; ', 'over a file the caller receives 1; ',
       'over a file it returns 1; ', 'over a file the code is 1; ', 'over a file it ends with exit code 1; ',
+      // The noun between the verb and the number.
+      'over a file it exits with code 1; ', 'over a file it exited with code 1; ', 'over a file it exits with status 1; ',
+      'over a file it exited with status `3`; ', 'over a file it exits with exit code 1; ', 'over a file it exits with an exit status of 1; ',
+      'over a file it exits with a code of 1; ', 'over a file it exits with the status code 1; ', 'over a file it returns code 1; ',
+      'over a file it returns an exit code of 1; ', 'over a file the caller receives status 1; ', 'over a file it ends with code 1; ',
+      'over a file it ends with status 1; ', 'over a file it gives code 1; ', 'over a file the status is 1; ', 'Over a file it Exits With Code 1; ',
     ]) expect(added(sentence, claim), claim).toHaveLength(1);
     expect(added(sentence, 'over a file it exits 1 and 2 over a folder; ')).toHaveLength(2);
+    expect(added(sentence, 'over a file it exits with code 1 and 2 over a folder; ')).toHaveLength(2);
+    expect(added(sentence, 'over a file it exited with status 1, and with code 2 over a folder; ')).toHaveLength(2);
     expect(added(sentence, 'exit 0 is not a pass; ')).toEqual([]);
   });
 });
