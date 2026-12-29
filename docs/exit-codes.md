@@ -1,0 +1,185 @@
+# Exit codes: what each command returns and what each code means
+
+A shell script, a CI job or a coding assistant decides its next step on the exit code of the command it ran. This page lists, for `secretless-ai scan`, `secretless-ai verify`, `secretless-ai status`, `secretless-ai doctor`, `secretless-ai init`, `secretless-ai run` and `secretless-ai import`, every exit code a run produced, the condition that produces it, and one line of the output that goes with it.
+
+[Scan coverage and exit codes](scanning.md) says why an incomplete scan fails, and [Commands](commands.md#exit-codes-and-scan-coverage) covers the commands this page leaves out.
+
+## How each code was confirmed
+
+Every row below is a run of the source build at version 0.23.1, started as `secretless-ai`, with the exit code read from `$?` after it. The runs were made on 2026-12-29 on macOS 27.2 with Node.js 26.13.1 and `SHELL=/bin/zsh`. Each run had a new, empty temporary home directory and a new temporary project folder as its working directory, with `SECRETLESS_OS_KEYCHAIN=off` and `OPENA2A_TELEMETRY=off` and no other variable from the machine's environment, so no real profile, keychain entry, setting or credential was read.
+
+A code that the source returns and that no run here produced is not in a table. It is named under the table and marked as not confirmed.
+
+What stands in for a credential on this page:
+
+- Where a row needs a credential (a finding in `scan`, a `FAIL` or a `PASS` in `verify`), the file or variable held one value in the format of an Anthropic API key. It was made at run time by joining fragments inside the temporary folder, and it is not written on this page. The tool prints such a value as `[Anthropic API Key REDACTED]`.
+- A stored secret, and a key exported from a shell profile, held the text `placeholder-value`, which is not a credential.
+- `<path>` in an output line stands for the absolute path the tool printed.
+- `nosuch` is a backend name no version implements, written to `~/.secretless-ai/config.json` in the temporary home directory.
+
+## What the three codes mean in every command
+
+| Exit code | Meaning |
+|---|---|
+| `0` | The command ran and has no failure to report. |
+| `1` | The command ran and the answer is a failure: a credential was found, a part was not read, a check did not pass, or the work was not done. |
+| `2` | The command line was refused before anything ran. Nothing was read and nothing was changed. |
+
+Gate on `2` separately from `1`: it means the tool did not answer the question, not that the answer was bad. `secretless-ai run` is the one exception to this table, because it hands on the exit code of the command it starts. See [`secretless-ai run`](#secretless-ai-run).
+
+These were confirmed with the same runs:
+
+- A word after `secretless-ai` that is not a command exits 2 and prints `Unknown command: nosuch`.
+- A flag that a command on this page does not have exits 2. So does `--json` on a command that does not implement it, such as `verify`.
+- `secretless-ai --help`, `secretless-ai --version` and `--help` after a command, such as `secretless-ai scan --help`, exit 0. So does `secretless-ai` with nothing after it, which prints the help.
+
+## `secretless-ai scan`
+
+| Exit code | Condition | A line of the output |
+|---|---|---|
+| `0` | Every file the scan set out to read was read, and none holds a credential. | `No hardcoded credentials found.` |
+| `0` | A match was found and `--min-confidence` hid it, here at `0.99`. | `No credentials found at or above confidence 0.99.` |
+| `0` | A link inside the folder points to a directory outside it. The scan does not follow it, says so, and stays clean. | `1 directory outside the scan root is linked from inside it, so not followed. One link to each:` |
+| `1` | A credential was found, in a folder or in one file given as the target. | `1 credential found` |
+| `1` | No credential was found, but the scan stopped at the file cap, here with `--max-files 1` over two files. | `Scan incomplete: stopped at the 1-file cap, so files were left unscanned.` |
+| `1` | No credential was found, but a file could not be read. | `1 path could not be read, so not known to be clean.` |
+| `1` | No credential was found, but a file was over the size cap, here with `--max-file-size 1kb`. | `1 file skipped for size, so not known to be clean.` |
+| `1` | No credential was found, but the folder's own `.secretlessignore` excluded a file. | `1 path excluded by .secretlessignore, so not known to be clean.` |
+| `1` | The target does not exist. | `File or directory not found: <path>` |
+| `2` | A flag `scan` does not have, here `--jsno`. | `Unknown option: --jsno (did you mean --json?)` |
+| `2` | A flag given a value it cannot use, here `--max-files` given `0`. | `--max-files needs a positive whole number, e.g. --max-files 20000, but was given "0".` |
+| `2` | `--json` given together with `--format sarif`. | `--json and --format sarif ask for two formats on one output; give one of them.` |
+
+In each of the four incomplete rows the verdict line is `No credentials found in the files scanned.` and not `No hardcoded credentials found.`, so a script that reads the text can tell an unfinished scan from a clean one.
+
+`--json`, `--format sarif` and `--explain` change what is printed and not the code. `secretless-ai scan --json` exited 0 in a clean folder and 1 over a finding, `secretless-ai scan --format sarif` and `secretless-ai scan --explain` exited 1 over the same finding, and with `--json` a missing target exited 1 with `File or directory not found: <path>` as the only line.
+
+`secretless-ai scan --history` reads the shell history files of the home directory and not the project:
+
+| Exit code | Condition | A line of the output |
+|---|---|---|
+| `0` | No history file holds a credential. | `No credentials found in shell history.` |
+| `1` | A history file holds a credential. | `Found 1 credential(s):` |
+| `2` | A path was given with `--history`, here `./x`. | `--history scans shell history and takes no path; give the path without --history to scan it: ./x` |
+
+## `secretless-ai verify`
+
+`verify` reads the environment variables of the shell it runs in and the files an AI tool reads. It exits 0 only when it can say both that a key is usable and that none is exposed.
+
+| Exit code | Condition | A line of the output |
+|---|---|---|
+| `0` | A known API key variable is set in the environment, and no credential is in AI context or a transcript. | `PASS Secrets accessible via env vars, hidden from AI context (source files: run secretless-ai scan).` |
+| `1` | No known API key variable is set in the environment. This is the state of a project just set up, before a key is stored. | `WARN No API keys found in env vars.` |
+| `1` | A credential is in a file an AI tool reads, here `.env` or `CLAUDE.md`, whether or not a key variable is set. | `FAIL Credentials found in AI context or transcripts.` |
+| `1` | A key variable is set and nothing was found, but a transcript was not read, here a symbolic link under `~/.claude/projects`. | `NOT CHECKED No credentials found in what was read, but 1 transcript path was not read, so this is not a pass.` |
+| `1` | A key variable is set and nothing was found, but the configuration names a backend this version does not implement. | `NOT CHECKED No credentials found in AI context or transcripts, but backend nosuch (unsupported by 0.23.1) was not read, so this is not a pass.` |
+| `1` | The directory given does not exist. | `Directory not found: <path>` |
+| `2` | A flag `verify` does not have, here `--jsno`. | `Unknown option: --jsno` |
+
+Exit 1 with the `WARN` line does not mean a credential is exposed. In that run the line that answers the exposure question is `AI context: clean (no credentials found)`, printed above the verdict. A script that runs `verify` in a shell with no API key set reads that line, or sets the key variable first.
+
+## `secretless-ai status`
+
+`status` reports; it does not gate on what it reports. The exit code says whether the report could be made, and the verdict is in the text.
+
+| Exit code | Condition | A line of the output |
+|---|---|---|
+| `0` | The project is not set up. | ``Not protected. Run `secretless-ai init` to install hooks.`` |
+| `0` | The project was set up with `secretless-ai init`. | `Protected (3 observations need attention)` |
+| `0` | `secretless-ai status --json` in a project that is not set up. | `"verdict": "not-protected"` |
+| `1` | The directory given does not exist. | `Directory not found: <path>` |
+| `1` | The configuration names a backend this version does not implement. The rest of the report is still printed. | `secret store not read: backend nosuch is not supported by this version; every secret command refuses it` |
+| `2` | A flag `status` does not have, here `--jsno`. | `Unknown option: --jsno (did you mean --json?)` |
+
+A project that is not set up and holds a credential in a source file also exited 0, with the observation `1 credential detected in project files` above the same `Not protected` verdict. To gate on the verdict, read `summary.verdict` from `secretless-ai status --json`; to gate on credentials, run `secretless-ai scan`.
+
+## `secretless-ai doctor`
+
+| Exit code | Condition | A line of the output |
+|---|---|---|
+| `0` | No known key is in the environment or a shell profile, and nothing is stored. | `No keys stored yet. Store one: npx secretless-ai secret set NAME` |
+| `0` | No known key is in the environment or a shell profile, and the store holds a secret. | `No API keys found in the environment or in shell profiles. The secret store (local backend) holds 1 secret. List them: npx secretless-ai secret list` |
+| `0` | Every known key a profile exports is in the profile every shell reads. | `HEALTHY: All keys correctly configured for subprocess access.` |
+| `0` | `secretless-ai doctor --fix` copied an export line to the profile every shell reads. | `Auto-fix applied:` |
+| `0` | A git credential file holds a credential in plain text. It is a warning and does not set the code. | `[WARN] ~/.git-credentials holds 1 plaintext credential line (line 1) for git.example.com` |
+| `0` | A profile exists and could not be read, so it was not checked. | `Not checked: ~/.zshenv (EACCES). Export lines in these files were not read.` |
+| `1` | A profile read only by interactive shells exports a known key, and the environment does not hold it. | `BROKEN: Keys are not available to subprocesses.` |
+| `1` | The same profile exports the key, and the environment holds it too. | `DEGRADED: Keys work in your terminal but may fail in subprocesses.` |
+| `1` | A profile holds a secret in plain text under a name that is not a known key. `--fix` does not change this, and exited 1 as well. | `DEGRADED: A shell profile holds a secret in plain text.` |
+| `1` | No key was found, and the configuration names a backend this version does not implement, so the store was not read. | `No API keys found in the environment or in shell profiles. Stored secrets not read: backend nosuch is not supported by this version. Fix: npx secretless-ai backend set local` |
+| `2` | A flag `doctor` does not have, here `--fixx`. | `Unknown option: --fixx (did you mean --fix?)` |
+| `2` | An argument, here the word `now`. `doctor` takes none. | `` `doctor` takes no argument; leave the argument out: now `` |
+
+Exit 0 is not a statement about git credentials or about a profile that could not be read: both are reported in the text only. [Run doctor](use-cases/run-doctor.md) shows the whole output of each state.
+
+## `secretless-ai init`
+
+`init` exits 0 when every AI tool it detected was set up, and 1 when it leaves a tool not configured or a part of the set-up not in force. In an empty folder it sets up Claude Code and exits 0, ending on the line that names the next command; a `secretless-ai status` run after it exits 0 too.
+
+| Exit code | Condition | A line of the output |
+|---|---|---|
+| `0` | Every detected tool was set up. With no tool detected, here an empty folder, that is Claude Code. | `Next: npx secretless-ai status` |
+| `0` | A second run in the same project, with nothing left to change. | `Already up to date. No files changed.` |
+| `1` | A tool was left not configured because `init` refused the path of its instruction file, here a `.windsurfrules` that is a symbolic link. The other detected tools were still set up. | `Not configured: Windsurf` |
+| `1` | `.claude/settings.json` could not be merged into: it held a comment, or its top level was a list and not an object. Claude Code was left not configured. | `Could not update .claude/settings.json` |
+| `1` | `.secretless-rules.yaml` holds lines this version does not read, so part of the rules is not in force. | `Warning: .secretless-rules.yaml has 2 lines this build does not read` |
+| `1` | The directory given does not exist. Nothing was written. | `Directory not found: <path>` |
+| `1` | The path given is a file. Nothing was written. | `Not a directory: <path>` |
+| `2` | A flag `init` does not have, here `--ci`. | `Unknown option: --ci` |
+| `2` | Two directories given, here `a` and `b`. | `` `init` takes one project directory, but 2 were given; give one, or none for the current directory: a, b `` |
+
+A run that exits 1 does not print the `Next:` line. It prints the cause with a `Verify:` and a `Fix:` line under it. [init exited 1 and named a path it refused](use-cases/init-refused-path.md) and [Troubleshooting](troubleshooting.md#init-exits-1-and-says-it-could-not-update-claudesettingsjson) show those runs whole.
+
+Not confirmed by a run: the source also returns 1 when the directory is a symbolic link whose target is missing, when the path lies under a file, when `.claude/settings.json` cannot be opened, and when the rules file is refused as a whole.
+
+## `secretless-ai run`
+
+`run` reads the stored secrets and starts one command with them in its environment. Whose exit code the caller receives depends on whether that command was started:
+
+- **The command was started and ended by itself.** The caller receives the command's own exit code, unchanged. `secretless-ai run --only DEMO_WORD -- sh -c 'exit 7'` exited 7, and the same command with `exit 0`, `exit 1`, `exit 2` and `exit 3` in place of `exit 7` exited 0, 1, 2 and 3.
+- **The command was not started.** The caller receives the code of `run` itself: 1 or 2, as in the table.
+- **The command was started and a signal ended it.** It has no exit code to hand on, and the caller receives 1.
+
+| Exit code | Condition | A line of the output |
+|---|---|---|
+| the command's own | The command was started with the named secret and exited. | none from `run`; only what the command prints |
+| the command's own | The store holds nothing and `--only` was not given. The command is started all the same. | ``secretless: No secrets found. Use `secretless-ai secret set <NAME>` to store secrets.`` |
+| `1` | A name given to `--only` is not in the store. The command was not started. | `Error: Requested secret not found in the store: NO_SUCH_NAME` |
+| `1` | The stored value is on the command line of the command. The command was not started. | `secretless: DEMO_WORD is on echo's command line. The command was not run.` |
+| `1` | The command could not be started, here a program that does not exist. | `secretless: Failed to start no-such-program-here.` |
+| `1` | `--profile` names a profile that is not defined. The command was not started. | `Error: Profile "nosuch", named by --profile, is not defined in ~/.secretless-ai/config.json. No profile is defined. Nothing was read or written.` |
+| `1` | The command was started and ended by a signal, here `SIGTERM` that it sent to itself. | none from `run` |
+| `2` | No `--`, or no command after it. | `Usage: secretless-ai run [--only KEY1,KEY2] [--allow-argv] -- <command> [args...]` |
+| `2` | A flag `run` does not have before the `--`, here `--onyl`. | `Unknown option: --onyl (did you mean --only <value>?)` |
+
+A code of 1 or 2 can therefore come from `run` or from the command. When `run` produced it, a line on standard error says so: it starts with `secretless:`, `Error:`, `Usage:` or `Unknown option:`. The one case with no such line is a command ended by a signal.
+
+Not confirmed by a run: the source also returns 1, without starting the command, when the backend returns no secret although the store lists entries, and when a stored name or value holds a NUL byte.
+
+## `secretless-ai import`
+
+`import` is on this page because exit 0 does not always mean that something was stored.
+
+| Exit code | Condition | A line of the output |
+|---|---|---|
+| `0` | The `KEY=value` lines of the file were stored. | `Imported 1 secret(s) from .env:` |
+| `0` | The file holds no `KEY=value` line. Nothing was stored. | `No secrets found in file.` |
+| `0` | `secretless-ai import --detect` found a `.env` file in the current directory and stored its lines. | `Total: 1 secret(s) imported.` |
+| `0` | `secretless-ai import --detect` found no `.env` file. Nothing was stored. | `No .env files found in current directory.` |
+| `1` | The file given does not exist. | `File not found: .env` |
+| `1` | The store could not be used, here because the configuration names a backend this version does not implement. | `Error: Backend "nosuch" is not supported by secretless-ai 0.23.1.` |
+| `2` | No file and no `--detect`. | `Usage: secretless-ai import <file> or secretless-ai import --detect` |
+| `2` | `--force` given with a `.env` file. It applies to an encrypted bundle only. | `A .env import already replaces names that exist. Nothing was imported.` |
+
+## A step that gates on these codes
+
+```bash
+secretless-ai scan
+case $? in
+  0) echo "clean: every file the scan set out to read was read" ;;
+  1) echo "a credential was found, or the scan did not read everything" ;;
+  *) echo "the scan did not run: the command line was refused" ;;
+esac
+```
+
+For a first set-up in CI, `secretless-ai init` and then `secretless-ai status` both exit 0 where every detected tool could be set up, as in an empty folder. `secretless-ai verify` exits 1 there until an API key variable is set in the job's environment, so do not gate a new project on it without one.
