@@ -78,7 +78,7 @@ $SL status .        # "Not protected" verdict; every ⚠ row ends in a → comma
 $SL init .          # Configured: Claude Code; Created: hooks + settings.json (147 deny patterns) + CLAUDE.md; no Modified: section
 $SL scan .          # 1 credential found: HIGH Anthropic API Key, config.js:1, value REDACTED in preview; exit 1
 $SL status .        # verdict flips to "Protected (...)"
-$SL verify .        # scope disclosure line + PASS/WARN with next steps
+$SL verify .        # scope disclosure line + PASS/WARN with next steps; exit 1 on "WARN No API keys found in env vars." (a shell with no known API key variable set), 0 with one set
 ```
 
 Fail if any command crashes, prints a stack trace, or the verdict does not
@@ -88,8 +88,10 @@ flip after `init`.
 
 ```bash
 $SL scan . --json | python3 -m json.tool >/dev/null && echo scan-json-ok
+#   scan itself: exit 1, for the planted key; the shell reports python's exit, so the echo still runs
 $SL scan . --format sarif | python3 -c "import sys,json; d=json.load(sys.stdin); \
   assert d['version']=='2.1.0'; print('sarif results:', len(d['runs'][0]['results']))"
+#   scan itself: exit 1 here too
 $SL status --json . | python3 -m json.tool >/dev/null && echo status-json-ok
 $SL status --json . | python3 -c "import sys,json; d=json.load(sys.stdin); \
   assert d['tool']=='secretless-ai'; \
@@ -300,10 +302,11 @@ $SL hook status                     # "Pre-commit hook: not installed" + install
 $SL hook install                    # "Pre-commit hook installed."; .git/hooks/pre-commit exists
 grep scan-staged .git/hooks/pre-commit  # this build's node and dist/cli.js paths, quoted; never a bare `npx secretless-ai`
 echo "const s = \"$PLANT\";" > staged.js && git add staged.js
-$SL scan-staged; echo "exit=$?"     # finds the planted credential, "Remove the secrets and try again.", non-zero exit
+$SL scan-staged; echo "exit=$?"     # finds the planted credential, "Remove the secrets and try again.", exit 1
 git rm --cached staged.js -q && rm staged.js
-$SL diff main 2>&1 | head -3        # in a repo with no secretless-managed changes: clean/empty audit
-cd / && $SL diff 2>&1 | head -3     # outside a repo: friendly "Not a git repository" + git init hint, no stack trace
+$SL diff main 2>&1 | head -3        # $TMP has no commit yet: "This repository has no commits yet, so there is no main to compare against." and a Fix: line; diff itself ends with exit 2, which head hides
+                                    # in a repo with a commit and no secretless-managed changes: clean/empty audit
+cd / && $SL diff 2>&1 | head -3     # outside a repo: friendly "Not a git repository" + git init hint, no stack trace; diff itself ends with exit 2, which head hides
 ```
 
 ---
@@ -384,11 +387,14 @@ exercise it manually when the diff touches `src/broker/`.
 
 ## 9. Usage surfaces: no dead ends (1 min)
 
-Each bare command must print usage/help with a runnable next step and exit
-cleanly (no stack traces, no silent exits):
+Each bare command must print usage/help with a runnable next step and no
+stack trace, and none may exit in silence. `rules` says whether the directory
+has a rules file, names the command that creates one, and exits 0; the other
+four need a subcommand or an argument, print their usage and exit 2:
 
 ```bash
-for c in rules scope vault ignore secret; do $SL $c; done
+$SL rules                # "No .secretless-rules.yaml found in this directory." + "Create one: npx secretless-ai rules init"; exit 0
+for c in scope vault ignore secret; do $SL $c; echo "exit=$?"; done   # usage for each; exit 2
 $SL feedback             # prints repo / issues / discussions links
 ```
 
