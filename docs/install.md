@@ -29,6 +29,8 @@ node dist/cli.js verify
 
 In a shell where no known API key variable is set, `node dist/cli.js verify` exits 1 and prints `WARN No API keys found in env vars.` That is expected before you store a key: the build works, and [step 2 of Getting started](getting-started.md#step-2-confirm-the-setup) says which line to read.
 
+To set Secretless up in a container, a CI job or a wrapper script, [Environment variables](environment-variables.md) lists every variable it reads and what each one changes.
+
 Next: [Getting started](getting-started.md) takes a project from `init` to a first command that receives a stored secret, one confirmed step at a time. [Troubleshooting](troubleshooting.md) covers a first-run message that page does not show, and the command that fixes it.
 
 ## Upgrade
