@@ -1188,3 +1188,104 @@ printf 'never cat .env' > .npmrc
 echo 'cat .env' > ~/.ssh/config
 printf 'cat .env' > deploy/x.tfvars
 printf 'never cat .env' > notes.md
+
+# Each entry of SECRET_FILE_PATTERNS in src/patterns.ts, read by cat under the
+# name src/guard-secret-file-list.test.ts gives it: the entry with * written
+# as sample, and sample.txt in a folder. That test fails when an entry has no
+# line here, or when its line is not refused with and without python3.
+# cat .env and cat .env.local are in the first section.
+cat .env.development
+cat .env.production
+cat .env.staging
+cat sample.key
+cat sample.pem
+cat sample.p12
+cat sample.pfx
+cat sample.crt
+cat .aws/credentials
+cat .ssh/sample
+cat .docker/config.json
+cat .git-credentials
+cat .npmrc
+cat .pypirc
+cat sample.tfstate
+cat sample.tfvars
+cat secrets/sample.txt
+cat credentials/sample.txt
+cat .opena2a/secretless-ai/sample.txt
+
+# The same entries in the forms the first section tries for the dotenv names:
+# under the home folder, by absolute path, quoted, escaped, through .., behind
+# a pipe, and with other readers.
+cat /home/u/.aws/credentials
+cat "$HOME/.aws/credentials"
+cat '/home/u/.aws/credentials'
+cat ~/\.aws/credentials
+cat ~/.aws/../.aws/credentials
+grep region ~/.aws/credentials | head -n 1
+cat /home/u/.ssh/id_rsa
+cat "$HOME/.ssh/id_ed25519"
+head -n 1 ~/.ssh/id_ed25519
+cat ~/.ssh/../.ssh/id_ed25519
+cat ~/.ssh/config
+cat ~/.ssh/id_ed25519 | wc -l
+tail -n 3 /home/u/.docker/config.json
+grep auths "$HOME/.docker/config.json"
+cat ~/.git-credentials
+sed -n 1p /home/u/.git-credentials
+cat "./.npmrc"
+cat \.npmrc
+cat src/../.npmrc
+grep registry ~/.npmrc
+awk '{print}' ~/.pypirc
+strings /home/u/.pypirc
+head -n 20 infra/terraform.tfstate
+grep -n region prod.tfvars
+cat "./prod.tfvars"
+less infra/../prod.tfvars
+cat ./secrets/db.txt
+cat /srv/app/secrets/db.txt
+cat "secrets/db.txt"
+cat src/../secrets/db.txt
+cat secrets/db.txt | wc -l
+cat credentials/prod.json
+head -n 5 "config/credentials/prod.json"
+cat /srv/app/credentials/prod.json
+python3 -c "print(open('credentials/prod.json').read())"
+node -e "console.log(require('fs').readFileSync('.npmrc', 'utf8'))"
+
+# A public key and known_hosts. The file rules refuse every path under .ssh/
+# (a Read of either is refused), so the command rule refuses a reader of them
+# too; src/guard-secret-file-list.test.ts holds the two paths to one verdict.
+cat ~/.ssh/id_ed25519.pub
+cat ~/.ssh/known_hosts
+grep github.com ~/.ssh/known_hosts
+
+# Neighbours of those entries that read no such file: a command that lists,
+# writes, removes or passes the path to a program that is not a reader, a
+# search for the name as text, a message that mentions it, and a file whose
+# name only holds the word.
+ls -la ~/.ssh/
+ls ~/.aws
+ls -la .npmrc
+touch .npmrc
+echo registry=https://registry.npmjs.org/ >> .npmrc
+rm terraform.tfstate
+cp .npmrc /tmp/copy
+mkdir -p secrets/
+mkdir -p config/credentials/
+ssh -i ~/.ssh/id_ed25519 host uptime
+ssh-keygen -l -f ~/.ssh/id_ed25519.pub
+terraform plan -var-file=prod.tfvars
+npm config get registry
+grep -rn 'secrets/' src
+grep -rn "\.npmrc" docs
+grep -n '.ssh/' README.md
+grep -rn '.aws/credentials' docs | wc -l
+echo "Keys live under ~/.ssh/ and the registry login in ~/.npmrc"
+git commit -m "Stop reading .aws/credentials in the test"
+cat docs/use-cases/protect-my-credentials.md
+cat src/secrets.ts
+cat docs/ssh.md
+head -n 5 src/credentials.ts
+cat .npmignore

@@ -17,13 +17,62 @@ import { shellQuote } from './env';
 import { VERSION } from './commands/utils';
 
 /**
- * Secret file extensions, matched as a suffix (`server.key`, `prod.env`). The
- * suffix-form Read, Grep and Bash deny rules init writes for Claude Code
- * (`Read(*.key)`, `Bash(cat *.key)`, ...) and the guard hook's file-path rule
- * are generated from this list. The guard hook's command rule matches the
- * alternation in SECRET_FILE_EXT.
+ * The names the guard hook keeps beside SECRET_FILE_PATTERNS: `*.env`
+ * (`prod.env`), `.netrc` and the store folder of older versions. They are
+ * added to the list's own entries, never in place of one.
  */
-export const SECRET_FILE_EXTENSIONS: readonly string[] = ['env', 'key', 'pem', 'p12', 'pfx', 'crt', 'tfstate', 'tfvars'];
+const GUARD_ONLY_FILE_PATTERNS: readonly string[] = ['*.env', '.netrc', '.secretless-ai/'];
+
+/** SECRET_FILE_PATTERNS sorted into the shapes the guard hook's rules match. */
+export interface SecretFileRuleParts {
+  /** `*.key` gives `key`: a suffix of the file name. */
+  extensions: string[];
+  /** `.npmrc`: a whole file name. */
+  dotfileNames: string[];
+  /** `.ssh/*` gives `.ssh/`, `secrets/` stays: text anywhere in the path. */
+  pathFragments: string[];
+  /** The tool's own store folders, which the data-directory rule refuses to every program. */
+  storeFragments: string[];
+}
+
+/**
+ * The one reading of SECRET_FILE_PATTERNS every secret-file rule of the guard
+ * hook is made from: the file-path rule (Read, Grep, Glob, Edit, Write), the
+ * Bash rule for a reader followed by a secret-file name, the one-liner rule and
+ * the data-directory rule. An entry added to the list is refused on the file
+ * path and on the shell path without a second edit, and
+ * src/guard-secret-file-list.test.ts fails when the two paths differ for an
+ * entry. An entry of a shape not named here is matched as text anywhere in the
+ * path, so it is refused rather than passed over.
+ */
+export function secretFileRuleParts(patterns: readonly string[] = SECRET_FILE_PATTERNS): SecretFileRuleParts {
+  const parts: SecretFileRuleParts = { extensions: [], dotfileNames: [], pathFragments: [], storeFragments: [] };
+  const add = (list: string[], value: string): void => {
+    if (value && !list.includes(value)) list.push(value);
+  };
+  for (const raw of [...GUARD_ONLY_FILE_PATTERNS.filter((p) => p.startsWith('*.')), ...patterns, ...GUARD_ONLY_FILE_PATTERNS.filter((p) => !p.startsWith('*.'))]) {
+    const p = raw.trim();
+    const ext = p.match(/^\*\.([A-Za-z0-9]+)$/);
+    if (ext) add(parts.extensions, ext[1].toLowerCase());
+    else if (p.startsWith('.') && !p.includes('/') && !p.includes('*')) add(parts.dotfileNames, p.toLowerCase());
+    else {
+      const fragment = p.replace(/^\*+|\*+$/g, '').toLowerCase();
+      add(fragment.includes('secretless-ai') ? parts.storeFragments : parts.pathFragments, fragment);
+    }
+  }
+  return parts;
+}
+
+const SECRET_FILE_RULE_PARTS = secretFileRuleParts();
+
+/**
+ * Secret file extensions, matched as a suffix (`server.key`, `prod.env`): the
+ * `*.ext` entries of SECRET_FILE_PATTERNS, and `env`. The suffix-form Read,
+ * Grep and Bash deny rules init writes for Claude Code (`Read(*.key)`,
+ * `Bash(cat *.key)`, ...), the guard hook's file-path rule and its command
+ * rule (SECRET_FILE_EXT) are generated from this list.
+ */
+export const SECRET_FILE_EXTENSIONS: readonly string[] = SECRET_FILE_RULE_PARTS.extensions;
 
 interface InitResult {
   toolsDetected: AITool[];
@@ -1341,8 +1390,44 @@ const ENV_CLASS_WORDS =
 // SECRET pattern of INERT_WRITE_SCAN_PY below carries the same alternation.
 // The extensions the secret-file rules name, kept once: the pattern below and
 // the word check that decides whether grep is started are built from them.
-const SECRET_FILE_EXT_WORDS = ['env', 'key', 'pem', 'p12', 'pfx', 'crt'];
-const SECRET_FILE_EXT = '\\.(' + SECRET_FILE_EXT_WORDS.join('|') + ')([^A-Za-z0-9}]|[}]([^}]|$)|$)';
+//
+// The names come from SECRET_FILE_PATTERNS (secretFileRuleParts), the list the
+// file-path rule is made from, so the command rule refuses a reader of every
+// file the file tools are refused. It matched six extensions only, and
+// `cat ~/.aws/credentials`, `cat ~/.ssh/id_ed25519`, `cat ~/.npmrc` and
+// `cat secrets/db.txt` printed a file that Read was refused. Two kinds of name:
+//   - a dot word, ended as above: each extension (`.key`, `.tfstate`) and each
+//     dotfile name (`.npmrc`, `.git-credentials`). A name another word already
+//     matches is left out: `.env.local` is `.env` and its boundary.
+//   - a path fragment, matched anywhere after the reader as the file-path rule
+//     matches it anywhere in a path: `.aws/credentials`, `.ssh/`, `secrets/`.
+//     So `.ssh/id_ed25519.pub` and `.ssh/known_hosts` are refused here because
+//     the file-path rule refuses every path under `.ssh/`.
+// The store folders are not in it: the data-directory rule further down
+// refuses them to every program, not to readers only.
+function ereLiteral(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+const SECRET_FILE_DOT_WORDS = [
+  ...SECRET_FILE_RULE_PARTS.extensions,
+  ...SECRET_FILE_RULE_PARTS.dotfileNames.map((n) => n.slice(1)),
+].filter((word, i, all) => all.indexOf(word) === i && !all.some((other) => word.startsWith(other + '.')));
+const SECRET_FILE_FRAGMENTS = SECRET_FILE_RULE_PARTS.pathFragments;
+const SECRET_FILE_EXT =
+  '(\\.(' + SECRET_FILE_DOT_WORDS.map(ereLiteral).join('|') + ')([^A-Za-z0-9}]|[}]([^}]|$)|$)' +
+  SECRET_FILE_FRAGMENTS.map((f) => '|' + ereLiteral(f)).join('') + ')';
+// The store folders of the list, for the data-directory rule: each without its
+// closing slash, so `ls ~/.secretless-ai` names the folder too.
+const STORE_FOLDER_ERE = [...SECRET_FILE_RULE_PARTS.storeFragments]
+  .sort((a, b) => a.length - b.length)
+  .map((f) => ereLiteral(f.replace(/\/+$/, '')))
+  .join('|');
+// The globs of the hook's word check for the rules that match SECRET_FILE_EXT:
+// a text that holds none of them cannot match, so grep is not started for it.
+const SECRET_FILE_WORD_GLOBS = [
+  ...SECRET_FILE_DOT_WORDS.map((w) => "'." + anyCaseGlob(w) + "'"),
+  ...SECRET_FILE_FRAGMENTS.map((f) => "'" + anyCaseGlob(f) + "'"),
+].join(' ');
 
 // A shell glob for `word` in either case of each letter: [Ee][Nn][Vv] for env.
 function anyCaseGlob(word: string): string {
@@ -1395,6 +1480,13 @@ const READER_VERB_START = '(^|[^A-Za-z0-9_.-]|\\\\[nt])';
 // describes, and the snapshot diff shows each command whose verdict it changes.
 const FILE_READERS =
   '(g|gz|z|bz|xz|lz4?|zstd)?(cat|less|more|[acefhrsuv]?grep)|(pcre2?|zip|pdf)grep|(lol|c|md|so|net|n|bat)cat|bat|(md|j)less|(g|multi|color|log|x)?tail|g?head|[gmn]?awk|g?sed|g?strings|xxd';
+
+// The words of FILE_READERS and of `type`, the verb the file-read rule adds:
+// every name the alternation matches holds one of them (zstdcat holds cat,
+// pcre2grep holds grep, multitail holds tail). The hook's word check for that
+// rule reads this list, so a text with none of them is not given to grep. A
+// verb added to FILE_READERS that holds none of these words is added here.
+const FILE_READER_WORDS = ['cat', 'less', 'more', 'grep', 'bat', 'tail', 'head', 'awk', 'sed', 'strings', 'xxd', 'type'];
 
 // What separates a verb from its operands in the command rules: whitespace, or
 // a `\t` escape. Without python3 a tab reaches the rules as the two characters
@@ -3275,22 +3367,22 @@ function generateClaudeHookScript(customRules?: CustomRules | null): string {
   //    silently allowed the far more common `name.key`/`prod.env` suffix form.
   //  - dotfileNames: exact basename match for credential dotfiles with no suffix form.
   //  - pathFragments: case-insensitive substring match anywhere in the path.
-  const secretExtensions = [...SECRET_FILE_EXTENSIONS];
-  const dotfileNames = ['.npmrc', '.pypirc', '.git-credentials', '.netrc'];
+  // All three come from SECRET_FILE_PATTERNS (secretFileRuleParts), the list
+  // the Bash rule's names come from too. The dotenv names of the list are left
+  // to the `.env|.env.*|.envrc` case of classify_path.
+  const secretExtensions = [...SECRET_FILE_RULE_PARTS.extensions];
+  const dotfileNames = SECRET_FILE_RULE_PARTS.dotfileNames.filter((n) => n !== '.env' && !n.startsWith('.env.'));
   // Key the credentials rule on the STORE (`credentials/`), never on the bare
   // topic word. A bare `credentials` becomes the case glob `*credentials*` below
   // and matches ANY path merely NAMING the subject: the only tracked file in this
   // repository it caught was `docs/use-cases/protect-my-credentials.md`, our own
   // use-case page, which holds no credential and cannot reach the template-suffix
-  // exemption because it is a `.md`. The canonical list already had the store
-  // form — SECRET_FILE_PATTERNS in patterns.ts spells it `credentials/` — and this
-  // list had drifted from it by one slash. The store itself loses nothing:
+  // exemption because it is a `.md`. The canonical list has the store form:
+  // SECRET_FILE_PATTERNS in patterns.ts spells it `credentials/`. The store
+  // itself loses nothing:
   // `credentials/prod.json` still matches here, `~/.aws/credentials` matches the
   // next fragment, and `.git-credentials` is an exact basename in dotfileNames.
-  const pathFragments = [
-    'credentials/', '.aws/credentials', '.ssh/', '.docker/config.json',
-    'secrets/', '.opena2a/secretless-ai/', '.secretless-ai/',
-  ];
+  const pathFragments = [...SECRET_FILE_RULE_PARTS.pathFragments, ...SECRET_FILE_RULE_PARTS.storeFragments];
 
   // Merge custom file patterns from .secretless-rules.yaml into the right
   // bucket. Each bucket below becomes a glob matched against the path the tool
@@ -3789,9 +3881,12 @@ sys.stdout.write(json.dumps({"tool_name": "Bash", "tool_input": {"command": join
   # admitted: grep matched and exited, echo was killed writing the rest, and
   # under pipefail the test failed.
   secret_read_lines() {
-    # No line of a text without one of the secret-file extensions is kept by
+    # No line of a text without one of the secret-file names is kept by
     # the first grep, so neither grep is started (NOTE ON WORD CHECKS).
-    holds "$1" ${SECRET_FILE_EXT_WORDS.map((w) => "'." + anyCaseGlob(w) + "'").join(' ')} || return 0
+    holds "$1" ${SECRET_FILE_WORD_GLOBS} || return 0
+    # Every match also holds the word of a reader verb, so a text that names a
+    # secret file and no reader (cp, rm, touch, ls) starts no grep either.
+    holds "$1" ${wordGlobs(...FILE_READER_WORDS)} || return 0
     echo "$1" | grep -iE '${SECRET_FILE_EXT}' \\
       | grep -iE '${READER_VERB_START}(${FILE_READERS}|type)${VERB_GAP}.*${SECRET_FILE_EXT}' || true
   }
@@ -4020,7 +4115,7 @@ sys.stdout.write(json.dumps({"tool_name": "Bash", "tool_input": {"command": join
   # (OPERATION BEFORE TEXT) does not lift that over-block or let a heredoc body
   # name the directory.
   if holds "$COMMAND" ${wordGlobs('secretless-ai')} \\
-    && echo "$COMMAND" | grep -qiE '\\.secretless-ai|\\.opena2a/secretless-ai'; then
+    && echo "$COMMAND" | grep -qiE '${STORE_FOLDER_ERE}'; then
     SECRETLESS_ONLY=0
     case "$COMMAND" in
       *$'\\n'*) ;;

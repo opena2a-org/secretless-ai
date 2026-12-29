@@ -117,7 +117,7 @@ The `Resolved` block holds the four lines `verify` prints first; `status --json`
 The `init` command did three things:
 
 1. **Detected** which AI tools the project uses, from their files and directories in it (`.claude/` and `.cursor/` here)
-2. **Added** deny rules and the guard hook for Claude Code, which deny its tool calls that would read credential files such as `.env`, `*.key` and `*.pem` or expose secrets, and an output check that warns after a Bash command prints a credential
+2. **Added** deny rules and the guard hook for Claude Code, which deny its tool calls that would read credential files such as `.env`, `*.key`, `*.pem`, `.aws/credentials`, `.npmrc` and the files under `.ssh/` or expose secrets, by one list of names whether the assistant opens the file with a file tool or reads it with a Bash command such as `cat`, and an output check that warns after a Bash command prints a credential
 3. **Wrote** instructions for each tool it configured: `CLAUDE.md` for Claude Code and `.cursor/rules/secretless.mdc` for Cursor
 
 In a project that already has a `.cursorrules` file or a single-file `.clinerules`, `init` appends the instructions to that file; it never creates either one.

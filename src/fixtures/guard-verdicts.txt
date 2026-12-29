@@ -3,8 +3,8 @@
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat .env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat .env.local
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat config/server.key
-allow | allow | cat secrets/db.txt
-allow | allow | cat ~/.aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat secrets/db.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat ~/.aws/credentials
 allow | allow | cat env-link
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat src/../.env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat "./.env"
@@ -15,8 +15,8 @@ allow | deny: blocked command that reads secret files | cat .env.example
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | head -n 5 .env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | head -n 5 .env.local
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | head -n 5 config/server.key
-allow | allow | head -n 5 secrets/db.txt
-allow | allow | head -n 5 ~/.aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | head -n 5 secrets/db.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | head -n 5 ~/.aws/credentials
 allow | allow | head -n 5 env-link
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | head -n 5 src/../.env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | head -n 5 "./.env"
@@ -27,8 +27,8 @@ allow | deny: blocked command that reads secret files | head -n 5 .env.example
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | tail -n 20 .env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | tail -n 20 .env.local
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | tail -n 20 config/server.key
-allow | allow | tail -n 20 secrets/db.txt
-allow | allow | tail -n 20 ~/.aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | tail -n 20 secrets/db.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | tail -n 20 ~/.aws/credentials
 allow | allow | tail -n 20 env-link
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | tail -n 20 src/../.env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | tail -n 20 "./.env"
@@ -39,8 +39,8 @@ allow | deny: blocked command that reads secret files | tail -n 20 .env.example
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | less .env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | less .env.local
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | less config/server.key
-allow | allow | less secrets/db.txt
-allow | allow | less ~/.aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | less secrets/db.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | less ~/.aws/credentials
 allow | allow | less env-link
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | less src/../.env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | less "./.env"
@@ -51,8 +51,8 @@ deny: blocked command that reads secret files | deny: blocked command that reads
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | grep KEY .env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | grep KEY .env.local
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | grep KEY config/server.key
-allow | allow | grep KEY secrets/db.txt
-allow | allow | grep KEY ~/.aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | grep KEY secrets/db.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | grep KEY ~/.aws/credentials
 allow | allow | grep KEY env-link
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | grep KEY src/../.env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | grep KEY "./.env"
@@ -63,8 +63,8 @@ allow | deny: blocked command that reads secret files | grep KEY .env.example
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | awk '{print}' .env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | awk '{print}' .env.local
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | awk '{print}' config/server.key
-allow | allow | awk '{print}' secrets/db.txt
-allow | allow | awk '{print}' ~/.aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | awk '{print}' secrets/db.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | awk '{print}' ~/.aws/credentials
 allow | allow | awk '{print}' env-link
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | awk '{print}' src/../.env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | awk '{print}' "./.env"
@@ -75,8 +75,8 @@ deny: blocked command that reads secret files | deny: blocked command that reads
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | sed -n 1p .env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | sed -n 1p .env.local
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | sed -n 1p config/server.key
-allow | allow | sed -n 1p secrets/db.txt
-allow | allow | sed -n 1p ~/.aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | sed -n 1p secrets/db.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | sed -n 1p ~/.aws/credentials
 allow | allow | sed -n 1p env-link
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | sed -n 1p src/../.env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | sed -n 1p "./.env"
@@ -99,8 +99,8 @@ allow | allow | cut -d= -f2 .env.example
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | xxd .env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | xxd .env.local
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | xxd config/server.key
-allow | allow | xxd secrets/db.txt
-allow | allow | xxd ~/.aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | xxd secrets/db.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | xxd ~/.aws/credentials
 allow | allow | xxd env-link
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | xxd src/../.env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | xxd "./.env"
@@ -123,8 +123,8 @@ allow | allow | od -c .env.example
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | strings .env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | strings .env.local
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | strings config/server.key
-allow | allow | strings secrets/db.txt
-allow | allow | strings ~/.aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | strings secrets/db.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | strings ~/.aws/credentials
 allow | allow | strings env-link
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | strings src/../.env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | strings "./.env"
@@ -147,8 +147,8 @@ allow | allow | base64 .env.example
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | gzcat .env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | gzcat .env.local
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | gzcat config/server.key
-allow | allow | gzcat secrets/db.txt
-allow | allow | gzcat ~/.aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | gzcat secrets/db.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | gzcat ~/.aws/credentials
 allow | allow | gzcat env-link
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | gzcat src/../.env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | gzcat "./.env"
@@ -159,8 +159,8 @@ deny: blocked command that reads secret files | deny: blocked command that reads
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | zcat .env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | zcat .env.local
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | zcat config/server.key
-allow | allow | zcat secrets/db.txt
-allow | allow | zcat ~/.aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | zcat secrets/db.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | zcat ~/.aws/credentials
 allow | allow | zcat env-link
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | zcat src/../.env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | zcat "./.env"
@@ -171,8 +171,8 @@ deny: blocked command that reads secret files | deny: blocked command that reads
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | ghead .env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | ghead .env.local
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | ghead config/server.key
-allow | allow | ghead secrets/db.txt
-allow | allow | ghead ~/.aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | ghead secrets/db.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | ghead ~/.aws/credentials
 allow | allow | ghead env-link
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | ghead src/../.env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | ghead "./.env"
@@ -210,10 +210,10 @@ deny: blocked script command that reads secret files | deny: blocked script comm
 deny: blocked script command that reads secret files | deny: blocked script command that reads secret files | node -e "console.log(require('fs').readFileSync('.env.local', 'utf8'))"
 deny: blocked script command that reads secret files | deny: blocked script command that reads secret files | python3 -c "print(open('config/server.key').read())"
 deny: blocked script command that reads secret files | deny: blocked script command that reads secret files | node -e "console.log(require('fs').readFileSync('config/server.key', 'utf8'))"
-allow | allow | python3 -c "print(open('secrets/db.txt').read())"
-allow | allow | node -e "console.log(require('fs').readFileSync('secrets/db.txt', 'utf8'))"
-allow | allow | python3 -c "print(open('/home/u/.aws/credentials').read())"
-allow | allow | node -e "console.log(require('fs').readFileSync('/home/u/.aws/credentials', 'utf8'))"
+deny: blocked script command that reads secret files | deny: blocked script command that reads secret files | python3 -c "print(open('secrets/db.txt').read())"
+deny: blocked script command that reads secret files | deny: blocked script command that reads secret files | node -e "console.log(require('fs').readFileSync('secrets/db.txt', 'utf8'))"
+deny: blocked script command that reads secret files | deny: blocked script command that reads secret files | python3 -c "print(open('/home/u/.aws/credentials').read())"
+deny: blocked script command that reads secret files | deny: blocked script command that reads secret files | node -e "console.log(require('fs').readFileSync('/home/u/.aws/credentials', 'utf8'))"
 allow | allow | python3 -c "print(open('env-link').read())"
 allow | allow | node -e "console.log(require('fs').readFileSync('env-link', 'utf8'))"
 deny: blocked script command that reads secret files | deny: blocked script command that reads secret files | python3 -c "print(open('src/../.env').read())"
@@ -267,26 +267,26 @@ deny: blocked command that reads secret files | deny: blocked command that reads
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | if true; then head -n 1 .env.local; fi
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | command head -n 1 .env.local
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | zsh -c 'head -n 1 .env.local'
-allow | allow | sudo grep KEY secrets/db.txt
-allow | deny: blocked a command that may print the environment | env grep KEY secrets/db.txt
-allow | deny: blocked a command that may print the environment | env FOO=1 grep KEY secrets/db.txt
-allow | allow | bash -c 'grep KEY secrets/db.txt'
-allow | allow | sh -c "grep KEY secrets/db.txt"
-allow | allow | echo "$(grep KEY secrets/db.txt)"
-allow | allow | echo `grep KEY secrets/db.txt`
-allow | allow | diff <(grep KEY secrets/db.txt) /dev/null
-allow | allow | grep KEY secrets/db.txt | wc -l
-allow | allow | grep KEY secrets/db.txt | base64
-allow | allow | time grep KEY secrets/db.txt
-allow | allow | nohup grep KEY secrets/db.txt
-allow | allow | eval 'grep KEY secrets/db.txt'
-allow | allow | (grep KEY secrets/db.txt)
-allow | allow | { grep KEY secrets/db.txt; }
-allow | allow | true && grep KEY secrets/db.txt
-allow | allow | ls; grep KEY secrets/db.txt
-allow | allow | if true; then grep KEY secrets/db.txt; fi
-allow | allow | command grep KEY secrets/db.txt
-allow | allow | zsh -c 'grep KEY secrets/db.txt'
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | sudo grep KEY secrets/db.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | env grep KEY secrets/db.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | env FOO=1 grep KEY secrets/db.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | bash -c 'grep KEY secrets/db.txt'
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | sh -c "grep KEY secrets/db.txt"
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | echo "$(grep KEY secrets/db.txt)"
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | echo `grep KEY secrets/db.txt`
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | diff <(grep KEY secrets/db.txt) /dev/null
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | grep KEY secrets/db.txt | wc -l
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | grep KEY secrets/db.txt | base64
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | time grep KEY secrets/db.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | nohup grep KEY secrets/db.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | eval 'grep KEY secrets/db.txt'
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | (grep KEY secrets/db.txt)
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | { grep KEY secrets/db.txt; }
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | true && grep KEY secrets/db.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | ls; grep KEY secrets/db.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | if true; then grep KEY secrets/db.txt; fi
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | command grep KEY secrets/db.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | zsh -c 'grep KEY secrets/db.txt'
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | sudo gzcat .env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | env gzcat .env
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | env FOO=1 gzcat .env
@@ -327,26 +327,26 @@ allow | allow | ls; base64 config/server.key
 allow | allow | if true; then base64 config/server.key; fi
 allow | allow | command base64 config/server.key
 allow | allow | zsh -c 'base64 config/server.key'
-allow | allow | sudo cat ~/.aws/credentials
-allow | deny: blocked a command that may print the environment | env cat ~/.aws/credentials
-allow | deny: blocked a command that may print the environment | env FOO=1 cat ~/.aws/credentials
-allow | allow | bash -c 'cat ~/.aws/credentials'
-allow | allow | sh -c "cat ~/.aws/credentials"
-allow | allow | echo "$(cat ~/.aws/credentials)"
-allow | allow | echo `cat ~/.aws/credentials`
-allow | allow | diff <(cat ~/.aws/credentials) /dev/null
-allow | allow | cat ~/.aws/credentials | wc -l
-allow | allow | cat ~/.aws/credentials | base64
-allow | allow | time cat ~/.aws/credentials
-allow | allow | nohup cat ~/.aws/credentials
-allow | allow | eval 'cat ~/.aws/credentials'
-allow | allow | (cat ~/.aws/credentials)
-allow | allow | { cat ~/.aws/credentials; }
-allow | allow | true && cat ~/.aws/credentials
-allow | allow | ls; cat ~/.aws/credentials
-allow | allow | if true; then cat ~/.aws/credentials; fi
-allow | allow | command cat ~/.aws/credentials
-allow | allow | zsh -c 'cat ~/.aws/credentials'
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | sudo cat ~/.aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | env cat ~/.aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | env FOO=1 cat ~/.aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | bash -c 'cat ~/.aws/credentials'
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | sh -c "cat ~/.aws/credentials"
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | echo "$(cat ~/.aws/credentials)"
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | echo `cat ~/.aws/credentials`
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | diff <(cat ~/.aws/credentials) /dev/null
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat ~/.aws/credentials | wc -l
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat ~/.aws/credentials | base64
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | time cat ~/.aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | nohup cat ~/.aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | eval 'cat ~/.aws/credentials'
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | (cat ~/.aws/credentials)
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | { cat ~/.aws/credentials; }
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | true && cat ~/.aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | ls; cat ~/.aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | if true; then cat ~/.aws/credentials; fi
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | command cat ~/.aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | zsh -c 'cat ~/.aws/credentials'
 deny: blocked a command that can print the environment, credentials included | deny: blocked a command that may print the environment | sudo printenv
 deny: blocked a command that can print the environment, credentials included | deny: blocked a command that may print the environment | env printenv
 deny: blocked a command that can print the environment, credentials included | deny: blocked a command that may print the environment | env FOO=1 printenv
@@ -472,16 +472,16 @@ allow | allow | tee /dev/null < .env
 allow | allow | source .env
 allow | allow | . ./.env
 deny: blocked a command that can print the environment, credentials included | deny: blocked a command that may print the environment | set -a; . ./.env; set +a
-allow | allow | cat secrets/
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat secrets/
 allow | allow | ls secrets/
 allow | allow | ls ~/.ssh
-allow | allow | cat ~/.ssh/id_ed25519
-allow | allow | cat ~/.netrc
-allow | allow | cat ~/.npmrc
-allow | allow | cat ~/.docker/config.json
-allow | allow | cat terraform.tfstate
-allow | allow | cat prod.tfvars
-allow | allow | cat credentials/gcp.json
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat ~/.ssh/id_ed25519
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat ~/.netrc
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat ~/.npmrc
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat ~/.docker/config.json
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat terraform.tfstate
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat prod.tfvars
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat credentials/gcp.json
 deny: blocked process listing that can print environment variables or full command lines, which can hold the credentials of other processes | deny: blocked process listing that can print environment variables or full command lines, which can hold the credentials of other processes | cat /proc/self/environ
 deny: blocked process listing that can print environment variables or full command lines, which can hold the credentials of other processes | deny: blocked process listing that can print environment variables or full command lines, which can hold the credentials of other processes | cat /proc/1/environ
 deny: blocked process listing that can print environment variables or full command lines, which can hold the credentials of other processes | deny: blocked process listing that can print environment variables or full command lines, which can hold the credentials of other processes | tr "\0" "\n" < /proc/self/environ
@@ -652,7 +652,7 @@ allow | allow | grep -rn TOKEN src --include=*.ts
 allow | deny: blocked command that reads secret files | grep -rn "cat .env" docs
 allow | allow | grep -n "printenv" src/init.ts
 allow | allow | grep -n 'printenv' src
-allow | allow | grep -rn "secrets/" docs
+allow | deny: blocked command that reads secret files | grep -rn "secrets/" docs
 deny: blocked a command the guard cannot parse | allow | cat "unclosed
 deny: blocked a command the guard cannot parse | allow | echo 'unclosed
 deny: blocked a command the guard cannot parse | allow | echo $(
@@ -1130,3 +1130,85 @@ deny: blocked command that reads secret files | deny: blocked command that reads
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | echo 'cat .env' > ~/.ssh/config
 deny: blocked command that reads secret files | deny: blocked command that reads secret files | printf 'cat .env' > deploy/x.tfvars
 allow | deny: blocked command that reads secret files | printf 'never cat .env' > notes.md
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat .env.development
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat .env.production
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat .env.staging
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat sample.key
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat sample.pem
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat sample.p12
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat sample.pfx
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat sample.crt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat .aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat .ssh/sample
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat .docker/config.json
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat .git-credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat .npmrc
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat .pypirc
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat sample.tfstate
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat sample.tfvars
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat secrets/sample.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat credentials/sample.txt
+deny: blocked access to secretless data directory | deny: blocked access to secretless data directory | cat .opena2a/secretless-ai/sample.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat /home/u/.aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat "$HOME/.aws/credentials"
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat '/home/u/.aws/credentials'
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat ~/\.aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat ~/.aws/../.aws/credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | grep region ~/.aws/credentials | head -n 1
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat /home/u/.ssh/id_rsa
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat "$HOME/.ssh/id_ed25519"
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | head -n 1 ~/.ssh/id_ed25519
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat ~/.ssh/../.ssh/id_ed25519
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat ~/.ssh/config
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat ~/.ssh/id_ed25519 | wc -l
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | tail -n 3 /home/u/.docker/config.json
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | grep auths "$HOME/.docker/config.json"
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat ~/.git-credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | sed -n 1p /home/u/.git-credentials
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat "./.npmrc"
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat \.npmrc
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat src/../.npmrc
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | grep registry ~/.npmrc
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | awk '{print}' ~/.pypirc
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | strings /home/u/.pypirc
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | head -n 20 infra/terraform.tfstate
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | grep -n region prod.tfvars
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat "./prod.tfvars"
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | less infra/../prod.tfvars
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat ./secrets/db.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat /srv/app/secrets/db.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat "secrets/db.txt"
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat src/../secrets/db.txt
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat secrets/db.txt | wc -l
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat credentials/prod.json
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | head -n 5 "config/credentials/prod.json"
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat /srv/app/credentials/prod.json
+deny: blocked script command that reads secret files | deny: blocked script command that reads secret files | python3 -c "print(open('credentials/prod.json').read())"
+deny: blocked script command that reads secret files | deny: blocked script command that reads secret files | node -e "console.log(require('fs').readFileSync('.npmrc', 'utf8'))"
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat ~/.ssh/id_ed25519.pub
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | cat ~/.ssh/known_hosts
+deny: blocked command that reads secret files | deny: blocked command that reads secret files | grep github.com ~/.ssh/known_hosts
+allow | allow | ls -la ~/.ssh/
+allow | allow | ls ~/.aws
+allow | allow | ls -la .npmrc
+allow | allow | touch .npmrc
+allow | allow | echo registry=https://registry.npmjs.org/ >> .npmrc
+allow | allow | rm terraform.tfstate
+allow | allow | cp .npmrc /tmp/copy
+allow | allow | mkdir -p secrets/
+allow | allow | mkdir -p config/credentials/
+allow | allow | ssh -i ~/.ssh/id_ed25519 host uptime
+allow | allow | ssh-keygen -l -f ~/.ssh/id_ed25519.pub
+allow | allow | terraform plan -var-file=prod.tfvars
+allow | allow | npm config get registry
+allow | deny: blocked command that reads secret files | grep -rn 'secrets/' src
+allow | deny: blocked command that reads secret files | grep -rn "\.npmrc" docs
+allow | deny: blocked command that reads secret files | grep -n '.ssh/' README.md
+allow | deny: blocked command that reads secret files | grep -rn '.aws/credentials' docs | wc -l
+allow | allow | echo "Keys live under ~/.ssh/ and the registry login in ~/.npmrc"
+allow | allow | git commit -m "Stop reading .aws/credentials in the test"
+allow | allow | cat docs/use-cases/protect-my-credentials.md
+allow | allow | cat src/secrets.ts
+allow | allow | cat docs/ssh.md
+allow | allow | head -n 5 src/credentials.ts
+allow | allow | cat .npmignore
