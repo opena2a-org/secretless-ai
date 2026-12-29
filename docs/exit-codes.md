@@ -2,7 +2,7 @@
 
 A shell script, a CI job or a coding assistant decides its next step on the exit code of the command it ran. This page lists, for `secretless-ai scan`, `secretless-ai verify`, `secretless-ai status`, `secretless-ai doctor`, `secretless-ai init`, `secretless-ai run` and `secretless-ai import`, every exit code a run produced, the condition that produces it, and one line of the output that goes with it.
 
-[Scan coverage and exit codes](scanning.md) says why an incomplete scan fails, and [Commands](commands.md#exit-codes-and-scan-coverage) covers the commands this page leaves out.
+[Scan coverage and exit codes](scanning.md) says why an incomplete scan fails, and [Commands](commands.md#exit-codes-and-scan-coverage) names the codes of commands this page leaves out, such as `clean`, `protect-mcp` and `diff`.
 
 ## How each code was confirmed
 
@@ -17,7 +17,9 @@ What stands in for a credential on this page:
 - `<path>` in an output line stands for the absolute path the tool printed.
 - `nosuch` is a backend name no version implements, written to `~/.secretless-ai/config.json` in the temporary home directory.
 
-## What the three codes mean in every command
+## What the three codes mean
+
+In the commands on this page:
 
 | Exit code | Meaning |
 |---|---|
@@ -25,7 +27,7 @@ What stands in for a credential on this page:
 | `1` | The command ran and the answer is a failure: a credential was found, a part was not read, a check did not pass, or the work was not done. |
 | `2` | The command line was refused before anything ran. Nothing was read and nothing was changed. |
 
-Gate on `2` separately from `1`: it means the tool did not answer the question, not that the answer was bad. `secretless-ai run` is the one exception to this table, because it hands on the exit code of the command it starts. See [`secretless-ai run`](#secretless-ai-run).
+Gate on `2` separately from `1`: it means the tool did not answer the question, not that the answer was bad. `secretless-ai run` is the exception to this table, because it hands on the exit code of the command it starts. See [`secretless-ai run`](#secretless-ai-run).
 
 These were confirmed with the same runs:
 
@@ -152,7 +154,7 @@ Not confirmed by a run: the source also returns 1 when the directory is a symbol
 | `2` | No `--`, or no command after it. | `Usage: secretless-ai run [--only KEY1,KEY2] [--allow-argv] -- <command> [args...]` |
 | `2` | A flag `run` does not have before the `--`, here `--onyl`. | `Unknown option: --onyl (did you mean --only <value>?)` |
 
-A code of 1 or 2 can therefore come from `run` or from the command. When `run` produced it, a line on standard error says so: it starts with `secretless:`, `Error:`, `Usage:` or `Unknown option:`. The one case with no such line is a command ended by a signal.
+A code of 1 or 2 can therefore come from `run` or from the command. When `run` produced it, standard error carries the line of its row above, and `run` wrote nothing to standard output; the one such row with no line is a command ended by a signal. A line that starts with `secretless:` is not enough to tell by: with nothing stored, `run` printed the `No secrets found` line, started the command, and handed on its exit 1.
 
 Not confirmed by a run: the source also returns 1, without starting the command, when the backend returns no secret although the store lists entries, and when a stored name or value holds a NUL byte.
 
