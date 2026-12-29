@@ -127,7 +127,45 @@ The README states each of these rules, and an assistant keeps them:
 - `secret set NAME=VALUE` is never written, because the value lands in shell history. The tool stores such a value all the same, after a line that says shell history keeps it.
 - `secret list` prints names only. Values are never printed.
 
-[src/llm-instructions-commands.test.ts](src/llm-instructions-commands.test.ts) fails when a `secretless-ai` command or flag written on this page is one the built CLI does not have. [src/llm-instructions-walk.test.ts](src/llm-instructions-walk.test.ts) runs the commands in a fresh project and fails when one exits non-zero and the comment beside it does not state that exit and when it happens.
+### Every other command
+
+Each line says what the command does and whether an assistant may run it on its own. "Leave it to the user" means that the assistant names the command and the person decides and runs it in their own terminal. `npx secretless-ai <command> --help` prints the flags of each.
+
+An assistant may run these as written. The forms a line leaves to the user are not covered by that:
+
+- `npx secretless-ai doctor`: diagnoses shell profile issues and plaintext git credential files; names and line numbers are printed, never values. An assistant may run it. It exits 1 when a key in a shell profile does not reach subprocesses or a profile holds a secret in plain text. Leave `doctor --fix` to the user, because it changes a shell profile.
+- `npx secretless-ai clean --dry-run`: scans AI transcripts for credentials and reports them without redacting. An assistant may run it; when it finds one it reads the stored values to compare, so a keychain can ask the person to unlock it. It exits 1 when a transcript could not be read. Leave `clean` without `--dry-run` to the user, because it rewrites the transcripts.
+- `npx secretless-ai watch status`: says whether the watcher that monitors transcripts in real time is running, and which directories it covers. An assistant may run it. Leave `watch start`, `stop`, `install` and `uninstall` to the user: `install` starts a background process, on macOS also at each login.
+- `npx secretless-ai setup --check`: checks for missing required secrets of the project's manifest without prompting. An assistant may run it. It exits 1 when a required secret is missing or the project has no manifest. Leave `setup` without `--check` to the user, because it prompts for each value.
+- `npx secretless-ai rules`: lists the custom deny rules of the project. An assistant may run it, and `rules test` with a pattern. Leave `rules init` to the user, because it creates the rules file.
+- `npx secretless-ai hook status`: says whether the pre-commit secret scanner is installed. An assistant may run it. Leave `hook install` and `hook uninstall` to the user, because they change what each commit runs.
+- `npx secretless-ai scan-staged`: scans the files staged for commit, as the pre-commit hook does. An assistant may run it. It exits 2 when it is run outside a git repository, and exits 1 when it finds a credential or staged content was not scanned.
+- `npx secretless-ai scan-history`: scans shell history for credentials and masks what it prints of them. An assistant may run it. It exits 1 when it finds one.
+- `npx secretless-ai clean-history --dry-run`: counts the shell history files and lines that redacting credentials would change, and writes nothing. An assistant may run it. Leave `clean-history` without `--dry-run` to the user, because it rewrites shell history.
+- `npx secretless-ai mcp-status`: shows the MCP protection status. An assistant may run it.
+- `npx secretless-ai backend`: shows the secret storage backend in use. An assistant may run it. Leave `backend set` and `backend purge` to the user: they change where secrets are stored, and delete them.
+- `npx secretless-ai cache`: shows the status of the secret cache, which reduces OS auth prompts for the keychain and 1Password. An assistant may run it. Leave `cache ttl` and `cache clear` to the user, because they change how often those prompts appear.
+- `npx secretless-ai scope list`: lists the stored baselines of the permissions an agent uses. An assistant may run it. Leave `scope discover` and `scope check` to the user, because they use a stored credential to ask its provider, and `scope reset`, because it clears a baseline.
+- `npx secretless-ai broker status`: shows whether the credential broker daemon is running. An assistant may run it. Leave every other `broker` command to the user, `start`, `stop` and `connect` among them, because they decide what agents can reach.
+- `npx secretless-ai install status`: says whether the broker is installed as a login daemon (macOS). An assistant may run it. Leave `install` and `install uninstall` to the user, because they change what starts at login.
+- `npx secretless-ai vault list`: lists the credentials of the identity vault, metadata only. An assistant may run it. It exits 1 when the vault is not initialized. Leave the commands that change the vault to the user, such as `vault init`, `register`, `rotate` and `revoke`: `register` and `rotate` prompt for a value.
+- `npx secretless-ai telemetry status`: shows the usage telemetry setting and the one action that would change it. An assistant may run it. Leave `telemetry on` and `telemetry off` to the user, because the choice is theirs.
+- `npx secretless-ai diff`: shows how the files Secretless manages have changed against a git ref (default HEAD). An assistant may run it. It exits 2 when there is nothing to compare with: outside a git repository, or in one with no commits.
+- `npx secretless-ai feedback`: prints the links to star the project, file an issue or join the discussion. An assistant may run it.
+
+Leave these to the user:
+
+- `npx secretless-ai env`: outputs an export statement with the value of each stored secret, for a shell profile to read. An assistant never runs it; it uses `run --only NAME` instead. It exits 1 when an AI agent runtime is detected.
+- `npx secretless-ai export --out keys.secretless-bundle`: writes secrets to an encrypted bundle, to move them to another machine. Leave it to the user, because it asks twice for a passphrase at a prompt. It exits 1 when there is no terminal to ask on and no passphrase is set in the environment.
+- `npx secretless-ai migrate --from local --to vault`: migrates secrets between backends. Leave it to the user, because it copies every stored secret and changes the configured backend. It exits 1 when a backend cannot be reached, as with `vault` while `VAULT_ADDR` and `VAULT_TOKEN` are not set.
+- `npx secretless-ai git-credential install --host HOST --name NAME`: serves a stored token to git over HTTPS, instead of a plaintext credential file. Leave it to the user, because it changes the global git config. It exits 1 when git is not on the PATH.
+- `npx secretless-ai protect-mcp`: encrypts the secrets of MCP servers. Leave it to the user, because it moves the secrets to the configured backend and rewrites the MCP configs, those in the home directory included.
+- `npx secretless-ai mcp-unprotect`: restores the original MCP configs. Leave it to the user, because it puts the plaintext secrets back in them.
+- `npx secretless-ai ignore --pattern '*.golden.txt'`: appends a path or glob to the ignore file of the project, so the scanner skips what it matches and reports it as excluded. Leave it to the user, because a skipped file is not known to be clean.
+- `npx secretless-ai trust`: trusts the repository's own Secretless file, so the profile it names is followed. Leave it to the user, because it decides which store commands use. It exits 1 when the repository has no such file.
+- `npx secretless-ai warm --no-broker`: warms the biometric session (Touch ID on macOS). Leave it to the user, because it can ask for their fingerprint. Without `--no-broker` it also starts the broker daemon.
+
+[src/llm-instructions-commands.test.ts](src/llm-instructions-commands.test.ts) fails when a `secretless-ai` command or flag written on this page is one the built CLI does not have. [src/llm-instructions-walk.test.ts](src/llm-instructions-walk.test.ts) runs the commands in a fresh project and fails when one exits non-zero and the comment beside it does not state that exit and when it happens. [src/llm-instructions-coverage.test.ts](src/llm-instructions-coverage.test.ts) fails when the built CLI has a command this page does not name.
 
 ## Read next
 
