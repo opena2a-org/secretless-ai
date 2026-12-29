@@ -85,14 +85,14 @@ brew install opena2a-org/tap/secretless-ai
 
 ## Telemetry
 
-Secretless sends tier-1 usage data to the OpenA2A Registry: tool name (`secretless-ai`), version, command name (`scan`, `init`, etc.; a first argument that is not a command is sent as `unknown`), success, duration, platform, Node major version, and a stable per-machine `install_id`.
+Secretless sends tier-1 usage data to the OpenA2A Registry: tool name (`secretless-ai`), version, `event` type (`command` or `error`), command name (`scan`, `init`, etc.; a first argument that is not a command is sent as `unknown`), success, duration, platform, Node major version, and a stable per-machine `install_id`.
 
 An event holds no scanned secret, no file path, no env-var value, no rule content and no IP address field. Like any request, it reaches the Registry from your network address.
 
 - Policy: [opena2a.org/telemetry](https://opena2a.org/telemetry).
 - Status: `secretless-ai telemetry status`.
 - Disable per-invocation: `OPENA2A_TELEMETRY=off secretless-ai <anything>`.
-- `DO_NOT_TRACK=1` turns telemetry off for a run as `OPENA2A_TELEMETRY=off` does.
+- `DO_NOT_TRACK=1` also turns telemetry off for a run.
 - Disable persistently: `secretless-ai telemetry off`.
 - Audit every payload: `OPENA2A_TELEMETRY_DEBUG=print secretless-ai <anything>` echoes each event to stderr as JSON.
 
@@ -100,9 +100,9 @@ Never sent from CI or a test runner: nothing is sent while `CI`, a CI service's 
 
 A variable counts as unset when empty, `false` or `0` in any letter case, spaces ignored (`CI=false`, `CI=`).
 
-While telemetry is off (`OPENA2A_TELEMETRY=off`, `DO_NOT_TRACK=1`, `telemetry off`, CI or a test runner), Secretless writes no `install_id` to the setting file (`~/.config/opena2a/telemetry.json`, or `$XDG_CONFIG_HOME/opena2a/telemetry.json` when that variable is set), and removes one an earlier run stored there, keeping the stored on or off setting. The next run with telemetry on creates an `install_id` again.
+While telemetry is off (`OPENA2A_TELEMETRY=off`, `DO_NOT_TRACK=1`, `telemetry off`, CI or a test runner), Secretless writes no `install_id` to the setting file (`~/.config/opena2a/telemetry.json`, or `$XDG_CONFIG_HOME/opena2a/telemetry.json` with that variable set), and removes one an earlier run stored, keeping the stored on or off setting. The next run with telemetry on creates an `install_id` again.
 
-Fire-and-forget with a 2-second timeout. Telemetry never blocks Secretless.
+Fire-and-forget with a 2-second timeout; never blocks Secretless.
 
 ## What it does not cover
 
