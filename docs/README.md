@@ -14,7 +14,7 @@ The pages in this folder, in the order a new user reads them. Each line says wha
 
 - [Commands](commands.md): how do I run the scan command, protect MCP servers, triage findings, read exit codes and run Secretless through `opena2a-cli`?
 - [Scan coverage and exit codes](scanning.md): what does a scan open, which gaps fail a build, and how is a command line the tool cannot bind refused?
-- [Exit codes](exit-codes.md): which exit code does each of `scan`, `verify`, `status`, `doctor`, `init`, `run` and `import` return, under which condition, and with which line of output?
+- [Exit codes](exit-codes.md): which exit code does each command return, under which condition, and with which line of output?
 - [Store and use secrets](managing-secrets.md): how do I put a key in a storage backend, use it by name, record what it is for, move it to another machine, track it after an exposure, hand it to git and push it to a cloud secret store?
 
 ## How it works
