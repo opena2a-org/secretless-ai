@@ -1,6 +1,37 @@
 # Install
 
-Run Secretless with `npx`, install it from npm or Homebrew, or build it from source. One section says how to upgrade and what a project set up earlier needs after, one says what removing the package leaves behind, and the last says how to check what a release installed and when Secretless reads a value it stores.
+Run Secretless with `npx`, install it from npm or Homebrew, or build it from source. The first section says what works on macOS, Linux and Windows. One section says how to upgrade and what a project set up earlier needs after, one says what removing the package leaves behind, and the last says how to check what a release installed and when Secretless reads a value it stores.
+
+## Platform support
+
+What Secretless does on each system, read from the source at version 0.23.1. Each row names the file it was read from. "Not supported" means the code has no path for that system. "Not tested" means the code has a path and nothing in this repository shows it running there.
+
+| | macOS | Linux | Windows |
+|---|---|---|---|
+| Node.js (`engines` in `package.json`) | 20.19 or later | 20.19 or later | 20.19 or later, not tested |
+| OS keychain (`src/backends/factory.ts`) | macOS Keychain, through `/usr/bin/security` | Secret Service, through `secret-tool`, when `secret-tool` is on `PATH` | not supported |
+| Where secrets go with no OS keychain (`src/backends/factory.ts`) | Does not arise: the Keychain is taken to be there without a probe | With no `secret-tool` on `PATH`, the AES-256-GCM encrypted file | The encrypted file, not tested |
+| Shell profile the hook is offered in (`planShellHook` in `src/env.ts`) | `~/.zshenv`, whatever `SHELL` names | `~/.zshenv` when `SHELL` ends in `/zsh`, `~/.bashrc` otherwise | PowerShell and cmd: not supported. A bash that reads `.bashrc` in the home folder: not tested |
+| What `--from-clipboard` needs (`src/clipboard.ts`) | `pbpaste` and `pbcopy`, which ship with macOS | One of `xclip`, `xsel`, or `wl-paste` with `wl-copy` | `powershell.exe` on `PATH` with `Get-Clipboard`, not tested |
+| Claude Code guard hook (`src/init.ts`) | Runs | Runs | not tested |
+
+Nothing in this repository runs Secretless on Windows. The CI workflow (`.github/workflows/ci.yml`) runs the build and the tests on Ubuntu with Node.js 20 and 22, and no workflow runs them on macOS or Windows. The docs pages that name the system their outputs were captured on name macOS (`docs/exit-codes.md` is one). Some tests are skipped on Windows (`skipIf(process.platform === 'win32')`, as in `src/docs-install-commands.test.ts`). So each Windows entry the code has a path for is marked not tested.
+
+What stands behind each row:
+
+- **OS keychain.** The tests never start the real `security` or `secret-tool`: `vitest.config.ts` sets `SECRETLESS_OS_KEYCHAIN=off`, and the tests of the two backends run stand-in programs. What the real programs do is recorded as measurements in the comments of `src/backends/keychain-macos.ts` (macOS 26.6.2) and `src/backends/keychain-linux.ts` (libsecret 0.20.5 and 0.21.7 with gnome-keyring). On Windows `backend set keychain` exits 1 (`src/commands/backend.ts`), and the default store is the encrypted file. [Storage backends](use-cases/storage-backends.md) covers the backends and how to switch.
+- **When the keychain does not answer.** When a call to the keychain fails, Secretless does not move to the encrypted file by itself. On macOS a refused Keychain call is an error ([Over SSH on macOS](troubleshooting.md#over-ssh-on-macos)). On Linux the choice turns on whether `secret-tool` is on `PATH`, not on whether a Secret Service is running: with `secret-tool` and no service, or a locked keyring, `secret set` fails and the error names `secretless-ai backend set local`, the command that selects the encrypted file (`secretToolStoreError` in `src/backends/keychain-linux.ts`).
+- **Shell hook.** These two files are the only ones the code writes the hook to, and the hook line and what `env` prints are POSIX shell syntax (`eval "$(...)"`, `export NAME='value'`). No code reads the profile of fish, PowerShell or any other shell, so on macOS a bash user is offered `~/.zshenv`, and elsewhere a user of a shell other than zsh is offered `~/.bashrc`. `planShellHook` has no Windows branch: there it names `.bashrc` in the home folder unless `SHELL` ends in `/zsh`. In another shell, answer no (the default) or pass `--no-shell-hook`, and give a command a secret with `run --only`, which `secret set` names when the hook is declined. [The shell profile hook](use-cases/shell-profile-hook.md) covers the hook.
+- **`--from-clipboard`.** On Linux the first of `xclip`, `xsel` and `wl-paste` that exists is used, with `wl-paste` tried first when `WAYLAND_DISPLAY` is set. The message for a missing tool names the packages `wl-clipboard` and `xclip`, and the Windows one says `Get-Clipboard` needs Windows PowerShell 5.1 or later. With no tool, or no text in the clipboard, `secret set` stores nothing and exits 1. No test starts a real clipboard program: the tests put stand-ins named `pbpaste`, `pbcopy`, `xclip` and `xsel` on `PATH` (`src/clipboard.test.ts`, `src/commands/secret-set-input.test.ts`), and have none for `wl-paste` or `powershell.exe`.
+- **Guard hook.** `init` writes the same file on every system, with no check of the platform: `.claude/hooks/secretless-guard.sh`, a script that starts with `#!/bin/bash`, entered in `.claude/settings.json` as the command `"$CLAUDE_PROJECT_DIR"/.claude/hooks/secretless-guard.sh`. There is no PowerShell or cmd form of it. The script parses its input with `python3` when one is on `PATH` and falls back to `grep` without it. The tests run it with `bash` (`src/init.test.ts`, `src/guard-verdict-snapshot.test.ts`), on Ubuntu in CI, and its comments account for bash 3.2, the `/bin/bash` of macOS, and for bash 5. [Claude Code was blocked](use-cases/claude-code-blocked.md) shows it refusing a file read and a command.
+
+**WSL and containers.** The code detects neither. Its only test is `process.platform`, so each takes the Linux column where Node reports `linux`. Not tested in either. What follows from the rows above:
+
+- The keychain is chosen by `secret-tool` on `PATH` alone. An image without it uses the encrypted file. One with it and no Secret Service running gets the error above until you run `secretless-ai backend set local`.
+- The key of the encrypted file is derived from the home folder path and `USER` (`src/backends/local.ts`), so a store written under one home folder or user name is not readable under another.
+- `--from-clipboard` tries the Linux tools only. Under WSL it never starts `powershell.exe`.
+
+[Environment variables](environment-variables.md) lists `SECRETLESS_OS_KEYCHAIN`, `SHELL`, `WAYLAND_DISPLAY` and the others named here.
 
 ## npm
 
