@@ -3,36 +3,51 @@
 ## [Unreleased]
 
 **`secret list` requests no value from Vault, 1Password or Google Secret
-Manager, and on the macOS Keychain it counts the names that have no entry.**
-On those three backends the command fetched the value of every stored secret
-and printed the names, so a credential that may list and may not read could
-not list, and on Vault a single entry whose value was refused was left out
-with nothing said. The names now come from the
-store's own listing: `op item list`, the Secret Manager list of secrets, and
-the Vault metadata `LIST`. Vault goes on naming an entry after `secret rm`, so
-each listed name is confirmed by its metadata, which holds version numbers and
-timestamps, and a deleted entry is not printed; a token that may list and may
-not read `metadata` gets every name the `LIST` gives, deleted ones among them.
-An entry is now listed whether or not its value can be read, so these can
-appear where they did not: an entry whose value is refused, a Secret Manager
-secret with no version, a Vault entry with no `value` field. The printed form
-is unchanged, and a store that cannot be reached is still an error with exit
-1, never an empty list. Listing these three no longer puts values in the value cache. The
+Manager, says so, and counts the names it does not print.** On those three
+backends the command fetched the value of every stored secret and printed the
+names, so a credential that may list and may not read could not list, and on
+Vault a single entry whose value was refused was left out with nothing said.
+The names now come from the store's own listing: `op item list`, the Secret
+Manager list of secrets, and the Vault metadata `LIST`. An entry is now listed
+whether or not its value can be read, so these can appear where they did not:
+an entry whose value is refused, a Secret Manager secret with no version, a
+Vault entry with no `value` field. The printed form changes on these three:
+the count line, the sorted names and the scope line are as before, and the
+listing now ends with the `Values not checked:` line the macOS Keychain
+listing already had, the number of names listed that way, and the command
+that checks one. `--json` gives the number as `valuesNotChecked`, and
+`--all-profiles` gives it for each profile. A store that cannot be reached is
+still an error with exit 1, never an empty list. Listing these three no longer
+puts values in the value cache. Vault goes on naming an entry after `secret
+rm`, so each listed name is confirmed by its metadata, which holds version
+numbers and timestamps. A name Vault lists whose latest version is deleted,
+destroyed or absent is not printed and is counted on one line after the list
+(`Not listed: 2 names Vault lists whose latest version is deleted, destroyed
+or absent.`), with exit 0; `--json` gives that number as
+`withoutCurrentVersion`, only when there is one, and `--all-profiles` gives it
+for each profile. A deletion time is compared with this machine's clock, so
+where this clock runs ahead of Vault's an entry near its scheduled deletion is
+counted there a little early. A token that may list and may not read
+`metadata` gets every name the `LIST` gives, deleted ones among them. The
 macOS Keychain was already asked for each entry's attributes alone; a name of
 its key index that has no entry there was left out in silence, and is now
 counted on one line after the list (`Not listed: 2 names of the key index with
 no entry in the Keychain.`), with exit 0. `--json` gives that number as
 `indexedWithoutEntry`, only when there is one, and `--all-profiles` gives it
-for each profile. Two backends still read values to list: the Linux keyring
-has no call that answers for an entry without its value, and the local store
-is one encrypted file, decrypted whole for any read. Azure Key Vault is a
-target of `secret push` and is not listed. No other command changed. Verified
-by `src/backends/list-names-census.test.ts`, which runs `secret list` over a
-recorder in place of `security`, over a stand-in for `op`, and over answered
-requests for Vault and Secret Manager, and fails when any of them is asked for
-a value; the cells that list names on the three backends, and those for the
-count, failed on the source before this change. One cell refuses every value with exit status 36
-and gets the names with exit 0. No real store was asked.
+for each profile. Two backends still read values to list, and print neither
+line: the Linux keyring has no call that answers for an entry without its
+value, and the local store is one encrypted file, decrypted whole for any
+read. Azure Key Vault is a target of `secret push` and is not listed. No other
+command changed. Verified by `src/backends/list-names-census.test.ts`, which
+runs `secret list` over a recorder in place of `security`, over a stand-in for
+`op`, and over answered requests for Vault and Secret Manager, and fails when
+any of them is asked for a value. Its cells failed on the source before the
+change they hold: on each of the four backends a store that refuses every
+value (the Keychain with exit status 36) gives the names, exit 0 and the
+`Values not checked:` line with the count; on Vault a removed entry is not
+printed and is counted, in `--json` and in `--all-profiles` too; and with the
+clock fixed by the test, a deletion time one second ahead is listed and one
+second past is left out and counted. No real store was asked.
 
 **The guard hook refuses a Bash command that reads any file on the tool's
 list of secret files, not the dotenv, key and certificate names only.** The

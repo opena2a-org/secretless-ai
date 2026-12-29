@@ -147,7 +147,8 @@ On the macOS Keychain, `secret list` and `secret list --all-profiles` ask for ea
 
 The other backends list this way:
 
-- `vault`, `1password` and `gcp-sm` list through the store's own listing of names and request no value, so an entry whose value your credential may not read is listed too. Their listing carries no `Values not checked:` line. On Vault, each listed name is confirmed by its metadata, which says whether the entry was deleted; a token that may list and may not read `metadata` gets deleted names in the list as well.
+- `vault`, `1password` and `gcp-sm` list through the store's own listing of names and request no value, so an entry whose value your credential may not read is listed too. Their listing ends with the same `Values not checked:` line, with the number of names listed, and `--json` gives it as `valuesNotChecked`.
+- On Vault, each listed name is confirmed by its metadata, which says whether the entry was deleted. A name Vault lists whose latest version is deleted, destroyed or absent is not printed: a line after the list, `Not listed:`, gives the number of such names, and the exit stays 0. `--json` gives the number as `withoutCurrentVersion`, and `--all-profiles` gives it for each profile. A deletion time (Vault sets one ahead of time under `delete_version_after`) is compared with this machine's clock, not Vault's: where this clock runs ahead, an entry near its scheduled deletion is counted there a little early. A token that may list and may not read `metadata` gets deleted names in the list as well.
 - The Linux keyring has no call that answers for an entry without its value, so each value is looked up and dropped.
 - The `local` store is one encrypted file, decrypted whole for any read.
 

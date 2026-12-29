@@ -228,7 +228,7 @@ export class SecretStore {
    */
   async listSecretNames(): Promise<SecretNameListing> {
     if (typeof this.backend.listEntryKeys !== 'function') {
-      return { names: await this.listSecrets(), unread: [], valuesNotChecked: 0, indexedWithoutEntry: 0 };
+      return { names: await this.listSecrets(), unread: [], valuesNotChecked: 0, indexedWithoutEntry: 0, withoutCurrentVersion: 0 };
     }
     const nameOf = (fullKey: string) => fullKey.slice(SECRET_PREFIX.length + 1);
     const listing = await this.backend.listEntryKeys(SECRET_PREFIX);
@@ -237,6 +237,7 @@ export class SecretStore {
       names,
       valuesNotChecked: listing.noteValuesNotChecked ? names.length : 0,
       indexedWithoutEntry: listing.indexedWithoutEntry ?? 0,
+      withoutCurrentVersion: listing.withoutCurrentVersion ?? 0,
       unread: listing.unread
         .map(({ key, error }) => ({ name: nameOf(key), error }))
         .filter((entry) => entry.name)
@@ -367,11 +368,17 @@ export interface SecretNameListing {
   /**
    * How many of `names` the command says were listed without their value being
    * looked up (`KeyListing.noteValuesNotChecked`): the store may still refuse
-   * one of those values. 0 where the backend asks for no such note.
+   * one of those values. 0 where the backend looked each value up, or has no
+   * listing of its own.
    */
   valuesNotChecked: number;
   /** How many names of the backend's index have no entry in the store. Not in `names`. */
   indexedWithoutEntry: number;
+  /**
+   * How many names the store's own listing gave that hold no latest version
+   * (`KeyListing.withoutCurrentVersion`, Vault). Not in `names`.
+   */
+  withoutCurrentVersion: number;
 }
 
 /** What `setSecret` did about an open exposure (#236). */

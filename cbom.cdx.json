@@ -1288,7 +1288,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/vault.ts:113:24",
+      "bom-ref": "crypto:src/backends/vault.ts:117:24",
       "name": "SHA-256",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -1306,7 +1306,7 @@
         "occurrences": [
           {
             "location": "src/backends/vault.ts",
-            "line": 113,
+            "line": 117,
             "offset": 24,
             "symbol": "VaultBackend.describeStore",
             "additionalContext": "createHash"
@@ -5796,7 +5796,7 @@
         "crypto:src/backends/local.ts:369:22",
         "crypto:src/backends/onepassword.ts:119:31",
         "crypto:src/backends/profiles.ts:237:12",
-        "crypto:src/backends/vault.ts:113:24",
+        "crypto:src/backends/vault.ts:117:24",
         "crypto:src/broker/answer-fields.ts:143:15",
         "crypto:src/broker/answer-fields.ts:159:19",
         "crypto:src/broker/answer-labels.ts:272:40",

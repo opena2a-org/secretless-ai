@@ -43,10 +43,18 @@ export interface KeyListing {
   unread: UnreadKey[];
   /**
    * Whether the command that prints the names adds that their values were not
-   * checked. Set by the macOS Keychain, which answers for an entry's
-   * attributes in a shell where it refuses its value.
+   * checked. Set by every backend that lists without asking for a value (the
+   * macOS Keychain, Vault, 1Password, Google Secret Manager): a key whose
+   * value the store would refuse is in `keys` too. Left out where each value
+   * was looked up to list its key (the Linux keyring).
    */
   noteValuesNotChecked?: boolean;
+  /**
+   * How many names the store's own listing gave that hold no latest version
+   * (deleted, destroyed or absent). They are in neither `keys` nor `unread`.
+   * Only Vault sets it, whose listing goes on naming a deleted entry.
+   */
+  withoutCurrentVersion?: number;
   /**
    * How many keys of the backend's own index the store holds no entry for.
    * They are in neither `keys` nor `unread`. Only a backend that keeps an

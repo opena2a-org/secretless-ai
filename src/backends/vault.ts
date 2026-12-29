@@ -76,6 +76,10 @@ export interface VaultBackendConfig {
  * Whether KV v2 metadata describes an entry whose latest version can be read:
  * there is one, and it is neither destroyed nor deleted. `deletion_time` is
  * also set ahead of time, by `delete_version_after`, so it counts once passed.
+ * Passed by THIS machine's clock (`Date.now()`), not Vault's: metadata carries
+ * no current time of the server. Where this clock runs ahead of Vault's, an
+ * entry close to its scheduled deletion is taken as deleted a little early,
+ * and `listEntryKeys` counts it among the names it left out.
  */
 function holdsCurrentVersion(body: unknown): boolean {
   const data = (body as {
@@ -225,15 +229,22 @@ export class VaultBackend implements WritableSecretBackend {
    * each name is confirmed by that metadata (version numbers and timestamps).
    * A token that may list and may not read metadata gets every listed name:
    * nothing it may ask says which of them were deleted.
+   *
+   * A name the LIST gave that is left out (its metadata is gone, or says there
+   * is no latest version, or that it is destroyed, or that its deletion time
+   * has passed by this machine's clock) is counted in `withoutCurrentVersion`,
+   * so the command that prints the names says how many it did not print.
    */
   async listEntryKeys(prefix: string): Promise<KeyListing> {
     this.ensureConfigured();
     const keys: string[] = [];
     const unread: UnreadKey[] = [];
+    let withoutCurrentVersion = 0;
     for (const key of await this.listNames(prefix)) {
       const response = await this.request('GET', this.kvUrl('metadata', key));
-      if (response.status === 404) continue;
-      if (response.status === 403) {
+      if (response.status === 404) {
+        withoutCurrentVersion++;
+      } else if (response.status === 403) {
         keys.push(key);
       } else if (!response.ok) {
         unread.push({
@@ -242,9 +253,11 @@ export class VaultBackend implements WritableSecretBackend {
         });
       } else if (holdsCurrentVersion(await response.json())) {
         keys.push(key);
+      } else {
+        withoutCurrentVersion++;
       }
     }
-    return { keys, unread };
+    return { keys, unread, noteValuesNotChecked: true, withoutCurrentVersion };
   }
 
   async store(key: string, value: string): Promise<void> {

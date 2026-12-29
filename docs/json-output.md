@@ -317,8 +317,9 @@ secretless-ai secret list --json
 | `count` | The number of entries in `secrets` | Yes |
 | `secrets` | One object for each name: `name`, `description`, `meta`, `recordedAt` and `updatedAt` | Yes, with `name` and `meta` |
 | `notRead` | Only when an entry could not be read: the names of those entries | Yes |
-| `valuesNotChecked` | Only on the macOS Keychain, whose listing says that it did not check the values: how many names it lists ([Troubleshooting](troubleshooting.md#over-ssh-on-macos)) | Yes |
+| `valuesNotChecked` | Only when names were listed without checking their values (macOS Keychain, Vault, 1Password, Google Secret Manager): how many ([Troubleshooting](troubleshooting.md#over-ssh-on-macos)) | Yes |
 | `indexedWithoutEntry` | Only on the macOS Keychain, when names of the key index have no entry in it: how many. They are not in `secrets` | Yes |
+| `withoutCurrentVersion` | Only on Vault, when its listing gives names whose latest version is deleted, destroyed or absent: how many. They are not in `secrets`. A deletion time is compared with this machine's clock | Yes |
 
 `scope` and `backend` are held by name: a test compares the whole list of top-level field names of a listing that read every entry, in the order above. That test does not read what the two hold.
 
@@ -403,7 +404,7 @@ secretless-ai secret list --all-profiles --json
 | `scope` | `all-profiles` | Yes |
 | `profiles` | One object for each profile; empty when none is defined | Yes, with the names below |
 
-Each profile has `name`, `backend`, `selected`, `count`, `secrets` (names only) and `error`. When the store could not be read, `count` and `secrets` are `null` and `error` says why. `notRead`, `valuesNotChecked` and `indexedWithoutEntry` are there only when they apply, as for `secret list`. [Named profiles](use-cases/named-profiles.md#list-the-names-in-every-profile) says what a profile is and which flags this form refuses.
+Each profile has `name`, `backend`, `selected`, `count`, `secrets` (names only) and `error`. When the store could not be read, `count` and `secrets` are `null` and `error` says why. `notRead`, `valuesNotChecked`, `indexedWithoutEntry` and `withoutCurrentVersion` are there only when they apply, as for `secret list`. [Named profiles](use-cases/named-profiles.md#list-the-names-in-every-profile) says what a profile is and which flags this form refuses.
 
 Two profiles, the second naming a backend that does not exist, exit 1:
 

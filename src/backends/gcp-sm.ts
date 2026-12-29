@@ -393,7 +393,7 @@ export class GCPSecretManagerBackend implements WritableSecretBackend {
     const keys = (await this.listKeys(projectId, token))
       .map(({ key }) => key)
       .filter((key) => key === prefix || key.startsWith(`${prefix}/`));
-    return { keys, unread: [] };
+    return { keys, unread: [], noteValuesNotChecked: true };
   }
 
   async store(key: string, value: string): Promise<void> {

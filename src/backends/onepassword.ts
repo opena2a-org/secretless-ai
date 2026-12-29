@@ -255,7 +255,7 @@ export class OnePasswordBackend implements WritableSecretBackend {
       .map(i => i.title)
       .filter(title => title === prefix || title.startsWith(prefix + '/'));
     // Two items can carry one title; it is one key.
-    return { keys: [...new Set(titles)], unread: [] };
+    return { keys: [...new Set(titles)], unread: [], noteValuesNotChecked: true };
   }
 
   async delete(key: string): Promise<boolean> {

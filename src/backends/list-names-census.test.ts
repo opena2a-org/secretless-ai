@@ -60,6 +60,41 @@ function listed(backendName: string, names: string[]): string {
   ].join('\n');
 }
 
+/** The line that says the `count` names above it were listed without their values being asked for. */
+const notChecked = (count: number, each = '') =>
+  `  Values not checked: ${count}${each}. The store was asked for names only, so an entry whose value cannot be read is listed too.`;
+
+/** Whether `out` is the list of `names` followed by the `Values not checked:` lines for them. */
+function listedUnchecked(out: string, backendName: string, names: string[]): boolean {
+  return out.startsWith(`${listed(backendName, names)}\n${notChecked(names.length)}\n  Check one:  `);
+}
+
+/** `secret list --all-profiles` over two profiles, `home` and `work`, that both open `backend`: the text and the `--json` document. */
+async function listTwoProfiles(backend: WritableSecretBackend, backendName: string): Promise<{ text: string; json: { profiles: Array<Record<string, unknown>> } }> {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'secretless-list-census-home-'));
+  const savedHome = process.env.HOME;
+  process.env.HOME = home;
+  fs.mkdirSync(path.join(home, '.secretless-ai'));
+  fs.writeFileSync(path.join(home, '.secretless-ai', 'config.json'), JSON.stringify({
+    profiles: { home: { backend: backendName }, work: { backend: backendName } },
+  }));
+  const out: string[] = [];
+  const log = vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => { out.push(a.join(' ')); });
+  const openProfile = () => new SecretStore({ backend });
+  try {
+    expect(await runSecret(['list', '--all-profiles'], { openProfile })).toBe(0);
+    const text = out.join('\n');
+    out.length = 0;
+    expect(await runSecret(['list', '--all-profiles', '--json'], { openProfile })).toBe(0);
+    return { text, json: JSON.parse(out.join('\n')) as { profiles: Array<Record<string, unknown>> } };
+  } finally {
+    log.mockRestore();
+    if (savedHome === undefined) delete process.env.HOME;
+    else process.env.HOME = savedHome;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+}
+
 describe('`secret list` asks the store for names and for no value', () => {
   describe('keychain-macos', () => {
     let dir: string;
@@ -101,7 +136,7 @@ describe('`secret list` asks the store for names and for no value', () => {
       recorder.setMode({ kind: 'values-refused' });
       const { exit, out, err } = await list(backend);
       expect({ exit, err }).toEqual({ exit: 0, err: '' });
-      expect(out.startsWith(listed('keychain-macos', ['ALPHA', 'BRAVO']))).toBe(true);
+      expect(listedUnchecked(out, 'keychain-macos', ['ALPHA', 'BRAVO'])).toBe(true);
       expect(calls().filter(asksForAValue)).toEqual([]);
       // CONTROL: this stand-in does refuse a value.
       await expect(backend.resolve('secret/ALPHA', { exact: true })).rejects.toThrow('security exit status: 36');
@@ -188,10 +223,12 @@ describe('`secret list` asks the store for names and for no value', () => {
     const ran: string[] = [];
     let titles: string[] = [];
     let signedIn = true;
+    let valuesRefused = false;
 
     beforeEach(() => {
       ran.length = 0;
       signedIn = true;
+      valuesRefused = false;
       vi.mocked(child_process.execFileSync).mockImplementation(((cmd: string, args: string[]) => {
         if (cmd !== 'op') throw new Error(`census stub: refused ${cmd}`);
         const sub = `${args[0]} ${args[1]}`;
@@ -199,6 +236,9 @@ describe('`secret list` asks the store for names and for no value', () => {
         if (!signedIn) throw Object.assign(new Error('Command failed: op'), { stderr: '[ERROR] you are not currently signed in' });
         if (sub === 'vault get') return JSON.stringify({ id: 'census-vault' });
         if (sub === 'item list') return JSON.stringify(titles.map((title, i) => ({ id: `item-${i}`, title })));
+        if (sub === 'item get' && valuesRefused) {
+          throw Object.assign(new Error('Command failed: op'), { stderr: '[ERROR] You do not have permission to read this item' });
+        }
         if (sub === 'item get') return JSON.stringify({ value: madeValue() });
         throw new Error(`census stub: no answer for op ${sub}`);
       }) as unknown as typeof child_process.execFileSync);
@@ -211,8 +251,22 @@ describe('`secret list` asks the store for names and for no value', () => {
       titles = ['secret/BRAVO', 'mcp/client/server/ELSEWHERE', 'secret/ALPHA', 'secret/BRAVO'];
       const { exit, out } = await list(new OnePasswordBackend());
       expect(ran).toEqual(['vault get', 'item list']);
-      expect(out).toBe(`${listed('1password', ['ALPHA', 'BRAVO'])}\n`);
+      expect(listedUnchecked(out, '1password', ['ALPHA', 'BRAVO'])).toBe(true);
       expect(exit).toBe(0);
+    });
+
+    it('lists the names of a vault that refuses every value, exits 0, and says how many values were not checked', async () => {
+      titles = ['secret/BRAVO', 'secret/ALPHA'];
+      valuesRefused = true;
+      const { exit, out, err } = await list(new OnePasswordBackend());
+      expect({ exit, err }).toEqual({ exit: 0, err: '' });
+      expect(out.startsWith(listed('1password', ['ALPHA', 'BRAVO']))).toBe(true);
+      expect(out.split('\n').filter((l) => l.includes('Values not checked:'))).toEqual([notChecked(2)]);
+      const json = JSON.parse((await list(new OnePasswordBackend(), '--json')).out) as { count: number; valuesNotChecked?: number };
+      expect([json.count, json.valuesNotChecked]).toEqual([2, 2]);
+      expect(ran).not.toContain('item get');
+      // CONTROL: this stand-in does refuse a value.
+      await expect(new OnePasswordBackend().resolve('secret/ALPHA', { exact: true })).rejects.toThrow('op item get');
     });
 
     it('where op is not signed in it says so, exits 1 and prints no empty list', async () => {
@@ -227,9 +281,10 @@ describe('`secret list` asks the store for names and for no value', () => {
   describe('vault', () => {
     const ADDR = 'http://127.0.0.1:8200';
     /** Entries under `secret/`, each with its value and whether its latest version was deleted. */
-    let held: Map<string, { value: string; deletionTime: string }>;
+    let held: Map<string, { value: string; deletionTime: string; destroyed?: boolean; noVersion?: boolean; noMetadata?: boolean }>;
     let requests: string[];
     let metadataStatus: number;
+    let valueStatus: number;
 
     const answer = (status: number, body: unknown = {}) => ({
       ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body),
@@ -239,6 +294,7 @@ describe('`secret list` asks the store for names and for no value', () => {
       held = new Map();
       requests = [];
       metadataStatus = 200;
+      valueStatus = 200;
       vi.stubGlobal('fetch', vi.fn(async (input: string, init?: { method?: string }) => {
         const url = new URL(input);
         if (url.origin !== ADDR) throw new Error(`census stub: refused a request to ${url.origin}`);
@@ -252,9 +308,12 @@ describe('`secret list` asks the store for names and for no value', () => {
           entry.deletionTime = new Date(Date.now() - 1000).toISOString();
           return answer(204);
         }
+        if (section === 'data' && valueStatus !== 200) return answer(valueStatus);
         if (section === 'data') return entry.deletionTime ? answer(404) : answer(200, { data: { data: { value: entry.value } } });
         if (metadataStatus !== 200) return answer(metadataStatus);
-        return answer(200, { data: { current_version: 1, versions: { 1: { deletion_time: entry.deletionTime, destroyed: false } } } });
+        if (entry.noMetadata) return answer(404);
+        if (entry.noVersion) return answer(200, { data: { current_version: 0, versions: {} } });
+        return answer(200, { data: { current_version: 1, versions: { 1: { deletion_time: entry.deletionTime, destroyed: entry.destroyed === true } } } });
       }));
     });
     afterEach(() => {
@@ -266,33 +325,99 @@ describe('`secret list` asks the store for names and for no value', () => {
       return new VaultBackend({ addr: ADDR, token: madeValue() });
     }
     const valueRequests = () => requests.filter((r) => r.startsWith('GET /v1/secret/data/'));
+    /** The line that counts the names the metadata LIST gave that were left out of the list. */
+    const leftOut = (count: number, each = '') =>
+      `  Not listed: ${count} ${count === 1 ? 'name' : 'names'} Vault lists whose latest version is deleted, destroyed or absent${each}.`;
+    const notListedLines = (out: string) => out.split('\n').filter((l) => l.includes('Not listed:'));
 
     it('sends no request to the data path, and prints the names sorted', async () => {
       const { exit, out } = await list(holding(['BRAVO', 'ALPHA']));
       expect(valueRequests()).toEqual([]);
-      expect(out).toBe(`${listed('vault', ['ALPHA', 'BRAVO'])}\n`);
+      expect(listedUnchecked(out, 'vault', ['ALPHA', 'BRAVO'])).toBe(true);
+      expect(notListedLines(out)).toEqual([]);
       expect(exit).toBe(0);
     });
 
-    it('does not print a name `secret rm` removed, which the metadata LIST still names', async () => {
-      const backend = holding(['ALPHA', 'BRAVO']);
-      expect(await new SecretStore({ backend }).removeSecret('BRAVO')).toBe(true);
-      const { out } = await list(backend);
-      expect(out).toBe(`${listed('vault', ['ALPHA'])}\n`);
+    it('lists the names where Vault refuses every value, exits 0, and says how many values were not checked', async () => {
+      const backend = holding(['BRAVO', 'ALPHA']);
+      valueStatus = 403;
+      const { exit, out, err } = await list(backend);
+      expect({ exit, err }).toEqual({ exit: 0, err: '' });
+      expect(out.startsWith(listed('vault', ['ALPHA', 'BRAVO']))).toBe(true);
+      expect(out.split('\n').filter((l) => l.includes('Values not checked:'))).toEqual([notChecked(2)]);
+      const json = JSON.parse((await list(backend, '--json')).out) as { count: number; valuesNotChecked?: number };
+      expect([json.count, json.valuesNotChecked]).toEqual([2, 2]);
       expect(valueRequests()).toEqual([]);
+      // CONTROL: this stand-in does refuse a value.
+      await expect(backend.resolve('secret/ALPHA', { exact: true })).rejects.toThrow('permission denied reading');
     });
 
-    it('prints an entry whose deletion time is still to come', async () => {
-      const backend = holding(['ALPHA']);
-      held.get('ALPHA')!.deletionTime = new Date(Date.now() + 3_600_000).toISOString();
-      expect((await list(backend)).out).toContain('1 secret(s):');
+    it('does not print a name `secret rm` removed, which the metadata LIST still names, and counts it on one line after the list', async () => {
+      const backend = holding(['ALPHA', 'BRAVO']);
+      expect(await new SecretStore({ backend }).removeSecret('BRAVO')).toBe(true);
+      const { exit, out, err } = await list(backend);
+      expect({ exit, err }).toEqual({ exit: 0, err: '' });
+      expect(listedUnchecked(out, 'vault', ['ALPHA'])).toBe(true);
+      expect(out).not.toContain('BRAVO');
+      expect(notListedLines(out)).toEqual([leftOut(1)]);
+      expect(valueRequests()).toEqual([]);
+
+      const json = JSON.parse((await list(backend, '--json')).out) as Record<string, unknown>;
+      expect([json.count, json.valuesNotChecked, json.withoutCurrentVersion]).toEqual([1, 1, 1]);
+
+      const all = await listTwoProfiles(backend, 'vault');
+      expect(notListedLines(all.text)).toEqual([leftOut(2, ' (home 1, work 1)')]);
+      expect(all.text).toContain(notChecked(2, ' (home 1, work 1)'));
+      expect(all.text).not.toContain('BRAVO');
+      expect(all.json.profiles.map((p) => [p.count, p.valuesNotChecked, p.withoutCurrentVersion])).toEqual([[1, 1, 1], [1, 1, 1]]);
+    });
+
+    it('counts each way an entry the LIST names has no latest version: destroyed, none written, metadata gone', async () => {
+      const backend = holding(['ALPHA', 'BRAVO', 'CHARLIE', 'DELTA']);
+      held.get('BRAVO')!.destroyed = true;
+      held.get('CHARLIE')!.noVersion = true;
+      held.get('DELTA')!.noMetadata = true;
+      const { exit, out } = await list(backend);
+      expect(exit).toBe(0);
+      expect(listedUnchecked(out, 'vault', ['ALPHA'])).toBe(true);
+      expect(notListedLines(out)).toEqual([leftOut(3)]);
+    });
+
+    it('carries no count of names left out in --json when none was', async () => {
+      const json = JSON.parse((await list(holding(['ALPHA']), '--json')).out) as Record<string, unknown>;
+      expect(Object.keys(json)).toEqual(['scope', 'backend', 'filter', 'count', 'secrets', 'valuesNotChecked']);
+    });
+
+    it('compares a deletion time with this machine\'s clock: one second ahead is listed, one second past is left out and counted', async () => {
+      const now = Date.parse('2026-06-01T12:00:00.000Z');
+      // Only Date is fixed: the timers that bound each request run as they do.
+      vi.useFakeTimers({ toFake: ['Date'], now });
+      try {
+        const backend = holding(['AHEAD', 'PAST', 'KEPT']);
+        held.get('AHEAD')!.deletionTime = new Date(now + 1000).toISOString();
+        held.get('PAST')!.deletionTime = new Date(now - 1000).toISOString();
+        const { exit, out } = await list(backend);
+        expect(exit).toBe(0);
+        expect(listedUnchecked(out, 'vault', ['AHEAD', 'KEPT'])).toBe(true);
+        expect(out).not.toContain('PAST');
+        expect(notListedLines(out)).toEqual([leftOut(1)]);
+
+        // The same record one second later by this clock, and Vault asked nothing new: both are past.
+        vi.setSystemTime(now + 1000);
+        const later = await list(backend);
+        expect(listedUnchecked(later.out, 'vault', ['KEPT'])).toBe(true);
+        expect(notListedLines(later.out)).toEqual([leftOut(2)]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('prints every listed name for a token that may list and may not read metadata', async () => {
       const backend = holding(['ALPHA', 'BRAVO']);
       metadataStatus = 403;
       const { exit, out } = await list(backend);
-      expect(out).toBe(`${listed('vault', ['ALPHA', 'BRAVO'])}\n`);
+      expect(listedUnchecked(out, 'vault', ['ALPHA', 'BRAVO'])).toBe(true);
+      expect(notListedLines(out)).toEqual([]);
       expect(exit).toBe(0);
       expect(valueRequests()).toEqual([]);
     });
@@ -360,8 +485,30 @@ describe('`secret list` asks the store for names and for no value', () => {
       expect(project.valueReads).toEqual([]);
       expect(project.requests).toEqual([`GET /v1/projects/${PROJECT}/secrets?pageSize=100`]);
       expect(out).toContain('\n  2 secret(s):\n\n    ALPHA\n    BRAVO\n');
-      expect(out).not.toContain('Values not checked');
+      expect(out.split('\n').filter((l) => l.includes('Values not checked:'))).toEqual([notChecked(2)]);
       expect(exit).toBe(0);
+    });
+
+    it('lists the names of a project that refuses every value, exits 0, and says how many values were not checked', async () => {
+      const writer = backend();
+      for (const key of ['secret/BRAVO', 'secret/ALPHA']) await writer.store(key, madeValue());
+      // The fake project, but every access of a version is refused.
+      vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
+        if (new URL(url).pathname.endsWith(':access')) {
+          const body = { error: { code: 403, status: 'PERMISSION_DENIED', message: 'Permission denied on the version' } };
+          return { ok: false, status: 403, json: async () => body, text: async () => JSON.stringify(body) };
+        }
+        return project.fetch(url, init);
+      }));
+      const { exit, out, err } = await list(backend());
+      expect({ exit, err }).toEqual({ exit: 0, err: '' });
+      expect(out).toContain('\n  2 secret(s):\n\n    ALPHA\n    BRAVO\n');
+      expect(out.split('\n').filter((l) => l.includes('Values not checked:'))).toEqual([notChecked(2)]);
+      const json = JSON.parse((await list(backend(), '--json')).out) as { count: number; valuesNotChecked?: number };
+      expect([json.count, json.valuesNotChecked]).toEqual([2, 2]);
+      expect(project.valueReads).toEqual([]);
+      // CONTROL: this stand-in does refuse a value.
+      await expect(backend().resolve('secret/ALPHA', { exact: true })).rejects.toThrow(/403|PERMISSION_DENIED|permission/i);
     });
 
     it('where the project cannot be listed it says so, exits 1 and prints no empty list', async () => {
