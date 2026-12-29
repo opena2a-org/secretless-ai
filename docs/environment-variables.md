@@ -15,7 +15,7 @@ To set a variable for one command, put it in front: `SECRETLESS_PROFILE=team npx
 | Variable | What it changes | Values | Unset |
 | --- | --- | --- | --- |
 | `SECRETLESS_OS_KEYCHAIN` | Whether Secretless may start the macOS Keychain and Linux Secret Service programs (`security`, `secret-tool`) | Only `off`, in lower case, refuses them. Any other value, an empty one included, changes nothing. Source: `src/backends/bounded-child.ts` | They are started when a command needs them |
-| `SECRETLESS_PROFILE` | The [named profile](use-cases/named-profiles.md) that `run`, `env` and `secret` use. `--profile` wins over it | A profile defined in `~/.secretless-ai/config.json`; any other name is an error. Empty is unset | A trusted `profile:` line, then `defaultProfile`, then the configured backend |
+| `SECRETLESS_PROFILE` | The [named profile](use-cases/named-profiles.md) whose store a command reads and writes. `run`, `env` and `secret` follow it, and there `--profile` wins over it. So do the commands listed under the profile sample below, which take no `--profile` | A profile defined in `~/.secretless-ai/config.json`; any other name is an error. Empty is unset | A trusted `profile:` line, then `defaultProfile`, then the configured backend |
 | `SECRETLESS_OP_TIMEOUT_MS` | How long one call to the 1Password CLI (`op`) may take | Milliseconds, a number above 0. Anything else, an empty value included, is ignored | 30000. Source: `src/backends/onepassword.ts` |
 | `OP_SERVICE_ACCOUNT_TOKEN` | **Credential.** `status` and `verify` report the 1Password identity as a service account. With the `1password` backend, commands that use secrets keep cached values apart by a SHA-256 of the token. `op` is started with the same environment | Empty is unset | `OP_ACCOUNT` is looked at next |
 | `OP_ACCOUNT` | The 1Password account `status` and `verify` name, and the one cached values are kept apart by. `op` is started with the same environment | An account name. Empty is unset | `status` says `the account the op CLI is signed in to` (source: `src/resolved-settings.ts`) |
@@ -38,6 +38,16 @@ See the profile: `SECRETLESS_PROFILE=team npx secretless-ai secret list`, with n
 ```
   Error: Profile "team", named by SECRETLESS_PROFILE, is not defined in /Users/you/.secretless-ai/config.json. No profile is defined. Nothing was read or written.
 ```
+
+The variable reaches more commands than the `--profile` flag, which only `run`, `env` and `secret` take. Each of these opens the store of the profile the variable names. With the same undefined `team`, each exited 1 and printed the sentence above:
+
+- `export`, and `import` of a bundle or of a `.env` file.
+- `setup`, unless `--backend` names a store for the run. With `--backend local`, `setup --check` did not print the sentence.
+- `git-credential get`, which first printed `could not read DEMO_NAME for example.com, so git was given no credential.`
+- `vault migrate`, unless `--env-file` names a file to read in place of the store.
+- `broker start`, when a policy file turns `POST /resolve` on, as `--policy-file` does. The broker opens the store once, when it starts, and its resolver looks for credentials there. With the undefined `team` it was not started.
+
+`doctor` opens that store too, to count what it holds when it finds no API key. With the undefined `team` it exited 0 and said `The secret store could not be read, so what it holds was not checked.` A program that uses the library gets the same store from `resolveRef` for a `secret://local/NAME` reference (source: `src/phantom/resolver.ts`).
 
 See the 1Password limit: `SECRETLESS_OP_TIMEOUT_MS=1000 npx secretless-ai secret list`, with the `1password` backend and a stand-in `op` that never answers in time, exited 1.
 
