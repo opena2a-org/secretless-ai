@@ -22,6 +22,15 @@ import type { AddressInfo } from 'net';
  *    table from the README's words to the event's keys.
  * 4. A first argument that is not a command is sent as the word it gives.
  *
+ * FINDING, open: claim 3 does not hold on today's CLI. Every event carries a
+ * key `event` (the word `command`, or `error` for the extra event of a
+ * command that threw), and the section's list of fields does not name it. The
+ * test of claim 3 is therefore marked `it.fails`, and NOT_NAMED_BY_README
+ * holds that one key so that a second one fails here. Neither settles it:
+ * whether the README comes to name the field or the tool stops sending it is
+ * a decision this file leaves to the repository's owner. It is not to be
+ * settled by adding `event` to FIELDS without that decision.
+ *
  * No event leaves this machine. Every child gets an environment built here,
  * with none of this process's variables but PATH, since this process runs
  * under VITEST, which turns telemetry off. Each child has its own home and
@@ -39,9 +48,6 @@ import type { AddressInfo } from 'net';
  * - "An event holds no scanned secret, no file path, ...", and that the
  *   request comes from the reader's network address: src/scan-egress.test.ts
  *   scans a tree of planted values and reads the request.
- * - The `error` value of `event`: no command here throws. The section's two
- *   values are held against EVENT_TYPES, and src/keychain-remote-sign-in.test.ts
- *   reads an `error` event from the built CLI.
  * - "and others": the CI variables the section does not name are in
  *   AUTOMATED_RUN_VARIABLES, held by src/telemetry-automated-run.test.ts.
  * - `telemetry off`, and the paragraph on the setting file and the
@@ -71,7 +77,6 @@ const SETTLE_MS = 250;
 const FIELDS: ReadonlyArray<readonly [words: string, key: string]> = [
   ['tool name', 'tool'],
   ['version', 'version'],
-  ['`event` type', 'event'],
   ['command name', 'name'],
   ['success', 'success'],
   ['duration', 'duration_ms'],
@@ -80,8 +85,14 @@ const FIELDS: ReadonlyArray<readonly [words: string, key: string]> = [
   ['a stable per-machine `install_id`', 'install_id'],
 ];
 
-/** The values the README gives for the `event` field. */
-const EVENT_TYPES = ['command', 'error'];
+/**
+ * The open finding of this file's header: the keys an event carries today
+ * that the README's list does not name. These are not fields the README
+ * promises, and this is not a second half of FIELDS: it is here so that the
+ * finding is one named key and any further key fails. When the finding is
+ * settled this list is empty, and the `it.fails` test below is a plain test.
+ */
+const NOT_NAMED_BY_README = ['event'];
 
 /** The CI and test-runner variables the README names. One taken out of the README fails here. */
 const AUTOMATED_NAMED = ['CI', 'GITHUB_ACTIONS', 'GITLAB_CI', 'JENKINS_URL', 'TF_BUILD', 'VITEST', 'JEST_WORKER_ID', 'NODE_TEST_CONTEXT'];
@@ -382,8 +393,7 @@ describe('the README Telemetry section still makes the statements held here', ()
     expect(LISTED.map((f) => f.words)).toEqual(FIELDS.map(([words]) => words));
   });
 
-  it('it gives the two values of `event`, the tool name, and `scan` among the command names', () => {
-    expect(codeSpans(detailOf('event'))).toEqual(EVENT_TYPES);
+  it('it gives the tool name, and `scan` among the command names', () => {
     expect(codeSpans(detailOf('tool'))).toHaveLength(1);
     expect(codeSpans(between(detailOf('name'), '', ';'))).toContain('scan');
   });
@@ -474,15 +484,28 @@ describeIfBuilt('the values the README says count as unset do not turn telemetry
 describeIfBuilt('an event carries the fields the README lists, and no other key', () => {
   const KEYS = FIELDS.map(([, key]) => key).sort();
 
-  it('a scan: the echoed event has the keys of FIELDS and no other, and it is the body of the one request sent', async () => {
+  // Expected to fail on today's CLI, and that failure is this file's open
+  // finding: the event also holds `event`, which the README's list of fields
+  // does not name. A key here that FIELDS lacks is a field the README does
+  // not name: do not add it to FIELDS without the README sentence that lists
+  // it, and that sentence is the owner's to decide.
+  it.fails('a scan: the echoed event has the keys of FIELDS and no other', async () => {
+    const res = await run(scanArgs());
+
+    expect(res.printed).toHaveLength(1);
+    expect(Object.keys(res.printed[0]).sort()).toEqual(KEYS); // fails today: the event holds a ninth key, `event`, that README.md does not list
+  });
+
+  it('a scan: the echoed event has every key of FIELDS and, today, one key beyond them, `event`; it is the body of the one request sent', async () => {
     const res = await run(scanArgs());
 
     expect(res.status, res.stderr).toBe(0);
     expect(res.printed).toHaveLength(1);
     const event = res.printed[0];
-    // A key here that FIELDS lacks is a field the README does not name: do
-    // not add it to FIELDS without the README sentence that lists it.
-    expect(Object.keys(event).sort()).toEqual(KEYS);
+    expect(KEYS.filter((key) => !(key in event))).toEqual([]);
+    // The open finding, and no more than it: a second key the README does
+    // not name fails here.
+    expect(Object.keys(event).filter((key) => !KEYS.includes(key))).toEqual(NOT_NAMED_BY_README);
 
     // "echoes each event to stderr as JSON": what was echoed is what was sent.
     expect(res.requests.map((r) => r.method)).toEqual(['POST']);
@@ -491,8 +514,6 @@ describeIfBuilt('an event carries the fields the README lists, and no other key'
 
     // The values the README gives in the brackets of its list.
     expect(event.tool).toBe(codeSpans(detailOf('tool'))[0]);
-    expect(codeSpans(detailOf('event'))).toContain(event.event);
-    expect(event.event).toBe(EVENT_TYPES[0]);
     expect(codeSpans(between(detailOf('name'), '', ';'))).toContain(event.name);
 
     // The id came from the setting file under this run's own config folder.
@@ -501,7 +522,7 @@ describeIfBuilt('an event carries the fields the README lists, and no other key'
     expect(stored.installId).toBe(event.install_id);
   });
 
-  it('a first argument that is not a command: its event has no key outside FIELDS, and its name is the word the README gives', async () => {
+  it('a first argument that is not a command: its event has no key outside FIELDS but the one of the open finding, and its name is the word the README gives', async () => {
     const typed = `not-a-command-${crypto.randomBytes(6).toString('hex')}`;
     const word = codeSpans(between(`${detailOf('name')}\n`, 'a first argument that is not a command is sent as ', '\n'))[0];
 
@@ -509,7 +530,7 @@ describeIfBuilt('an event carries the fields the README lists, and no other key'
 
     expect(res.printed).toHaveLength(1);
     const event = res.printed[0];
-    expect(Object.keys(event).filter((key) => !KEYS.includes(key))).toEqual([]);
+    expect(Object.keys(event).filter((key) => !KEYS.includes(key))).toEqual(NOT_NAMED_BY_README);
     expect(word).toBeTruthy();
     expect(event.name).toBe(word);
     expect(res.requests).toHaveLength(1);

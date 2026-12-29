@@ -85,7 +85,7 @@ brew install opena2a-org/tap/secretless-ai
 
 ## Telemetry
 
-Secretless sends tier-1 usage data to the OpenA2A Registry: tool name (`secretless-ai`), version, `event` type (`command` or `error`), command name (`scan`, `init`, etc.; a first argument that is not a command is sent as `unknown`), success, duration, platform, Node major version, and a stable per-machine `install_id`.
+Secretless sends tier-1 usage data to the OpenA2A Registry: tool name (`secretless-ai`), version, command name (`scan`, `init`, etc.; a first argument that is not a command is sent as `unknown`), success, duration, platform, Node major version, and a stable per-machine `install_id`.
 
 An event holds no scanned secret, no file path, no env-var value, no rule content and no IP address field. Like any request, it reaches the Registry from your network address.
 

@@ -26,10 +26,7 @@ const README_LINE_BUDGET = 400;
 // 905 since the Telemetry section says an event holds no IP address field and
 // that the request comes from the reader's network address, where it said
 // "no IPs". Nothing else was added with it.
-// 910 since the sentence that lists what an event holds names its `event`
-// type and the two values it takes, a key every event carried and the list
-// left out. Nothing else was added with it.
-const README_WORD_BUDGET = 910;
+const README_WORD_BUDGET = 905;
 const README_SECTION_BUDGET = 8;
 const PARAGRAPH_WORD_CAP = 69;
 const LONG_PARAGRAPH_WORDS = 60;
