@@ -38,6 +38,7 @@ Exit 0 is not in every run a statement that nothing failed. These runs exited 0 
 Exit 0 is not in every run a statement that everything was read, either. These runs exited 0 over a part that was not read, and no line of the output names that part:
 
 - `secretless-ai verify` over a `.env` or a `CLAUDE.md` that could not be read or is over 10 MB, and over a line of either file longer than 4,096 characters. See [`secretless-ai verify`](#secretless-ai-verify).
+- `secretless-ai scan` over a line longer than 4,096 characters in a file it read. See [`secretless-ai scan`](#secretless-ai-scan).
 
 These were confirmed with the same runs:
 
@@ -51,6 +52,7 @@ These were confirmed with the same runs:
 |---|---|---|
 | `0` | Every file the scan set out to read was read, and none holds a credential. | `No hardcoded credentials found.` |
 | `0` | A match was found and `--min-confidence` hid it, here at `0.99`. | `No credentials found at or above confidence 0.99.` |
+| `0` | A file holds a credential on a line longer than 4,096 characters, here 4,169. The file is read and that line is not, and no line of the output says so. | `No hardcoded credentials found.` |
 | `0` | A link inside the folder points to a directory outside it. The scan does not follow it, says so, and stays clean. | `1 directory outside the scan root is linked from inside it, so not followed. One link to each:` |
 | `1` | A credential was found, in a folder or in one file given as the target. | `1 credential found` |
 | `1` | No credential was found, but the scan stopped at the file cap, here with `--max-files 1` over two files. | `Scan incomplete: stopped at the 1-file cap, so files were left unscanned.` |
@@ -63,6 +65,8 @@ These were confirmed with the same runs:
 | `2` | `--json` given together with `--format sarif`. | `--json and --format sarif ask for two formats on one output; give one of them.` |
 
 In each of the four incomplete rows the verdict line is `No credentials found in the files scanned.` and not `No hardcoded credentials found.`, so a script that reads the text can tell an unfinished scan from a clean one.
+
+A line longer than 4,096 characters is the unread part that neither the code nor the text reports. The scan does not match such a line against the credential patterns, and counts the file as read. The run of that row exited 0 with `No hardcoded credentials found.` over the folder and over the file given as the target, and so did the same value on such a line of a `.env` file. `secretless-ai scan --json` over the folder exited 0 with an empty `findings` list and nothing in `unreadableFiles` or `oversizeFiles`. The same value on a short line of the same file exited 1 with `1 credential found`. So exit 0 says that no credential was found in the lines that were read, and a script that needs every line read checks the length of the lines itself before the run.
 
 `--json`, `--format sarif` and `--explain` change what is printed and not the code. `secretless-ai scan --json` exited 0 in a clean folder and 1 over a finding, `secretless-ai scan --format sarif` and `secretless-ai scan --explain` exited 1 over the same finding, and with `--json` a missing target exited 1 with `File or directory not found: <path>` as the only line.
 
@@ -78,7 +82,7 @@ In each of the four incomplete rows the verdict line is `No credentials found in
 | `1` | A history file holds a credential. | `Found 1 credential(s):` |
 | `2` | A path was given with `--history`, here `./x`. | `--history scans shell history and takes no path; give the path without --history to scan it: ./x` |
 
-Unlike `secretless-ai scan` over files, `secretless-ai scan --history` does not exit 1 for what it could not read: the code says only whether a credential was found in the lines that were read. Do not take exit 0 from it as a clean history. In the three rows with a file that was read and a part that was not, the verdict line is `No credentials found in the lines that were read.` and not `No credentials found in shell history.`, and a line ending in `not read, so not known to be clean:` lists each unread file or run of lines. A script that gates on history either reads those lines or reads `secretless-ai scan --history --json`: it exited 0 in the same four runs, with the unread file in `notRead.files` or the unread lines in `notRead.lines`, and both lists were empty in the two runs of the first row.
+Unlike `secretless-ai scan` over files, which exits 1 for a file it could not read, `secretless-ai scan --history` does not exit 1 for what it could not read: the code says only whether a credential was found in the lines that were read. Do not take exit 0 from it as a clean history. In the three rows with a file that was read and a part that was not, the verdict line is `No credentials found in the lines that were read.` and not `No credentials found in shell history.`, and a line ending in `not read, so not known to be clean:` lists each unread file or run of lines. A script that gates on history either reads those lines or reads `secretless-ai scan --history --json`: it exited 0 in the same four runs, with the unread file in `notRead.files` or the unread lines in `notRead.lines`, and both lists were empty in the two runs of the first row.
 
 ## `secretless-ai verify`
 
@@ -206,7 +210,7 @@ Not confirmed by a run: the source also returns 1, without starting the command,
 ```bash
 secretless-ai scan
 case $? in
-  0) echo "clean: every file the scan set out to read was read" ;;
+  0) echo "no credential found: every file the scan set out to read was read, but for lines over 4,096 characters" ;;
   1) echo "a credential was found, or the scan did not read everything" ;;
   *) echo "the scan did not run: the command line was refused" ;;
 esac
