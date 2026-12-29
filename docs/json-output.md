@@ -27,7 +27,7 @@ The flag comes after the command, before or after its other arguments: `secretle
 
 Each table below has a column **Held by a test**. **Yes** means a test in this repository reads that field from the JSON, or compares the list of field names, so removing or renaming the field fails the check. A script can rely on it. **No** means no test reads the field from the JSON: it is in the output of this version, and this page does not promise that it stays. Where only some of the fields inside an object are held, the row names them.
 
-The samples were captured from the built tool at version 0.23.1, in a temporary folder with a temporary home directory, and none is trimmed. The credential in the scanned file was joined from fragments at run time, and the stored values were made up.
+The samples were captured from the built tool at version 0.23.1, in a temporary folder with a temporary home directory, and none is trimmed. The credentials in the scanned file and in the history file were joined from fragments at run time, and the stored values were made up.
 
 ## `scan`
 
@@ -142,7 +142,7 @@ It reads the shell history files in the home directory and takes no path. The do
 
 An entry of `notRead.files` has `file` and `reason`. An entry of `notRead.lines` has `file`, `firstLine`, `lastLine`, `count` and `reason`. Neither list changes the exit code, so a script that needs the whole history read checks that both are empty.
 
-One history line with a value on it, exit 1:
+One history line with a key on it, exit 1:
 
 ```json
 {
@@ -151,10 +151,10 @@ One history line with a value on it, exit 1:
   "findings": [
     {
       "file": "~/.bash_history",
-      "line": 1,
-      "patternId": "cmd-secret-set",
-      "patternName": "Secret in secret set NAME=VALUE",
-      "preview": "npx secretless-ai secret set STRIPE_KEY=[Secret in secret set NAME=VALUE REDACTED]"
+      "line": 2,
+      "patternId": "anthropic",
+      "patternName": "Anthropic API Key",
+      "preview": "export ANTHROPIC_API_KEY=[Anthropic API Key REDACTED]"
     }
   ],
   "summary": {
