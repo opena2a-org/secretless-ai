@@ -311,13 +311,15 @@ secretless-ai secret list --json
 
 | Field | What it holds | Held by a test |
 | --- | --- | --- |
-| `scope` | `global` | No |
-| `backend` | The storage backend that was listed | No |
+| `scope` | `global` | Yes, by name |
+| `backend` | The storage backend that was listed | Yes, by name |
 | `filter` | `null`, or `{ "app": "NAME" }` with `--app NAME` | Yes, with `--app` |
 | `count` | The number of entries in `secrets` | Yes |
 | `secrets` | One object for each name: `name`, `description`, `meta`, `recordedAt` and `updatedAt` | Yes, with `name` and `meta` |
 | `notRead` | Only when an entry could not be read: the names of those entries | Yes |
 | `valuesNotChecked` | Only when names were listed without checking their values, as on the macOS Keychain: how many ([Troubleshooting](troubleshooting.md#over-ssh-on-macos)) | Yes |
+
+`scope` and `backend` are held by name: a test compares the whole list of top-level field names of a listing that read every entry, in the order above. That test does not read what the two hold.
 
 `description`, `recordedAt` and `updatedAt` are `null`, and `meta` is `{}`, for a name with nothing recorded. [Record what a credential is for](managing-secrets.md#record-what-a-credential-is-for) says how they are set.
 
