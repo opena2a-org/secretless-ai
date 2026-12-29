@@ -323,6 +323,8 @@ secretless-ai secret list --json
 
 `description`, `recordedAt` and `updatedAt` are `null`, and `meta` is `{}`, for a name with nothing recorded. [Record what a credential is for](managing-secrets.md#record-what-a-credential-is-for) says how they are set.
 
+`--long` changes nothing in the document: `secret list --long --json` prints what `secret list --json` prints, which already holds each description and the metadata.
+
 Two stored names, one with a description, exit 0:
 
 ```json
