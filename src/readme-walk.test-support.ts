@@ -2,7 +2,8 @@
  * Reading the commands a Markdown page tells a user to type, running them
  * against the built CLI in a fresh project, and holding the exits to a table,
  * for readme-walk.test.ts, docs-scanning-commands.test.ts,
- * docs-commands-page-commands.test.ts and llm-instructions-walk.test.ts.
+ * docs-commands-page-commands.test.ts, llm-instructions-walk.test.ts and
+ * docs-testing-exits.test.ts.
  *
  * The fences are read by `fencedBlocks` of docs-pages.test-support.ts and a
  * line is split into words by `shellWords` of shell-words.test-support.ts;
@@ -124,15 +125,18 @@ export interface WalkDirs {
  *
  * With `stdoutFile`, standard output goes to that file instead, as a shell
  * sends it for `> file` or into a pipe, and `output` is standard error alone.
+ * With `stdinFile`, standard input is that file, as a shell gives the output
+ * of `echo` to the command behind a pipe.
  */
 export function start(
   cliPath: string, argv: string[], cwd: string, env: NodeJS.ProcessEnv, outFile: string, timeoutMs: number,
-  stdoutFile?: string,
+  stdoutFile?: string, stdinFile?: string,
 ): Promise<{ status: number | null; output: string }> {
   return new Promise((resolve, reject) => {
     const fd = fs.openSync(outFile, 'w');
     const out = stdoutFile === undefined ? fd : fs.openSync(stdoutFile, 'w');
-    const child = spawn(process.execPath, [cliPath, ...argv], { cwd, env, stdio: ['ignore', out, fd], detached: true });
+    const input = stdinFile === undefined ? undefined : fs.openSync(stdinFile, 'r');
+    const child = spawn(process.execPath, [cliPath, ...argv], { cwd, env, stdio: [input ?? 'ignore', out, fd], detached: true });
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -144,6 +148,7 @@ export function start(
       clearTimeout(timer);
       fs.closeSync(fd);
       if (out !== fd) fs.closeSync(out);
+      if (input !== undefined) fs.closeSync(input);
     };
     child.once('error', (err) => { done(); reject(err); });
     child.once('exit', (status) => {
