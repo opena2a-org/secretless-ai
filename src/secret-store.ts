@@ -221,24 +221,22 @@ export class SecretStore {
 
   /**
    * The stored secret names for `secret list`, and the names the store would
-   * not answer for. Where the backend lists its keys entry by entry
-   * (`listEntryKeys`), no value is handed back and one entry that cannot be read
-   * does not hide the others: it is named in `unread` with the error the
-   * store gave. Any other backend is read as `listSecrets` reads it.
-   *
-   * `valuesNotChecked` counts the names listed without their value being
-   * looked up: the store may still refuse one of those values.
+   * not answer for. Where the backend lists its own keys (`listEntryKeys`), no
+   * value is handed back and one entry that cannot be read does not hide the
+   * others: it is named in `unread` with the error the store gave. The local
+   * store has no such listing and is read as `listSecrets` reads it.
    */
   async listSecretNames(): Promise<SecretNameListing> {
     if (typeof this.backend.listEntryKeys !== 'function') {
-      return { names: await this.listSecrets(), unread: [], valuesNotChecked: 0 };
+      return { names: await this.listSecrets(), unread: [], valuesNotChecked: 0, indexedWithoutEntry: 0 };
     }
     const nameOf = (fullKey: string) => fullKey.slice(SECRET_PREFIX.length + 1);
     const listing = await this.backend.listEntryKeys(SECRET_PREFIX);
     const names = listing.keys.map(nameOf).filter((name) => name).sort();
     return {
       names,
-      valuesNotChecked: listing.valuesLookedUp ? 0 : names.length,
+      valuesNotChecked: listing.noteValuesNotChecked ? names.length : 0,
+      indexedWithoutEntry: listing.indexedWithoutEntry ?? 0,
       unread: listing.unread
         .map(({ key, error }) => ({ name: nameOf(key), error }))
         .filter((entry) => entry.name)
@@ -366,8 +364,14 @@ export interface UnreadSecret {
 export interface SecretNameListing {
   names: string[];
   unread: UnreadSecret[];
-  /** How many of `names` were listed without their value being looked up. */
+  /**
+   * How many of `names` the command says were listed without their value being
+   * looked up (`KeyListing.noteValuesNotChecked`): the store may still refuse
+   * one of those values. 0 where the backend asks for no such note.
+   */
   valuesNotChecked: number;
+  /** How many names of the backend's index have no entry in the store. Not in `names`. */
+  indexedWithoutEntry: number;
 }
 
 /** What `setSecret` did about an open exposure (#236). */

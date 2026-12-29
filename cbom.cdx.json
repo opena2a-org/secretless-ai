@@ -709,7 +709,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/gcp-sm.ts:675:18",
+      "bom-ref": "crypto:src/backends/gcp-sm.ts:688:18",
       "name": "RSA-SHA256",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -726,7 +726,7 @@
         "occurrences": [
           {
             "location": "src/backends/gcp-sm.ts",
-            "line": 675,
+            "line": 688,
             "offset": 18,
             "symbol": "GCPSecretManagerBackend.exchangeJwtForToken",
             "additionalContext": "createSign"
@@ -1288,7 +1288,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/vault.ts:98:24",
+      "bom-ref": "crypto:src/backends/vault.ts:113:24",
       "name": "SHA-256",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -1306,7 +1306,7 @@
         "occurrences": [
           {
             "location": "src/backends/vault.ts",
-            "line": 98,
+            "line": 113,
             "offset": 24,
             "symbol": "VaultBackend.describeStore",
             "additionalContext": "createHash"
@@ -5786,7 +5786,7 @@
         "crypto:src/backends/cache.ts:496:22",
         "crypto:src/backends/gcp-sm.ts:299:36",
         "crypto:src/backends/gcp-sm.ts:359:55",
-        "crypto:src/backends/gcp-sm.ts:675:18",
+        "crypto:src/backends/gcp-sm.ts:688:18",
         "crypto:src/backends/local.ts:95:16",
         "crypto:src/backends/local.ts:106:10",
         "crypto:src/backends/local.ts:114:10",
@@ -5796,7 +5796,7 @@
         "crypto:src/backends/local.ts:369:22",
         "crypto:src/backends/onepassword.ts:119:31",
         "crypto:src/backends/profiles.ts:237:12",
-        "crypto:src/backends/vault.ts:98:24",
+        "crypto:src/backends/vault.ts:113:24",
         "crypto:src/broker/answer-fields.ts:143:15",
         "crypto:src/broker/answer-fields.ts:159:19",
         "crypto:src/broker/answer-labels.ts:272:40",

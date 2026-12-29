@@ -639,11 +639,13 @@ export class MacOSKeychainBackend implements WritableSecretBackend {
    * `-w` or `-g` that hand back a value: `find-generic-password -s -a` prints
    * the entry's attributes alone, so no value reaches this process. An entry
    * the Keychain would not answer for is named in `unread`, and the listing
-   * goes on to the next.
+   * goes on to the next. A key of the index the Keychain says it has no entry
+   * for, under either service name, is counted and not listed.
    */
   async listEntryKeys(prefix: string): Promise<KeyListing> {
     const keys: string[] = [];
     const unread: UnreadKey[] = [];
+    let indexedWithoutEntry = 0;
     let refusal: KeychainRefusalContext | undefined;
     // Set once a call ran out its bound: a Keychain that waits on a dialog
     // would hold every later entry for the same bound, so the rest are not
@@ -660,7 +662,9 @@ export class MacOSKeychainBackend implements WritableSecretBackend {
       }
       if (res.status === 0) {
         keys.push(key);
-      } else if (res.status !== SECURITY_ITEM_NOT_FOUND) {
+      } else if (res.status === SECURITY_ITEM_NOT_FOUND) {
+        indexedWithoutEntry++;
+      } else {
         if (childSaidInteractionNotAllowed(res)) refusal ??= await this.refusalContext();
         const error = keychainUnreadableError(
           key,
@@ -672,7 +676,7 @@ export class MacOSKeychainBackend implements WritableSecretBackend {
         unread.push({ key, error });
       }
     }
-    return { keys, unread, valuesLookedUp: false };
+    return { keys, unread, noteValuesNotChecked: true, indexedWithoutEntry };
   }
 
   async delete(key: string): Promise<boolean> {

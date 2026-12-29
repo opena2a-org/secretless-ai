@@ -14,7 +14,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as crypto from 'crypto';
-import type { WritableSecretBackend, BackendHealth, ResolveOptions, StoreScopeLine } from './types';
+import type { WritableSecretBackend, BackendHealth, KeyListing, ResolveOptions, StoreScopeLine } from './types';
 import { boundedFetch, describeRequest, type BoundedResponse } from './bounded-fetch';
 import { resolveGcpProject } from './gcp-project';
 import type { GcpProjectResolution } from './gcp-project';
@@ -381,6 +381,19 @@ export class GCPSecretManagerBackend implements WritableSecretBackend {
       return this.readKey(projectId, resolvePath, token);
     }
     return this.readUnder(projectId, resolvePath, token);
+  }
+
+  /**
+   * The keys under `prefix`, from the project's list of secrets, which carries
+   * names and labels and no payload. No version is accessed, so a secret whose
+   * value this credential may not read, or that holds no version, is listed.
+   */
+  async listEntryKeys(prefix: string): Promise<KeyListing> {
+    const { projectId, token } = await this.ensureAuth();
+    const keys = (await this.listKeys(projectId, token))
+      .map(({ key }) => key)
+      .filter((key) => key === prefix || key.startsWith(`${prefix}/`));
+    return { keys, unread: [] };
   }
 
   async store(key: string, value: string): Promise<void> {

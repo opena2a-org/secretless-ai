@@ -270,7 +270,7 @@ export class LinuxKeychainBackend implements WritableSecretBackend {
         unread.push({ key, error });
       }
     }
-    return { keys, unread, valuesLookedUp: true };
+    return { keys, unread };
   }
 
   async delete(key: string): Promise<boolean> {

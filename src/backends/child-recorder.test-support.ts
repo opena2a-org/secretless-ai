@@ -33,6 +33,8 @@ export type RecorderMode =
   | { kind: 'wrong' }
   /** Answer `-w` but fail the `-g` encoding probe (security only). */
   | { kind: 'probe-fails' }
+  /** Answer for an entry's attributes and refuse its value (`-w`, `-g`) with exit 36 (security only). */
+  | { kind: 'values-refused' }
   /** The collection is locked and no unlock dialog is answered (secret-tool only). */
   | { kind: 'locked' };
 
@@ -198,6 +200,10 @@ function run(cmd) {
   if (sub === 'find-generic-password') {
     const item = state[keyOf(s, a)];
     if (!item) { process.stderr.write(NOT_FOUND); return 44; }
+    if (control.kind === 'values-refused' && (cmd.includes('-w') || cmd.includes('-g'))) {
+      process.stderr.write('security: SecKeychainItemCopyContent: User interaction is not allowed.\\n');
+      return 36;
+    }
     const bytes = Buffer.from(item.hex, 'hex');
     const printable = [...bytes].every(b => b >= 0x20 && b <= 0x7e);
     if (cmd.includes('-g')) {

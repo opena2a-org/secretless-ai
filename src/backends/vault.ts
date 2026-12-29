@@ -9,7 +9,7 @@
  */
 
 import * as crypto from 'crypto';
-import type { WritableSecretBackend, BackendHealth, ResolveOptions, StoreScopeLine } from './types';
+import type { WritableSecretBackend, BackendHealth, KeyListing, ResolveOptions, StoreScopeLine, UnreadKey } from './types';
 import { boundedFetch, describeRequest, type BoundedResponse } from './bounded-fetch';
 
 const DEFAULT_MOUNT_PATH = 'secret';
@@ -70,6 +70,21 @@ export interface VaultBackendConfig {
   token?: string;
   /** KV v2 mount path. Default: "secret". */
   mountPath?: string;
+}
+
+/**
+ * Whether KV v2 metadata describes an entry whose latest version can be read:
+ * there is one, and it is neither destroyed nor deleted. `deletion_time` is
+ * also set ahead of time, by `delete_version_after`, so it counts once passed.
+ */
+function holdsCurrentVersion(body: unknown): boolean {
+  const data = (body as {
+    data?: { current_version?: number; versions?: Record<string, { deletion_time?: string; destroyed?: boolean }> };
+  } | null)?.data;
+  if (data?.current_version === 0) return false;
+  const latest = data?.versions?.[String(data.current_version)];
+  if (latest?.destroyed) return false;
+  return !(latest?.deletion_time && Date.parse(latest.deletion_time) <= Date.now());
 }
 
 export class VaultBackend implements WritableSecretBackend {
@@ -149,11 +164,36 @@ export class VaultBackend implements WritableSecretBackend {
    * Uses the KV v2 metadata LIST endpoint.
    */
   private async listPrefix(prefix: string): Promise<Record<string, string>> {
+    const results: Record<string, string> = {};
+
+    for (const fullPath of await this.listNames(prefix)) {
+      const readUrl = this.kvUrl('data', fullPath);
+      const readResponse = await this.request('GET', readUrl);
+
+      if (readResponse.ok) {
+        const body = await readResponse.json() as {
+          data?: { data?: Record<string, string> };
+        };
+        const value = body.data?.data?.value;
+        if (value !== undefined) {
+          results[fullPath] = value;
+        }
+      }
+    }
+
+    return results;
+  }
+
+  /**
+   * The paths of the entries directly under `prefix`, from the KV v2 metadata
+   * LIST. The answer holds names alone. A deleted entry is still named.
+   */
+  private async listNames(prefix: string): Promise<string[]> {
     const listUrl = this.kvUrl('metadata', prefix);
     const listResponse = await this.request('LIST', listUrl);
 
     if (listResponse.status === 404) {
-      return {};
+      return [];
     }
 
     // Only a 404 means nothing is stored under the prefix. A refused LIST
@@ -172,29 +212,39 @@ export class VaultBackend implements WritableSecretBackend {
       data?: { keys?: string[] };
     };
 
-    const keys = listBody.data?.keys ?? [];
-    const results: Record<string, string> = {};
+    // Skip subdirectories (trailing /)
+    return (listBody.data?.keys ?? [])
+      .filter((key) => !key.endsWith('/'))
+      .map((key) => `${prefix}/${key}`);
+  }
 
-    for (const key of keys) {
-      // Skip subdirectories (trailing /)
-      if (key.endsWith('/')) continue;
-
-      const fullPath = `${prefix}/${key}`;
-      const readUrl = this.kvUrl('data', fullPath);
-      const readResponse = await this.request('GET', readUrl);
-
-      if (readResponse.ok) {
-        const body = await readResponse.json() as {
-          data?: { data?: Record<string, string> };
-        };
-        const value = body.data?.data?.value;
-        if (value !== undefined) {
-          results[fullPath] = value;
-        }
+  /**
+   * The entries directly under `prefix`, without a request for any value: only
+   * the `metadata` path is asked, never `data`. LIST goes on naming an entry
+   * after `delete`, which deletes its latest version and keeps its metadata, so
+   * each name is confirmed by that metadata (version numbers and timestamps).
+   * A token that may list and may not read metadata gets every listed name:
+   * nothing it may ask says which of them were deleted.
+   */
+  async listEntryKeys(prefix: string): Promise<KeyListing> {
+    this.ensureConfigured();
+    const keys: string[] = [];
+    const unread: UnreadKey[] = [];
+    for (const key of await this.listNames(prefix)) {
+      const response = await this.request('GET', this.kvUrl('metadata', key));
+      if (response.status === 404) continue;
+      if (response.status === 403) {
+        keys.push(key);
+      } else if (!response.ok) {
+        unread.push({
+          key,
+          error: new Error(`Vault would not answer for "${key}".\n\n  Vault: metadata read failed (HTTP ${response.status})`),
+        });
+      } else if (holdsCurrentVersion(await response.json())) {
+        keys.push(key);
       }
     }
-
-    return results;
+    return { keys, unread };
   }
 
   async store(key: string, value: string): Promise<void> {
