@@ -3812,7 +3812,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/init.ts:320:54",
+      "bom-ref": "crypto:src/init.ts:369:54",
       "name": "SHA-256",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -3830,7 +3830,7 @@
         "occurrences": [
           {
             "location": "src/init.ts",
-            "line": 320,
+            "line": 369,
             "offset": 54,
             "symbol": "keepReplacedHook",
             "additionalContext": "createHash"
@@ -5840,7 +5840,7 @@
         "crypto:src/bundle.ts:124:14",
         "crypto:src/bundle.ts:138:20",
         "crypto:src/bundle.ts:208:22",
-        "crypto:src/init.ts:320:54",
+        "crypto:src/init.ts:369:54",
         "crypto:src/mcp/binding-home-id.ts:134:14",
         "crypto:src/mcp/rewrite.ts:93:16",
         "crypto:src/mcp/rewrite.ts:102:10",
