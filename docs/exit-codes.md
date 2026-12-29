@@ -23,7 +23,7 @@ In the commands on this page:
 
 | Exit code | Meaning |
 |---|---|
-| `0` | The command ran and its code reports no failure. In the runs listed under this table the text reports a failure that the code does not. |
+| `0` | The command ran and its code reports no failure. In the runs listed under this table a failure or an unread part is in the text only, or in neither the code nor the text. |
 | `1` | The command ran and the answer is a failure: a credential was found, a part was not read, a check did not pass, or the work was not done. The runs listed under this table are the exceptions. |
 | `2` | The command line was refused before anything ran. Nothing was read and nothing was changed. |
 
@@ -32,8 +32,12 @@ Gate on `2` separately from `1`: it means the tool did not answer the question, 
 Exit 0 is not in every run a statement that nothing failed. These runs exited 0 with the failure in the text only, so a script reads the line named in the command's section and not the code alone:
 
 - `secretless-ai import --detect` over a `.env` file it could not import, because the store could not be used or the file could not be read. See [`secretless-ai import`](#secretless-ai-import).
-- `secretless-ai scan --history` over a history file it could not read, or over lines it did not read. An unread part gives exit 1 in `secretless-ai scan` over files and in `secretless-ai verify`, and does not here. See [`secretless-ai scan`](#secretless-ai-scan).
+- `secretless-ai scan --history` over a history file it could not read, or over lines it did not read. A file that could not be read gives exit 1 in `secretless-ai scan` over files, and does not here. See [`secretless-ai scan`](#secretless-ai-scan).
 - `secretless-ai doctor` over a shell profile it could not read. See [`secretless-ai doctor`](#secretless-ai-doctor).
+
+Exit 0 is not in every run a statement that everything was read, either. These runs exited 0 over a part that was not read, and no line of the output names that part:
+
+- `secretless-ai verify` over a `.env` or a `CLAUDE.md` that could not be read or is over 10 MB, and over a line of either file longer than 4,096 characters. See [`secretless-ai verify`](#secretless-ai-verify).
 
 These were confirmed with the same runs:
 
@@ -78,11 +82,14 @@ Unlike `secretless-ai scan` over files, `secretless-ai scan --history` does not 
 
 ## `secretless-ai verify`
 
-`verify` reads the environment variables of the shell it runs in and the files an AI tool reads. It exits 0 only when it can say both that a key is usable and that none is exposed.
+`verify` reads the environment variables of the shell it runs in and the files an AI tool reads. It exits 0 when a known key variable is set and it found no credential in what it read. That is less than a statement that no key is exposed: three of the exit 0 rows below are runs over a file or a line that holds a credential and was not read.
 
 | Exit code | Condition | A line of the output |
 |---|---|---|
 | `0` | A known API key variable is set in the environment, and no credential is in AI context or a transcript. | `PASS Secrets accessible via env vars, hidden from AI context (source files: run secretless-ai scan).` |
+| `0` | A key variable is set, and `.env` or `CLAUDE.md` holds a credential and has no read permission. The file is passed over, and no line of the output names it. | `files read: none (no AI context file or transcript found)` |
+| `0` | A key variable is set, and `.env` or `CLAUDE.md` holds a credential and is over 10 MB. The file is passed over, and no line of the output names it. | `files read: none (no AI context file or transcript found)` |
+| `0` | A key variable is set, and `.env` or `CLAUDE.md` holds a credential on a line longer than 4,096 characters, here 4,173 and 4,154. The file is read and that line is not, and no line of the output says so. | `PASS Secrets accessible via env vars, hidden from AI context (source files: run secretless-ai scan).` |
 | `1` | No known API key variable is set in the environment. This is the state of a project just set up, before a key is stored. | `WARN No API keys found in env vars.` |
 | `1` | A credential is in a file an AI tool reads, here `.env` or `CLAUDE.md`, whether or not a key variable is set. | `FAIL Credentials found in AI context or transcripts.` |
 | `1` | A key variable is set and nothing was found, but a transcript was not read, here a symbolic link under `~/.claude/projects`. | `NOT CHECKED No credentials found in what was read, but 1 transcript path was not read, so this is not a pass.` |
@@ -91,6 +98,11 @@ Unlike `secretless-ai scan` over files, `secretless-ai scan --history` does not 
 | `2` | A flag `verify` does not have, here `--jsno`. | `Unknown option: --jsno` |
 
 Exit 1 with the `WARN` line does not mean a credential is exposed. In that run the line that answers the exposure question is `AI context: clean (no credentials found)`, printed above the verdict. A script that runs `verify` in a shell with no API key set reads that line, or sets the key variable first.
+
+Exit 0 with the `PASS` line does not mean that every file and every line was read. Unlike a transcript that was not read, which gives `NOT CHECKED` and exit 1, a `.env` or a `CLAUDE.md` that was not read changes neither the verdict nor the code. Each of the three such rows was run once with `.env` and once with `CLAUDE.md` holding the value, and all six runs printed `AI context: clean (no credentials found)` and the `PASS` line and exited 0. With the same value on a short line of a readable file, each file gave the `FAIL` line and exit 1.
+
+- A file that was passed over is missing from the `files read:` line near the top of the output, which names each context file that was read. A script that expects `.env` or `CLAUDE.md` to be checked reads that line for the file's name.
+- Nothing in the output marks a line that was not read: with both files holding the long line, that line was `files read: CLAUDE.md, .env`. A script that needs that answer checks the length of the lines itself before the run.
 
 ## `secretless-ai status`
 
