@@ -135,9 +135,11 @@ Not every line uses the prefix. With the same value set, the rows of `status`, t
 
 | Variable | What it changes | Values | Unset |
 | --- | --- | --- | --- |
-| `SECRETLESS_AIM_TOKEN` | **Credential.** The bearer token `broker start` sends to the AIM server that `--aim-url` names. `--aim-token` wins over it; without `--aim-url` it is not used. Source: `src/broker/daemon.ts`, `src/broker/server.ts` | A token | No token is sent |
+| `SECRETLESS_AIM_TOKEN` | **Credential.** The bearer token `broker start` sends to the AIM server that `--aim-url` names. Without `--aim-url` it is not used. Source: `src/broker/daemon.ts`, `src/broker/server.ts` | A token | No token is sent |
 | `SECRETLESS_BROKER_DECISION_EVENTS` | The file `broker start` appends its [decision events](use-cases/broker-decision-events.md) to | A file path. Empty is unset. A file that cannot be opened stops the start | No events are written |
 | `AIM_API_KEY` | **Credential.** No command reads it. A program that builds the exported `CredentialEventEmitter` with an AIM audit URL sends it there as a bearer token. Source: `src/broker/events.ts` | A key. Empty is unset | The events are sent without it |
+
+The `--aim-token` flag wins over `SECRETLESS_AIM_TOKEN`. Prefer the variable: a flag value shows in `ps` and in shell history.
 
 `SECRETLESS_BROKER_DECISION_EVENTS=/tmp npx secretless-ai broker start`, where `/tmp` is a folder and not a file, exited 1:
 
