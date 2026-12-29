@@ -49,10 +49,10 @@ const SETTLE_MS = 250;
 
 /**
  * The fields README.md lists for the usage event, by the key each has in the
- * body: tool name, version, command name, success, duration, platform, Node
- * major version, install_id.
+ * body: tool name, version, event type, command name, success, duration,
+ * platform, Node major version, install_id.
  */
-const README_KEYS = ['duration_ms', 'install_id', 'name', 'node_major', 'platform', 'success', 'tool', 'version'];
+const README_KEYS = ['duration_ms', 'event', 'install_id', 'name', 'node_major', 'platform', 'success', 'tool', 'version'];
 
 const made: string[] = [];
 function tmp(prefix: string): string {
@@ -369,16 +369,14 @@ describeIfBuilt.each(CELLS)('telemetry on: `%s` of a tree that holds secrets', (
     expect(connections(res.egress)).toEqual([`127.0.0.1:${res.port}`]);
   });
 
-  // Expected to fail on today's CLI: the body also holds `event`, which the
-  // README's list of fields does not name. The test after this one records
-  // that key and its value.
-  it.fails('the keys of the body are the fields the README lists', () => {
-    expect(Object.keys(body(res)).sort()).toEqual(README_KEYS); // fails today: the body holds a ninth key, `event`, that README.md does not list
+  // The body held `event` while the README's list of fields did not name it,
+  // and this test was expected to fail. The README names it now.
+  it('the keys of the body are the fields the README lists', () => {
+    expect(Object.keys(body(res)).sort()).toEqual(README_KEYS);
   });
 
-  it('the body holds each field the README lists and, today, one key beyond them: `event`, the word `command`', () => {
+  it('each field of the body holds what this run was: its `event` is the word `command`', () => {
     const sent = body(res);
-    expect(Object.keys(sent).filter((key) => !README_KEYS.includes(key))).toEqual(['event']);
     expect(sent).toEqual({
       tool: 'secretless-ai',
       version: PACKAGE_VERSION,
