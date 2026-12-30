@@ -313,8 +313,17 @@ export class CachedBackend implements WritableSecretBackend {
       return cachedResults;
     }
 
-    // Cache miss or expired — resolve from the real backend
-    const results = await this.inner.resolve(secretPath, options);
+    // Cache miss or expired — resolve from the real backend. A backend that
+    // leaves out an entry it could not read says so through `unread`; the
+    // caller's own listener, if it gave one, hears it too.
+    let leftOut = 0;
+    const results = await this.inner.resolve(secretPath, {
+      ...options,
+      unread: (key, error) => {
+        leftOut++;
+        options?.unread?.(key, error);
+      },
+    });
 
     // Store results in cache, under this scope
     let cachedCount = 0;
@@ -322,14 +331,21 @@ export class CachedBackend implements WritableSecretBackend {
       cache.entries[entryKey(this.scope, name)] = { value, cachedAt: now, writer: this.writerStamp, scope: this.scope };
       cachedCount++;
     }
-    // Mark the prefix as fully resolved
-    cache.entries[prefixMarker] = {
-      value: '',
-      cachedAt: now,
-      writer: this.writerStamp,
-      scope: this.scope,
-      count: cachedCount,
-    };
+    // Mark the prefix as fully resolved, which it is only when the backend
+    // answered for every entry: with one left out, the marker would hand the
+    // part back as the whole until it expired, and the entry the store had
+    // refused would read as not stored after the refusal was mended.
+    if (leftOut === 0) {
+      cache.entries[prefixMarker] = {
+        value: '',
+        cachedAt: now,
+        writer: this.writerStamp,
+        scope: this.scope,
+        count: cachedCount,
+      };
+    } else {
+      delete cache.entries[prefixMarker];
+    }
 
     this.saveCache(cache);
     return results;

@@ -22,6 +22,8 @@ export {
   warm,
   preloadCache,
   type WarmResult,
+  type CachePreload,
+  type CachePreloadRefusal,
 } from './warm';
 
 export {

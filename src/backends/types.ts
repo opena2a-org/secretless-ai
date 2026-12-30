@@ -94,6 +94,16 @@ export interface ResolveOptions {
    * gcp-sm reads a `secret/NAME` path as one entry.
    */
   exact?: boolean;
+  /**
+   * Told of each entry a prefix read leaves out because the store would not
+   * answer for it, with the store's own error: it names the entry and never
+   * holds a value. Only a backend whose prefix read goes on past such an
+   * entry calls it (Vault, whose LIST names a key its token may not read);
+   * every other backend throws at the first one. What `resolve` returns is
+   * the same with or without it. The cache layer passes it on, and does not
+   * record a prefix as read in full when an entry of it was left out.
+   */
+  unread?: (key: string, error: Error) => void;
 }
 
 /**

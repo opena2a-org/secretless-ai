@@ -152,6 +152,7 @@ export {
   installDaemon, uninstallDaemon, isDaemonInstalled,
   hookCheck, runHookCheck,
   type SessionState, type SessionStatus,
-  type WarmResult, type InstallResult, type UninstallResult,
+  type WarmResult, type CachePreload, type CachePreloadRefusal,
+  type InstallResult, type UninstallResult,
   type HookCheckResult,
 } from './session';

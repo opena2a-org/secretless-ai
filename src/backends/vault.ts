@@ -138,7 +138,7 @@ export class VaultBackend implements WritableSecretBackend {
       if (options?.exact) return {};
 
       // 404 on direct read -- try listing keys under this prefix
-      return this.listPrefix(path);
+      return this.listPrefix(path, options);
     }
 
     throw new Error(`Vault: read failed (HTTP ${readResponse.status})`);
@@ -158,8 +158,14 @@ export class VaultBackend implements WritableSecretBackend {
   /**
    * List all keys under a prefix and read each one.
    * Uses the KV v2 metadata LIST endpoint.
+   *
+   * A key whose read is not answered is left out of the result, as before,
+   * and `options.unread` is told of it in the words a direct read of that
+   * key throws (a 404 is a key deleted since the LIST, and is no refusal).
+   * Without this a token that may list and not read gave `warm` an answer
+   * that looked like an empty store.
    */
-  private async listPrefix(prefix: string): Promise<Record<string, string>> {
+  private async listPrefix(prefix: string, options?: ResolveOptions): Promise<Record<string, string>> {
     const results: Record<string, string> = {};
 
     for (const key of await this.listNames(prefix)) {
@@ -175,6 +181,12 @@ export class VaultBackend implements WritableSecretBackend {
         if (value !== undefined) {
           results[fullPath] = value;
         }
+      } else if (readResponse.status !== 404) {
+        options?.unread?.(fullPath, new Error(
+          readResponse.status === 403
+            ? `Vault: permission denied reading "${fullPath}"`
+            : `Vault: read failed (HTTP ${readResponse.status})`,
+        ));
       }
     }
 
