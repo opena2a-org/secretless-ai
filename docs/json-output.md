@@ -1,6 +1,6 @@
 # JSON output
 
-For a script or a coding assistant that reads what the tool prints: which commands take `--json`, the fields each one prints, a sample of each, and what the other commands do with the flag.
+For a script or a coding assistant that reads what the tool prints: which commands take `--json`, the fields each one prints, a sample of each, what arrives when one fails, and what the other commands do with the flag.
 
 ## Which commands take it
 
@@ -18,9 +18,9 @@ The flag comes after the command, before or after its other arguments: `secretle
 
 ## How to read it
 
-- Standard output holds one JSON document and nothing else. Messages for a person go to standard error.
+- When a command prints a document, standard output holds that one JSON document and nothing else. Messages for a person go to standard error.
 - Exit 1 can come with a document or without one. A finding exits 1 with a document. A path that does not exist, or a store that `secret list` or `secret show` cannot read, exits 1 with nothing on standard output and the reason on standard error. Check that standard output is not empty before parsing it.
-- Exit 2 means the command line was refused and nothing ran. There is no document.
+- Exit 2 means the command line was refused and nothing ran. There is no document, and one refusal writes text to standard output, so check for exit 2 first. [When a command fails](#when-a-command-fails) shows it.
 - No document holds a stored value or the credential a scan found. A finding's `preview` has the credential replaced by a marker.
 
 ### Which fields a script can rely on
@@ -467,6 +467,69 @@ A stored name with an open exposure, exit 0:
   "stored": true,
   "backend": "local"
 }
+```
+
+## When a command fails
+
+Each command of the table at the top of this page, in failures that need no network and no credential. A script handles all of them in this order:
+
+1. Exit 2: do not parse standard output. There is no document, and standard output is not always empty.
+2. Standard output is empty: there is no document, and the reason is on standard error.
+3. Otherwise standard output is one JSON document. At exit 1 it can be a finding or a failure, so read the fields.
+
+Each row was run in an empty project, with a home directory whose `~/.secretless-ai/config.json` holds `{"backend":"local"}` unless the row says otherwise. The last column quotes a part of the message, with the project shown as `/path/to/project`.
+
+| Command | What is wrong | Exit code | Standard output | Standard error |
+| --- | --- | --- | --- | --- |
+| `secretless-ai scan nope --json` | The path does not exist | 1 | Empty | `File or directory not found: /path/to/project/nope` |
+| `secretless-ai scan --history nope --json` | This form takes no path | 2 | Empty | `--history scans shell history and takes no path; give the path without --history to scan it: nope` |
+| `secretless-ai status nope --json` | The directory does not exist | 1 | Empty | `Directory not found: /path/to/project/nope` |
+| `secretless-ai status --json` | `~/.secretless-ai/config.json` holds `{"backend":"nosuch"}`, a backend this version does not implement | 1 | JSON, with `configuredBackend`, `unsupportedBackend` and `summary` | Empty |
+| `secretless-ai secret list --json` | `~/.secretless-ai/config.json` holds `{"backend":"nosuch"}` | 1 | Empty | `Error: Backend "nosuch" is not supported by secretless-ai` |
+| `secretless-ai secret list extra --json` | This command takes no name | 2 | **Text, not JSON** | `but "extra" was given.` |
+| `secretless-ai secret list --needs-rotation --json` | `~/.secretless-ai/secret-annotations.json` holds `[`, which is not valid JSON | 1 | Empty | `Error: The secret descriptions and metadata could not be read.` |
+| `secretless-ai secret list --needs-rotation extra --json` | This command takes no name | 2 | **Text, not JSON** | `but "extra" was given.` |
+| `secretless-ai secret list --all-profiles --json` | `~/.secretless-ai/config.json` holds `{"backend":"local","profiles":{"old":{"backend":"nosuch"}}}` | 1 | JSON, with `scope` and `profiles` | Empty |
+| `secretless-ai secret list --all-profiles --app shop --json` | The two flags cannot be combined | 2 | Empty | `--all-profiles lists the names of every profile and cannot be combined with --app. Nothing was listed.` |
+| `secretless-ai secret list --all-profiles extra --json` | This command takes no name | 2 | **Text, not JSON** | `but "extra" was given.` |
+| `secretless-ai secret show NO_SUCH_NAME --json` | The name is not stored | 1 | JSON, with `name`, `description`, `meta`, `recordedAt`, `updatedAt`, `stored` and `backend` | Empty |
+| `secretless-ai secret show 'bad name' --json` | The name has a character that names cannot have | 1 | Empty | `Error: Invalid secret name: "bad name". Only alphanumeric, dash, and underscore allowed.` |
+
+A document printed by a failing command has the same top-level fields as the sample in that command's section. There is no top-level `error` field. In `status` the failure is in `unsupportedBackend`, which is `null` otherwise; in `secret list --all-profiles` it is in the `error` of the profile; and in `secret show` it is `stored`:
+
+```bash
+secretless-ai secret show NO_SUCH_NAME --json
+```
+
+```json
+{
+  "name": "NO_SUCH_NAME",
+  "description": null,
+  "meta": {},
+  "recordedAt": null,
+  "updatedAt": null,
+  "stored": false,
+  "backend": "local"
+}
+```
+
+The rows marked **Text, not JSON** are the ones a script cannot parse. `secret list`, in each of its forms, answers an extra word with hints for a person on standard output:
+
+```bash
+secretless-ai secret list extra --json
+```
+
+```
+  List all:  secretless-ai secret list
+  By app:    secretless-ai secret list --app <name>
+  Filter:    secretless-ai secret list | grep "extra"
+```
+
+The reason is on standard error:
+
+```
+  `secret list` takes no arguments other than --long, --json, --app <name>, --needs-rotation and --all-profiles, but "extra" was given.
+  It lists every stored name, and it was NOT filtered by that token.
 ```
 
 ## Commands that do not take it
