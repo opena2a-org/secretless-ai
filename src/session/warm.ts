@@ -192,35 +192,61 @@ export async function warm(
  * before the session does.
  *
  * A read the store refuses is not counted and stops nothing here: the number
- * is what was preloaded. `preloadCacheReport` says what was refused.
+ * is what was preloaded. `WarmResult.cachePreload` says what was refused.
  *
  * @param sessionTtlSeconds - Session TTL to sync cache TTL with
  * @returns Number of secrets preloaded into cache
  */
 export async function preloadCache(sessionTtlSeconds: number): Promise<number> {
-  return (await preloadCacheReport(sessionTtlSeconds)).preloaded;
+  return (await readIntoCache(sessionTtlSeconds)).preloaded;
 }
 
 /**
- * `preloadCacheReport`, with a store that could not be opened at all given as
- * a refusal of the whole preload and not thrown. It throws one thing: a
- * backend this version does not implement, which is refused and is no
- * failure to preload (#182).
+ * The preload of the run that has just authenticated, with a store that could
+ * not be opened at all given as a refusal of the whole preload and not
+ * thrown. It throws one thing: a backend this version does not implement,
+ * which is refused and is no failure to preload (#182).
  *
- * `warm()` runs it once the session is warmed. The `warm` command runs it too
- * for a session that is warm already: the run that warmed it may have met a
- * refusal, and this is the run made after mending it. Entries the cache holds
- * are served from it, so a preload that went through asks the store nothing.
+ * Not exported: it takes a TTL and saves it as the cache TTL, so it is for
+ * the run that has just authenticated, which is `warm()` and nothing else. A
+ * run that authenticates nothing calls `preloadCacheForWarmSession`.
  *
  * @param sessionTtlSeconds - Session TTL to sync cache TTL with
  */
-export async function preloadCacheOutcome(sessionTtlSeconds: number): Promise<CachePreload> {
+async function preloadCacheOutcome(sessionTtlSeconds: number): Promise<CachePreload> {
+  return refusalNotThrown(() => readIntoCache(sessionTtlSeconds));
+}
+
+/** A store that could not be opened at all, as a refusal of the whole preload. */
+async function refusalNotThrown(preload: () => Promise<CachePreload>): Promise<CachePreload> {
   try {
-    return await preloadCacheReport(sessionTtlSeconds);
+    return await preload();
   } catch (err) {
     if (err instanceof UnsupportedBackendError) throw err;
     return { needed: true, preloaded: 0, refused: refusalOf(err, [...PRELOAD_PREFIXES], null) };
   }
+}
+
+/**
+ * The preload for a session that is warm already, run by the `warm` command
+ * when it authenticates nothing: the run that warmed the session may have met
+ * a refusal, and this is the run made after mending it. Entries the cache
+ * holds are served from it, so a preload that went through asks the store
+ * nothing.
+ *
+ * It takes no TTL, and that is the point of it. Whether the session is warm
+ * is read here from the session mark with its own TTL, the one it was
+ * authenticated for, as the hook and the broker read it. `warm --ttl` reads
+ * the mark with the TTL of its flag and calls a mark warm whose own TTL ended
+ * long ago: that word opens no store here. Null is the answer then, and for a
+ * mark that is absent or was changed, and nothing was opened or read.
+ *
+ * It writes no cache TTL either: the run that authenticated set it, and a run
+ * that authenticates nothing lengthens nothing.
+ */
+export async function preloadCacheForWarmSession(): Promise<CachePreload | null> {
+  if (!getSessionStatus().warm) return null;
+  return refusalNotThrown(() => readIntoCache());
 }
 
 /**
@@ -238,9 +264,13 @@ export async function preloadCacheOutcome(sessionTtlSeconds: number): Promise<Ca
  * Throws only what opening the backend throws. No value is kept, returned or
  * put in an error text.
  *
+ * With `sessionTtlSeconds` the cache TTL is raised to it first, for the run
+ * that has just authenticated a session of that TTL; without it no setting
+ * is written.
+ *
  * @param sessionTtlSeconds - Session TTL to sync cache TTL with
  */
-export async function preloadCacheReport(sessionTtlSeconds: number): Promise<CachePreload> {
+async function readIntoCache(sessionTtlSeconds?: number): Promise<CachePreload> {
   const backendType = resolveBackendType();
 
   // Only preload for backends that trigger external CLI prompts.
@@ -256,9 +286,11 @@ export async function preloadCacheReport(sessionTtlSeconds: number): Promise<Cac
 
   // Sync cache TTL with session TTL so entries stay valid for the entire session.
   // This prevents the scenario where cache expires mid-session and triggers a popup.
-  const currentCacheTtl = readCacheTtl();
-  if (currentCacheTtl < sessionTtlSeconds) {
-    writeCacheTtl(sessionTtlSeconds);
+  if (sessionTtlSeconds !== undefined) {
+    const currentCacheTtl = readCacheTtl();
+    if (currentCacheTtl < sessionTtlSeconds) {
+      writeCacheTtl(sessionTtlSeconds);
+    }
   }
 
   // Create the backend — factory wraps it with CachedBackend automatically.

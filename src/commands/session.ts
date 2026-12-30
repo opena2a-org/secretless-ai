@@ -1,5 +1,5 @@
 import { parseDuration, unsupportedBackend, UnsupportedBackendError } from '../backends/config';
-import { warm, preloadCacheOutcome, type CachePreload } from '../session/warm';
+import { warm, preloadCacheForWarmSession, type CachePreload } from '../session/warm';
 import { getSessionStatus } from '../session/session-state';
 import { installDaemon, uninstallDaemon, isDaemonInstalled } from '../session/install';
 import { formatRemainingTime, formatCommandError } from './utils';
@@ -49,12 +49,23 @@ export async function runWarm(args: string[]): Promise<number> {
     // preload here it said "already warm", exited 0 and preloaded nothing
     // until the session ended. What the cache holds is served from it, so a
     // preload that went through asks the store for nothing.
+    //
+    // It is given no TTL and reads the session mark itself, with the mark's
+    // own TTL. `current` was read with the TTL of `--ttl`, which calls a mark
+    // warm whose own TTL ended long ago; this run authenticates nothing, so
+    // for such a mark no store is opened, and it says so. No cache TTL is
+    // written on this path.
     try {
-      const preload = await preloadCacheOutcome(current.ttlSeconds);
-      printCacheLine(preload);
-      if (preload.refused) {
-        printRefusal(preload);
-        return 1;
+      const preload = await preloadCacheForWarmSession();
+      if (!preload) {
+        console.log('  Cache:        not preloaded: the session\'s own TTL has ended, so no store was opened');
+        console.log('                (to authenticate again and preload, run warm without --ttl)');
+      } else {
+        printCacheLine(preload);
+        if (preload.refused) {
+          printRefusal(preload);
+          return 1;
+        }
       }
     } catch (err) {
       console.error(`\n  Error: ${err instanceof Error ? err.message : String(err)}\n`);

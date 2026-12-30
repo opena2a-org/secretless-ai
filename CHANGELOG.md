@@ -47,7 +47,15 @@ nothing until the session ended. `warm` on a warm session now runs the
 preload too and prints the `Cache:` line under the expiry lines, exit 1 for a
 refusal; it authenticates nothing, writes no session mark and starts no
 broker there, as before, and what the cache holds is served from it, so a
-preload that went through asks the store for nothing.
+preload that went through asks the store for nothing. That run opens the
+store only for a session that is warm by the TTL it was authenticated with,
+read from the session mark as the hook and the broker read it, and it writes
+no cache TTL. `--ttl` there changes which session `warm` calls already warm,
+as it did, and nothing else: on a session whose own TTL has ended, `warm
+--ttl 30d` still prints `Session is already warm.`, and on its `Cache:` line
+`not preloaded: the session's own TTL has ended, so no store was opened`,
+reads no secret, saves no TTL and exits 0, and `warm` without `--ttl`
+authenticates again and preloads.
 What stays as it was: the TTL handling, `--no-broker`, the refusal of a
 backend this version does not implement, and every other command's output.
 `warm()` of the library still resolves and prints nothing when the preload is
@@ -62,8 +70,12 @@ recorder that stands in for `/usr/bin/security` behind the Keychain backend
 and the value cache: one that refuses every call and one that refuses values
 alone give the `NOT preloaded` line, the reason, the unlock command and exit
 1; an empty store gives the nothing-stored line and exit 0; a store that
-answers gives the count and exit 0. No Keychain entry of the machine is read,
-listed or written by them, and every stored value is made at run time.
+answers gives the count and exit 0. A second set runs `warm --ttl` over the
+real session mark and the real cache TTL setting, in a home made for the
+test: on a mark whose own TTL has ended no store is opened and no TTL is
+saved, and on a warm mark the preload runs and the cache TTL stays. No
+Keychain entry of the machine is read, listed or written by them, and every
+stored value is made at run time.
 `docs/commands.md`, `docs/troubleshooting.md`, `docs/exit-codes.md` and
 `llm-instructions.md` say the lines.
 
