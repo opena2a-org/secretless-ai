@@ -262,6 +262,17 @@ export class LocalBackend implements WritableSecretBackend {
     return results;
   }
 
+  /**
+   * The keys stored under `prefix`. The store is one encrypted file, read
+   * whole for any read, so this is the same read as `resolve` with the values
+   * left where they are.
+   */
+  async listKeyNames(prefix: string): Promise<string[]> {
+    return Object.keys(this.readStore()).filter(
+      (key) => !prefix || key === prefix || key.startsWith(prefix + '/'),
+    );
+  }
+
   async healthCheck(): Promise<BackendHealth> {
     const start = Date.now();
     const storePath = path.join(this.storeDir, STORE_FILE);

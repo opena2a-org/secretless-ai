@@ -362,7 +362,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/cache.ts:210:26",
+      "bom-ref": "crypto:src/backends/cache.ts:213:26",
       "name": "scrypt",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -379,7 +379,7 @@
         "occurrences": [
           {
             "location": "src/backends/cache.ts",
-            "line": 210,
+            "line": 213,
             "offset": 26,
             "symbol": "CachedBackend.constructor",
             "additionalContext": "scryptSync"
@@ -419,7 +419,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/cache.ts:485:16",
+      "bom-ref": "crypto:src/backends/cache.ts:494:16",
       "name": "platform random generator",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -436,7 +436,7 @@
         "occurrences": [
           {
             "location": "src/backends/cache.ts",
-            "line": 485,
+            "line": 494,
             "offset": 16,
             "symbol": "CachedBackend.encrypt",
             "additionalContext": "randomBytes"
@@ -476,7 +476,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/cache.ts:486:20",
+      "bom-ref": "crypto:src/backends/cache.ts:495:20",
       "name": "AES-256-GCM",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -495,7 +495,7 @@
         "occurrences": [
           {
             "location": "src/backends/cache.ts",
-            "line": 486,
+            "line": 495,
             "offset": 20,
             "symbol": "CachedBackend.encrypt",
             "additionalContext": "createCipheriv"
@@ -535,7 +535,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/cache.ts:496:22",
+      "bom-ref": "crypto:src/backends/cache.ts:505:22",
       "name": "AES-256-GCM",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -554,7 +554,7 @@
         "occurrences": [
           {
             "location": "src/backends/cache.ts",
-            "line": 496,
+            "line": 505,
             "offset": 22,
             "symbol": "CachedBackend.decrypt",
             "additionalContext": "createDecipheriv"
@@ -709,7 +709,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/gcp-sm.ts:675:18",
+      "bom-ref": "crypto:src/backends/gcp-sm.ts:688:18",
       "name": "RSA-SHA256",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -726,7 +726,7 @@
         "occurrences": [
           {
             "location": "src/backends/gcp-sm.ts",
-            "line": 675,
+            "line": 688,
             "offset": 18,
             "symbol": "GCPSecretManagerBackend.exchangeJwtForToken",
             "additionalContext": "createSign"
@@ -997,7 +997,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/local.ts:357:16",
+      "bom-ref": "crypto:src/backends/local.ts:368:16",
       "name": "platform random generator",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -1014,7 +1014,7 @@
         "occurrences": [
           {
             "location": "src/backends/local.ts",
-            "line": 357,
+            "line": 368,
             "offset": 16,
             "symbol": "LocalBackend.encrypt",
             "additionalContext": "randomBytes"
@@ -1054,7 +1054,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/local.ts:358:20",
+      "bom-ref": "crypto:src/backends/local.ts:369:20",
       "name": "AES-256-GCM",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -1073,7 +1073,7 @@
         "occurrences": [
           {
             "location": "src/backends/local.ts",
-            "line": 358,
+            "line": 369,
             "offset": 20,
             "symbol": "LocalBackend.encrypt",
             "additionalContext": "createCipheriv"
@@ -1113,7 +1113,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/local.ts:369:22",
+      "bom-ref": "crypto:src/backends/local.ts:380:22",
       "name": "AES-256-GCM",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -1132,7 +1132,7 @@
         "occurrences": [
           {
             "location": "src/backends/local.ts",
-            "line": 369,
+            "line": 380,
             "offset": 22,
             "symbol": "LocalBackend.decrypt",
             "additionalContext": "createDecipheriv"
@@ -5780,20 +5780,20 @@
         "crypto:src/backends/cache.ts:69:10",
         "crypto:src/backends/cache.ts:116:20",
         "crypto:src/backends/cache.ts:159:16",
-        "crypto:src/backends/cache.ts:210:26",
-        "crypto:src/backends/cache.ts:485:16",
-        "crypto:src/backends/cache.ts:486:20",
-        "crypto:src/backends/cache.ts:496:22",
+        "crypto:src/backends/cache.ts:213:26",
+        "crypto:src/backends/cache.ts:494:16",
+        "crypto:src/backends/cache.ts:495:20",
+        "crypto:src/backends/cache.ts:505:22",
         "crypto:src/backends/gcp-sm.ts:299:36",
         "crypto:src/backends/gcp-sm.ts:359:55",
-        "crypto:src/backends/gcp-sm.ts:675:18",
+        "crypto:src/backends/gcp-sm.ts:688:18",
         "crypto:src/backends/local.ts:95:16",
         "crypto:src/backends/local.ts:106:10",
         "crypto:src/backends/local.ts:114:10",
         "crypto:src/backends/local.ts:173:26",
-        "crypto:src/backends/local.ts:357:16",
-        "crypto:src/backends/local.ts:358:20",
-        "crypto:src/backends/local.ts:369:22",
+        "crypto:src/backends/local.ts:368:16",
+        "crypto:src/backends/local.ts:369:20",
+        "crypto:src/backends/local.ts:380:22",
         "crypto:src/backends/onepassword.ts:119:31",
         "crypto:src/backends/profiles.ts:237:12",
         "crypto:src/backends/vault.ts:98:24",

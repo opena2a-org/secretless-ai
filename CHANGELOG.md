@@ -2,6 +2,46 @@
 
 ## [Unreleased]
 
+**`run --only` and `env --only` ask the store for the named entries alone,
+so an entry it refuses does not stop a command that never asked for it.** Both
+read every stored value and kept the named ones. On the macOS Keychain, one
+entry the Keychain would not hand over stopped `run --only A,B -- <command>`
+before the command started, though neither name was that entry, while `secret
+get A` on the same machine read its one entry and answered; and every stored
+value was held in memory to hand over two. Now, on every backend, the names
+are taken from a request that asks for no value (the name index beside an OS
+keychain, the keys of the encrypted file, the KV v2 metadata LIST of Vault,
+the listing of secret names and labels of GCP Secret Manager, `op item list`
+of 1Password), and each named entry is then read on its own, as `secret get`
+reads it. Against a stand-in store of five entries, one of which it refuses, `run
+--only` of two other names asked for three values before this change (its two
+and the refused one, where the read stopped) and did not run the command; it
+asks for two now and runs the command with both. What stays as it was: a name is matched without case,
+a name that is not stored is refused with the same message and near-miss
+hint before any value is asked for, an empty `--only` is refused, a refusal
+of an entry `--only` names still stops the command with the store's own
+message, and a variable the shell exports under the name of a stored secret
+that `--only` did not name is still left out of the command's environment.
+`run` and `env` without `--only`, `secret get`, `secret set`, `secret list`
+and the stored format are unchanged. On Vault, GCP Secret Manager and
+1Password, against a stand-in of each that holds four entries and refuses
+one, a load of two other names asked for four values before this change and
+asks for two now; on GCP Secret Manager and 1Password the refused entry
+stopped that load, and it does not now. Three things differ there. The names
+are listed from the store on every `--only` run, with the value cache on too:
+one listing, which returns no value, where a warm cache answered without
+asking the store. On GCP Secret Manager each named entry is read as `secret
+get` reads it, the secret's labels and then its value, so `--only` needs
+`secretmanager.secrets.get` beside the list and the access; the Secret
+Manager Viewer role the listing already needs holds it. And on Vault a named
+entry the token may not read is refused with Vault's own `permission denied
+reading`, as `secret get` refuses it: the read of every entry left such an
+entry out, and `--only` reported the name as not in the store. Held by tests that put a
+store which counts each request for a value behind `run` and `env`, by
+tests that count the `security` and `secret-tool` programs started for a load
+of two names out of three, and by tests that count the value requests a
+stand-in Vault, Secret Manager project and `op` receive.
+
 **The guard hook refuses a Bash command that reads any file on the tool's
 list of secret files, not the dotenv, key and certificate names only.** The
 list is `SECRET_FILE_PATTERNS` in `src/patterns.ts`, the files an AI tool must

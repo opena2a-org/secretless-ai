@@ -32,6 +32,22 @@ export interface SecretBackend {
    * leaves it out, and its names are taken from `resolve`.
    */
   listEntryKeys?(prefix: string): Promise<KeyListing>;
+
+  /**
+   * The keys recorded at `prefix` and under `prefix/`, taken from what names
+   * the backend's keys without their values (the name index beside an OS
+   * keychain, the keys of the local file, Vault's KV v2 metadata LIST, GCP
+   * Secret Manager's listing of names and labels, `op item list`) and not
+   * from the entries: no value is asked for, and no entry is asked whether it
+   * can be read. So an entry the store would refuse is named like any other,
+   * and a key the listing names that holds no value is named too: the read of
+   * that one entry answers for it. `run --only` and `env --only` use it to
+   * match names, and then read the named entries alone. Every backend this
+   * tool ships has one. It stays optional for a store written without it (a
+   * test's stand-in): `--only` there reads every entry as a run without it
+   * does.
+   */
+  listKeyNames?(prefix: string): Promise<string[]>;
 }
 
 /** What `listEntryKeys` found. */

@@ -145,15 +145,52 @@ export class VaultBackend implements WritableSecretBackend {
   }
 
   /**
+   * The keys one name below `prefix`, as `prefix/NAME`, from the KV v2
+   * metadata LIST: the answer names keys and holds no value, and no entry is
+   * read. One level, as a prefix read goes: a name that is a folder is left
+   * out. Refused as the prefix read's LIST is refused.
+   */
+  async listKeyNames(prefix: string): Promise<string[]> {
+    this.ensureConfigured();
+    return (await this.listNames(prefix)).map((name) => `${prefix}/${name}`);
+  }
+
+  /**
    * List all keys under a prefix and read each one.
    * Uses the KV v2 metadata LIST endpoint.
    */
   private async listPrefix(prefix: string): Promise<Record<string, string>> {
+    const results: Record<string, string> = {};
+
+    for (const key of await this.listNames(prefix)) {
+      const fullPath = `${prefix}/${key}`;
+      const readUrl = this.kvUrl('data', fullPath);
+      const readResponse = await this.request('GET', readUrl);
+
+      if (readResponse.ok) {
+        const body = await readResponse.json() as {
+          data?: { data?: Record<string, string> };
+        };
+        const value = body.data?.data?.value;
+        if (value !== undefined) {
+          results[fullPath] = value;
+        }
+      }
+    }
+
+    return results;
+  }
+
+  /**
+   * The names the KV v2 metadata LIST gives one level below `prefix`, without
+   * the folders among them. Names only: the LIST answer holds no value.
+   */
+  private async listNames(prefix: string): Promise<string[]> {
     const listUrl = this.kvUrl('metadata', prefix);
     const listResponse = await this.request('LIST', listUrl);
 
     if (listResponse.status === 404) {
-      return {};
+      return [];
     }
 
     // Only a 404 means nothing is stored under the prefix. A refused LIST
@@ -172,29 +209,8 @@ export class VaultBackend implements WritableSecretBackend {
       data?: { keys?: string[] };
     };
 
-    const keys = listBody.data?.keys ?? [];
-    const results: Record<string, string> = {};
-
-    for (const key of keys) {
-      // Skip subdirectories (trailing /)
-      if (key.endsWith('/')) continue;
-
-      const fullPath = `${prefix}/${key}`;
-      const readUrl = this.kvUrl('data', fullPath);
-      const readResponse = await this.request('GET', readUrl);
-
-      if (readResponse.ok) {
-        const body = await readResponse.json() as {
-          data?: { data?: Record<string, string> };
-        };
-        const value = body.data?.data?.value;
-        if (value !== undefined) {
-          results[fullPath] = value;
-        }
-      }
-    }
-
-    return results;
+    // Skip subdirectories (trailing /)
+    return (listBody.data?.keys ?? []).filter((key) => !key.endsWith('/'));
   }
 
   async store(key: string, value: string): Promise<void> {

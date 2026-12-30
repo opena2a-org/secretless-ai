@@ -243,6 +243,20 @@ export class OnePasswordBackend implements WritableSecretBackend {
     return results;
   }
 
+  /**
+   * The title of every item at `prefix` and under `prefix/`, from the list of
+   * item names `resolve` reads first (`op item list`): it carries titles and
+   * ids and no field, so no value is asked for. A title two items share is
+   * named twice. Fails as that list fails in `resolve`.
+   */
+  async listKeyNames(prefix: string): Promise<string[]> {
+    const vaultId = this.findVaultId();
+    if (!vaultId) return [];
+    return this.listItems(vaultId)
+      .map(i => i.title)
+      .filter(title => title === prefix || title.startsWith(prefix + '/'));
+  }
+
   async delete(key: string): Promise<boolean> {
     const vaultId = this.getVaultId();
     if (!vaultId) return false;

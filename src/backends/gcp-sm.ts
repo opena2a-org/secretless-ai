@@ -383,6 +383,19 @@ export class GCPSecretManagerBackend implements WritableSecretBackend {
     return this.readUnder(projectId, resolvePath, token);
   }
 
+  /**
+   * Each key that is `prefix` or lies under `prefix/` (every key for ''), from
+   * the listing of names and labels a prefix read starts with (listKeys). No
+   * version is accessed, so no value is read, and a secret this credential
+   * may not read is named like any other.
+   */
+  async listKeyNames(prefix: string): Promise<string[]> {
+    const { projectId, token } = await this.ensureAuth();
+    return (await this.listKeys(projectId, token))
+      .map(({ key }) => key)
+      .filter((key) => prefix === '' || key === prefix || key.startsWith(`${prefix}/`));
+  }
+
   async store(key: string, value: string): Promise<void> {
     const secretName = encodeStoreKey(key);
     const { projectId, token } = await this.ensureAuth();

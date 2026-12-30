@@ -675,6 +675,15 @@ export class MacOSKeychainBackend implements WritableSecretBackend {
     return { keys, unread, valuesLookedUp: false };
   }
 
+  /**
+   * The keys the index records under `prefix`. The index is a file beside the
+   * Keychain, so the Keychain is not asked anything: no value, and no entry's
+   * attributes.
+   */
+  async listKeyNames(prefix: string): Promise<string[]> {
+    return this.readIndex().filter(k => k === prefix || k.startsWith(prefix + '/'));
+  }
+
   async delete(key: string): Promise<boolean> {
     let deleted = false;
 
