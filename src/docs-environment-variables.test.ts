@@ -590,8 +590,8 @@ describe('docs/environment-variables.md names every environment variable the sou
     const scripts = (fs.readdirSync(path.join(REPO_ROOT, 'src'), { recursive: true }) as string[])
       .map(file => `src/${file.split(path.sep).join('/')}`)
       .filter(file => /\.[cm]?[jt]sx?$/.test(file) && !/\.(?:test|test-support)\.ts$/.test(file));
-    // The build does not compile this one: tests load it into the CLI they start.
-    expect(scripts.filter(file => !built.has(file))).toEqual(['src/scan-egress.preload.cjs']);
+    // The build does not compile these: tests load them into the CLI they start.
+    expect(scripts.filter(file => !built.has(file)).sort()).toEqual(['src/child-starts.preload.cjs', 'src/scan-egress.preload.cjs']);
   });
 
   it('finds the reads of each form the source has, so the check below is not vacuous', () => {
