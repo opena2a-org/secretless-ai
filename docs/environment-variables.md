@@ -327,10 +327,12 @@ With a `.secretless` file that lists `DEMO_API_NAME` and `OTHER_NAME`, `DEMO_API
     - OTHER_NAME
 ```
 
-`npx secretless-ai vault register demo --env NOT_SET_NAME` exited 1:
+`npx secretless-ai vault register demo --env NOT_SET_NAME`, run after `npx secretless-ai vault init`, exited 1:
 
 ```
   Error: Environment variable NOT_SET_NAME is not set
 ```
+
+In a home folder where `vault init` was not run, the same command exited 1 and printed `Error: Vault not initialized. Run:` in place of that line.
 
 The programs Secretless starts, such as the command after `run --`, `op`, `git`, `az` and an MCP server, get its environment too and may read variables of their own. Those are not on this page.
