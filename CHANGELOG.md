@@ -2,6 +2,33 @@
 
 ## [Unreleased]
 
+**Secrets stored at the same moment by separate processes are all kept in the
+encrypted file store.** The `local` backend read `secrets.enc`, added one
+entry and wrote the file back, with nothing to keep two writers apart. Where
+there is no terminal and no OS keychain (CI, containers, scripts), two steps
+that ran `secret set` or `import` at once lost entries: six `secret set`
+processes started together left five names in the store, each having printed
+`Stored:` and exited 0, and the missing one showed later, when `run` could
+not find it. Two more faults came with it. Every writer wrote through the one
+file `secrets.enc.tmp`, so a writer could exit 1 on `ENOENT ... rename`; and
+two processes that started on a machine with no store yet each made a salt
+of their own, after which `secret list` said the store `could not be
+decrypted`. A writer now holds a lock, `secrets.lock` in the store's folder,
+from before it reads the store until it has replaced it, so it works from the
+entries as they are when it writes. It replaces the file in one step: it
+writes a file of its own in the same folder and renames it over the store,
+keeping the store's mode, so a reader finds the old store or the new one and
+never part of either. Readers take no lock. The salt is put in place only
+where none is, and the process that came second reads the first one's. A
+lock left by a process that no longer exists is removed by the next writer,
+as is a lock older than 30 seconds whoever holds it, and so are the files an
+ended writer was about to rename. A writer that waits 90 seconds for a lock
+held by a running process refuses, names the lock and its holder, and writes
+nothing. `secret rm` takes the same lock. The file's format and its place are
+unchanged, so a store written by 0.23.1 opens as before; the other backends
+are unchanged. `src/local-store-concurrent-writes.test.ts` runs the built
+CLI as separate processes against one temporary home and holds each of these.
+
 **`warm` says when the store refused its preload, and exits 1 then, in place
 of `no secrets to preload` and exit 0.** `warm` reads every stored secret into
 the encrypted cache so that the session that follows asks the store for

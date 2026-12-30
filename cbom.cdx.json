@@ -766,7 +766,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/local.ts:95:16",
+      "bom-ref": "crypto:src/backends/local.ts:121:38",
       "name": "platform random generator",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -783,7 +783,64 @@
         "occurrences": [
           {
             "location": "src/backends/local.ts",
-            "line": 95,
+            "line": 121,
+            "offset": 38,
+            "symbol": "temporaryBeside",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=6"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the name of a temporary file, so two writers do not share one"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/backends/local.ts:212:16",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/backends/local.ts",
+            "line": 212,
             "offset": 16,
             "symbol": "loadOrCreateSalt",
             "additionalContext": "randomBytes"
@@ -823,7 +880,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/local.ts:106:10",
+      "bom-ref": "crypto:src/backends/local.ts:332:10",
       "name": "scrypt",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -840,7 +897,7 @@
         "occurrences": [
           {
             "location": "src/backends/local.ts",
-            "line": 106,
+            "line": 332,
             "offset": 10,
             "symbol": "deriveKey",
             "additionalContext": "scryptSync"
@@ -880,7 +937,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/local.ts:114:10",
+      "bom-ref": "crypto:src/backends/local.ts:340:10",
       "name": "SHA-256",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -898,7 +955,7 @@
         "occurrences": [
           {
             "location": "src/backends/local.ts",
-            "line": 114,
+            "line": 340,
             "offset": 10,
             "symbol": "deriveLegacyKey",
             "additionalContext": "createHash"
@@ -938,7 +995,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/local.ts:173:26",
+      "bom-ref": "crypto:src/backends/local.ts:399:26",
       "name": "AES-256-GCM",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -957,7 +1014,7 @@
         "occurrences": [
           {
             "location": "src/backends/local.ts",
-            "line": 173,
+            "line": 399,
             "offset": 26,
             "symbol": "LocalBackend.migrateIfNeeded",
             "additionalContext": "createDecipheriv"
@@ -997,7 +1054,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/local.ts:368:16",
+      "bom-ref": "crypto:src/backends/local.ts:530:19",
       "name": "platform random generator",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -1014,7 +1071,64 @@
         "occurrences": [
           {
             "location": "src/backends/local.ts",
-            "line": 368,
+            "line": 530,
+            "offset": 19,
+            "symbol": "LocalBackend.tryLock",
+            "additionalContext": "randomBytes"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "random"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "bytes=12"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the mark by which a writer knows the lock on the local secret store is still its own"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "random bytes read the same whichever generator made them"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/backends/local.ts:703:16",
+      "name": "platform random generator",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/backends/local.ts",
+            "line": 703,
             "offset": 16,
             "symbol": "LocalBackend.encrypt",
             "additionalContext": "randomBytes"
@@ -1054,7 +1168,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/local.ts:369:20",
+      "bom-ref": "crypto:src/backends/local.ts:704:20",
       "name": "AES-256-GCM",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -1073,7 +1187,7 @@
         "occurrences": [
           {
             "location": "src/backends/local.ts",
-            "line": 369,
+            "line": 704,
             "offset": 20,
             "symbol": "LocalBackend.encrypt",
             "additionalContext": "createCipheriv"
@@ -1113,7 +1227,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/local.ts:380:22",
+      "bom-ref": "crypto:src/backends/local.ts:715:22",
       "name": "AES-256-GCM",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -1132,7 +1246,7 @@
         "occurrences": [
           {
             "location": "src/backends/local.ts",
-            "line": 380,
+            "line": 715,
             "offset": 22,
             "symbol": "LocalBackend.decrypt",
             "additionalContext": "createDecipheriv"
@@ -5787,13 +5901,15 @@
         "crypto:src/backends/gcp-sm.ts:299:36",
         "crypto:src/backends/gcp-sm.ts:359:55",
         "crypto:src/backends/gcp-sm.ts:688:18",
-        "crypto:src/backends/local.ts:95:16",
-        "crypto:src/backends/local.ts:106:10",
-        "crypto:src/backends/local.ts:114:10",
-        "crypto:src/backends/local.ts:173:26",
-        "crypto:src/backends/local.ts:368:16",
-        "crypto:src/backends/local.ts:369:20",
-        "crypto:src/backends/local.ts:380:22",
+        "crypto:src/backends/local.ts:121:38",
+        "crypto:src/backends/local.ts:212:16",
+        "crypto:src/backends/local.ts:332:10",
+        "crypto:src/backends/local.ts:340:10",
+        "crypto:src/backends/local.ts:399:26",
+        "crypto:src/backends/local.ts:530:19",
+        "crypto:src/backends/local.ts:703:16",
+        "crypto:src/backends/local.ts:704:20",
+        "crypto:src/backends/local.ts:715:22",
         "crypto:src/backends/onepassword.ts:119:31",
         "crypto:src/backends/profiles.ts:237:12",
         "crypto:src/backends/vault.ts:98:24",

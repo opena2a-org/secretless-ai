@@ -55,6 +55,12 @@
     }
   },
   "src/backends/local.ts": {
+    "temporaryBeside/randomBytes": {
+      "protects": "the name of a temporary file, so two writers do not share one"
+    },
+    "LocalBackend.tryLock/randomBytes": {
+      "protects": "the mark by which a writer knows the lock on the local secret store is still its own"
+    },
     "loadOrCreateSalt/randomBytes": {
       "protects": "the salt of the key of the local secret store"
     },
