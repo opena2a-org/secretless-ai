@@ -4,6 +4,12 @@
  * Checks agent capabilities, trust scores, and verification status against
  * the AIM server. Results are cached for 60 seconds to reduce API calls.
  *
+ * The answer read is the one the AIM server gives for GET /api/v1/agents/:id: a flat object
+ * with `id`, `status`, `trustScore` and `capabilities` among its members (`agentResponse` in
+ * apps/backend/internal/interfaces/http/handlers/agent_handler.go of
+ * opena2a-org/agent-identity-management, read at 98168fe). `parseAgentResponse` says which
+ * members are read and how.
+ *
  * Two ways to ask:
  * - `getAgentIdentity` answers an identity or undefined, never an error. `/resolve` uses it.
  * - `lookupAgent` tells "AIM knows the agent" from "AIM does not know it" (404) from "AIM gave no
@@ -35,7 +41,8 @@ const MAX_RESPONSE_SIZE = 1024 * 1024;
  * - `found`: a 2xx answer whose body names the agent.
  * - `unknown`: AIM answered 404 for the agent.
  * - `unavailable`: no usable answer — no connection, a timeout, a 5xx, any other 4xx, a body over
- *   the size limit, a body that repeats a member, or a body with no `agentId`.
+ *   the size limit, a body that repeats a member, or a body that names no agent (no `id`, and
+ *   no `agentId` in its place).
  */
 export type AgentLookup =
   | { outcome: 'found'; identity: AgentIdentity }
@@ -247,18 +254,42 @@ export class AimClient {
   }
 }
 
-/** Parse an AIM API agent response into an AgentIdentity. */
+/**
+ * The `status` an AIM server gives a verified agent: `AgentStatusVerified` in the server's
+ * domain package (apps/backend/internal/domain/agent.go:56 at 98168fe). Its other statuses are
+ * `pending`, `suspended` and `revoked`.
+ */
+export const AIM_STATUS_VERIFIED = 'verified';
+
+/**
+ * Parse an AIM API agent response into an AgentIdentity.
+ *
+ * - The agent's id is `id`. `agentId` is read only when the body has no `id` member; an `id`
+ *   that is not a non-empty string names no agent, whatever `agentId` holds.
+ * - `verified` is true when `status` is `AIM_STATUS_VERIFIED`. When the body has no `status`
+ *   member, it is true when `verified` is the boolean true. A `status` that is present decides
+ *   alone: any other word, or a value that is not a string, is not verified, whatever
+ *   `verified` holds.
+ * - `trustScore` is a number, or 0. `capabilities` is the strings of a list, or none: the
+ *   server leaves the member out when it did not read the agent's grants.
+ */
 function parseAgentResponse(data: Record<string, unknown>): AgentIdentity | undefined {
-  const agentId = typeof data.agentId === 'string' ? data.agentId : undefined;
+  const named = has(data, 'id') ? data.id : data.agentId;
+  const agentId = typeof named === 'string' ? named : undefined;
   if (!agentId) return undefined;
 
   const trustScore = typeof data.trustScore === 'number' ? data.trustScore : 0;
   const capabilities = Array.isArray(data.capabilities)
     ? data.capabilities.filter((c): c is string => typeof c === 'string')
     : [];
-  const verified = typeof data.verified === 'boolean' ? data.verified : false;
+  const verified = has(data, 'status') ? data.status === AIM_STATUS_VERIFIED : data.verified === true;
 
   return { agentId, trustScore, capabilities, verified };
+}
+
+/** Whether the object has the member itself, not one it inherits. */
+function has(data: Record<string, unknown>, member: string): boolean {
+  return Object.prototype.hasOwnProperty.call(data, member);
 }
 
 /** A JSON object (not null, not an array). */

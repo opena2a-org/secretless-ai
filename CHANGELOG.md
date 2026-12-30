@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+**With `--aim-url` set, the broker reads the answer an AIM server gives for an
+agent, so a grant for a verified agent is no longer denied.** The lookup (`GET
+<aim-url>/api/v1/agents/<agent id>`) took the agent's id from an `agentId`
+member and its verification from a boolean `verified`. An AIM server sends
+neither: its answer names the agent in `id` and carries its state in `status`.
+So every answer was read as naming no agent, and every grant was denied with
+`aim-lookup-unavailable`; on `/resolve`, a rule with `minTrustScore` or
+`requireCapability` never had an identity to judge. This was read in the
+broker and in the server's source, not seen on a running AIM. Now the id is
+`id`, and `agentId` is read only from an answer that has no `id`. The agent is
+verified when `status` is `verified`, the server's word for it. A `status` that
+is present decides alone: `pending`, `suspended`, `revoked`, any other word, or
+a value that is not text, is an agent not verified, whatever a `verified`
+member beside it says. A boolean `verified` is read only from an answer with
+no `status`. What stays as it was: an answer that names no agent, repeats a
+member, is over 1 MB or is not a JSON object is no usable answer, and the grant
+is denied; a 404 is an agent AIM does not know; `trustScore` is read as a
+number and `capabilities` as a list of text, which is how the server sends
+them; the request, its bearer token, the 60 second cache, the audit records
+and their reasons are unchanged. Held by tests whose stand-in AIM answers from
+`src/fixtures/aim-agent-answer.json`, one answer in the server's shape with
+made-up values: a verified agent is granted, a pending one is denied, an
+answer with neither `id` nor `agentId` is not found, and a `status` of the
+wrong type is not verified.
+
 **`run --only` and `env --only` ask the store for the named entries alone,
 so an entry it refuses does not stop a command that never asked for it.** Both
 read every stored value and kept the named ones. On the macOS Keychain, one

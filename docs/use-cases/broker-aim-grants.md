@@ -7,7 +7,7 @@ You turned AIM on, and now every grant is refused. This page says why, how to re
 
 ## What it means, and how AIM is configured
 
-When you start the broker with `--aim-url`, every grant is checked against AIM before the policy is evaluated. After the agent's credential verifies, the broker asks AIM for the agent (`GET <aim-url>/api/v1/agents/<agent id>`). The grant goes on only when AIM answers that it knows the agent and reports it as verified. Without `--aim-url` the step is skipped. The order of the checks is in [Run the broker: Grants](run-broker.md#grants-run-an-operation-without-handing-over-the-credential).
+When you start the broker with `--aim-url`, every grant is checked against AIM before the policy is evaluated. After the agent's credential verifies, the broker asks AIM for the agent (`GET <aim-url>/api/v1/agents/<agent id>`). The grant goes on only when AIM answers that it knows the agent and reports it as verified: the answer names the agent in `id` and its `status` is `verified`. Any other status (`pending`, `suspended`, `revoked`), an answer with no status, or a status that is not text, is an agent not verified. Without `--aim-url` the step is skipped. The order of the checks is in [Run the broker: Grants](run-broker.md#grants-run-an-operation-without-handing-over-the-credential).
 
 Both settings are options of `broker start`:
 
@@ -22,7 +22,7 @@ Each lookup times out after 5 seconds. A found agent is cached for 60 seconds. A
 
 ## Case 1: AIM is configured but cannot be reached
 
-"Cannot be reached" covers every case where AIM gives no usable answer: no connection, a timeout, a 5xx, a 4xx other than 404 (a 401 from a missing or bad token is the usual one), a body over 1 MB, a body that repeats a member, or a body with no `agentId`.
+"Cannot be reached" covers every case where AIM gives no usable answer: no connection, a timeout, a 5xx, a 4xx other than 404 (a 401 from a missing or bad token is the usual one), a body over 1 MB, a body that repeats a member, or a body that does not name the agent in `id`.
 
 **What you see.** Start the broker with `--aim-url` at an address AIM does not answer on. `broker start` prints the state, then a note under it:
 
@@ -64,7 +64,7 @@ HTTP 403
 
 Quoted from `src/broker/daemon-grant.test.ts`, not captured. The agent cannot tell this case from case 1, from a policy denial or from a bad credential. Only the audit log tells them apart.
 
-A related reason: AIM knows the agent but does not report it as verified. The grant is denied with the reason `aim-agent-unverified`, and the fix is the same kind: the agent's status in AIM.
+A related reason: AIM knows the agent but does not report it as verified, because the `status` in its answer is not `verified`. The grant is denied with the reason `aim-agent-unverified`, and the fix is the same kind: the agent's status in AIM.
 
 **The step that fixes it.** Register the agent in AIM, and check that the id the broker looks up is the one AIM holds. The broker looks up the agent id from the verified credential, not the id the agent sends in its request. Then send the grant again. A 404 is not cached, so the change takes effect on the next grant.
 

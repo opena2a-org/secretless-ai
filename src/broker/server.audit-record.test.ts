@@ -9,6 +9,7 @@ import { BrokerServer } from './server';
 import type { CredentialResolver } from './resolver';
 import type { GrantResolver } from './grant-resolver';
 import type { AuditEntry, PolicyConstraints, PolicyRule } from './types';
+import { aimAgentAnswer } from './aim-answer.test-support';
 import { armChannelSpies, type ChannelSpies } from './audit-record.test-support';
 
 /**
@@ -392,10 +393,10 @@ describe('T8: a legacy policy decision is recorded by the return that decided it
     const window = windowExcludingNow();
     const aimUrl = await startAim((url) => {
       if (url.endsWith('/agent-low-trust')) {
-        return { status: 200, body: { agentId: 'agent-low-trust', trustScore: 0.2, capabilities: [], verified: true } };
+        return { status: 200, body: aimAgentAnswer({ id: 'agent-low-trust', trustScore: 0.2, capabilities: [] }) };
       }
       if (url.endsWith('/agent-no-cap')) {
-        return { status: 200, body: { agentId: 'agent-no-cap', trustScore: 0.9, capabilities: ['read'], verified: true } };
+        return { status: 200, body: aimAgentAnswer({ id: 'agent-no-cap', trustScore: 0.9, capabilities: ['read'] }) };
       }
       // No identity for any other agent, and no 4xx record.
       return { status: 503 };

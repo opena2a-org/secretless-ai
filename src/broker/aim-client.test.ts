@@ -1,19 +1,19 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as http from 'http';
 import { AimClient } from './aim-client';
+import { aimAgentAnswer, aimAgentAnswerWithout } from './aim-answer.test-support';
 
 describe('AimClient', () => {
   let server: http.Server;
   let baseUrl: string;
   let client: AimClient;
 
-  // Test data
-  const mockAgent = {
-    agentId: 'scanner-01',
+  // Test data: the AIM server's answer for a verified agent.
+  const mockAgent = aimAgentAnswer({
+    id: 'scanner-01',
     trustScore: 0.92,
     capabilities: ['scan', 'read-secrets'],
-    verified: true,
-  };
+  });
 
   beforeEach(async () => {
     // Start a local HTTP server to mock AIM
@@ -38,7 +38,7 @@ describe('AimClient', () => {
 
       if (req.url === '/api/v1/agents/malformed-agent') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ noAgentId: true }));
+        res.end(JSON.stringify(aimAgentAnswerWithout('id')));
         return;
       }
 
@@ -46,8 +46,8 @@ describe('AimClient', () => {
       if (req.url === '/api/v1/agents/duplicate-agent') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(
-          '{"agentId":"duplicate-agent","trustScore":0.1,"verified":false,' +
-          '"capabilities":[],"trustScore":0.99,"verified":true}',
+          '{"id":"duplicate-agent","trustScore":0.1,"status":"pending",' +
+          '"capabilities":[],"trustScore":0.99,"status":"verified"}',
         );
         return;
       }
@@ -94,7 +94,7 @@ describe('AimClient', () => {
     });
 
     it('returns no identity for a response that repeats a member name', async () => {
-      // JSON.parse alone would keep the last copies: trustScore 0.99, verified true.
+      // JSON.parse alone would keep the last copies: trustScore 0.99, status verified.
       const identity = await client.getAgentIdentity('duplicate-agent');
       expect(identity).toBeUndefined();
       expect(client.cacheSize).toBe(0);
@@ -205,12 +205,7 @@ describe('AimClient auth', () => {
       if (req.url === '/api/v1/agents/authed-agent') {
         if (observedAuthHeader === 'Bearer good-token') {
           res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({
-            agentId: 'authed-agent',
-            trustScore: 0.8,
-            capabilities: [],
-            verified: true,
-          }));
+          res.end(JSON.stringify(aimAgentAnswer({ id: 'authed-agent', trustScore: 0.8, capabilities: [] })));
           return;
         }
         res.writeHead(401, { 'Content-Type': 'application/json' });
@@ -295,6 +290,8 @@ describe('AimClient lookupAgent', () => {
   /** Responses left open by the agent that never answers, ended after each test. */
   let held: http.ServerResponse[];
 
+  /** What the stand-in sends for the known agent, and the identity the client reads from it. */
+  const knownAnswer = aimAgentAnswer({ id: 'known-agent', trustScore: 0.7, capabilities: ['read'] });
   const known = { agentId: 'known-agent', trustScore: 0.7, capabilities: ['read'], verified: true };
 
   beforeEach(async () => {
@@ -308,6 +305,9 @@ describe('AimClient lookupAgent', () => {
       };
       switch (req.url) {
         case '/api/v1/agents/known-agent':
+          return send(200, JSON.stringify(knownAnswer));
+        // The old shape, kept because the client still reads `agentId` and `verified` from an answer without `id` and `status`.
+        case '/api/v1/agents/old-shape-agent':
           return send(200, JSON.stringify(known));
         case '/api/v1/agents/unknown-agent':
           return send(404, JSON.stringify({ error: 'Not found' }));
@@ -322,16 +322,16 @@ describe('AimClient lookupAgent', () => {
         case '/api/v1/agents/limited-agent':
           return send(429, JSON.stringify({ error: 'slow down' }));
         case '/api/v1/agents/no-id-agent':
-          return send(200, JSON.stringify({ trustScore: 0.9, verified: true }));
+          return send(200, JSON.stringify(aimAgentAnswerWithout('id')));
         case '/api/v1/agents/null-agent':
           return send(200, 'null');
         case '/api/v1/agents/not-json-agent':
           return send(200, 'not json');
         // Raw text: JSON.stringify cannot produce a repeated member.
         case '/api/v1/agents/duplicate-agent':
-          return send(200, '{"agentId":"duplicate-agent","verified":false,"verified":true}');
+          return send(200, '{"id":"duplicate-agent","status":"pending","status":"verified"}');
         case '/api/v1/agents/large-agent':
-          return send(200, JSON.stringify({ agentId: 'large-agent', pad: 'x'.repeat(1024 * 1024 + 1) }));
+          return send(200, JSON.stringify(aimAgentAnswer({ id: 'large-agent', description: 'x'.repeat(1024 * 1024 + 1) })));
         case '/api/v1/agents/silent-agent':
           held.push(res);
           return;
@@ -359,6 +359,11 @@ describe('AimClient lookupAgent', () => {
     expect(requests).toHaveLength(1);
   });
 
+  it('answers found for an answer in the old shape, which names the agent by agentId and has no status', async () => {
+    const client = new AimClient(baseUrl);
+    expect(await client.lookupAgent('old-shape-agent')).toEqual({ outcome: 'found', identity: known });
+  });
+
   it('answers unknown for a 404, and does not cache it', async () => {
     const client = new AimClient(baseUrl);
     expect(await client.lookupAgent('unknown-agent')).toEqual({ outcome: 'unknown' });
@@ -373,7 +378,7 @@ describe('AimClient lookupAgent', () => {
     ['a 401', 'unauthorized-agent'],
     ['a 403', 'forbidden-agent'],
     ['a 429', 'limited-agent'],
-    ['a 2xx body with no agentId', 'no-id-agent'],
+    ['a 2xx body with no id and no agentId', 'no-id-agent'],
     ['a 2xx body that is not an object', 'null-agent'],
     ['a 2xx body that is not JSON', 'not-json-agent'],
     ['a 2xx body that repeats a member', 'duplicate-agent'],
@@ -415,7 +420,7 @@ describe('AimClient lookupAgent', () => {
     server.on('request', (req: http.IncomingMessage, res: http.ServerResponse) => {
       seen = req.headers.authorization;
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(known));
+      res.end(JSON.stringify(knownAnswer));
     });
     const token = `test-${Math.random().toString(36).slice(2)}`;
     const client = new AimClient(baseUrl, { authToken: token });

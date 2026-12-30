@@ -17,6 +17,7 @@ import * as os from 'os';
 import * as path from 'path';
 
 import { startDaemon, type DaemonOptions } from './daemon';
+import { aimAgentAnswer, aimAgentAnswerWithout } from './aim-answer.test-support';
 import type { BrokerServer } from './server';
 import { HttpsTokenExchangeTransport, TokenExchangeRefusedError } from './cpi/http-transport';
 import type { Atx } from '@opena2a/atx-verify' with { 'resolution-mode': 'import' };
@@ -383,7 +384,7 @@ describe('POST /grant on a broker started by startDaemon', () => {
         return;
       }
       aimLookups.push(req.url ?? '');
-      sendJson(res, 200, { agentId: AGENT_ID, trustScore: 0.9, capabilities: [], verified: false });
+      sendJson(res, 200, aimAgentAnswer({ status: 'pending' }));
     });
     extraServers.push(aim.server);
     server = await startDaemon(daemonOptions({ grantFile: writeGrantFile(), aimUrl: aim.origin }));
@@ -471,13 +472,13 @@ describe('POST /grant on a broker started by startDaemon', () => {
     expect(grantReasons()).toEqual(['aim-agent-unknown']);
   });
 
-  it('denies a grant when AIM answers 503, a body with a repeated member, or a body with no agentId', async () => {
+  it('denies a grant when AIM answers 503, a body with a repeated member, or a body that names no agent', async () => {
     const lookups: string[] = [];
     const aimUrl = await standInAim(
       [
         (res) => sendJson(res, 503, { error: 'unavailable' }),
-        raw(200, `{"agentId":"${AGENT_ID}","verified":false,"capabilities":[],"verified":true}`),
-        (res) => sendJson(res, 200, { trustScore: 0.9, capabilities: [], verified: true }),
+        raw(200, `{"id":"${AGENT_ID}","status":"pending","capabilities":[],"status":"verified"}`),
+        (res) => sendJson(res, 200, aimAgentAnswerWithout('id')),
       ],
       lookups,
     );
@@ -499,6 +500,19 @@ describe('POST /grant on a broker started by startDaemon', () => {
     ]);
   });
 
+  it('denies a grant when the status AIM answers is not a string, as an agent not verified', async () => {
+    const aimUrl = await standInAim([(res) => sendJson(res, 200, aimAgentAnswer({ status: true }))]);
+    server = await startDaemon(daemonOptions({ grantFile: writeGrantFile(), aimUrl }));
+
+    const res = await grantOnce();
+
+    expect(res.status).toBe(403);
+    expect(res.json).toEqual({ error: 'denied' });
+    expect(tokenRequests).toHaveLength(0);
+    expect(apiCalls).toHaveLength(0);
+    expect(grantReasons()).toEqual(['aim-agent-unverified']);
+  });
+
   it('denies a grant when AIM answers 401, and still records the AIM auth error', async () => {
     const aimUrl = await standInAim([(res) => sendJson(res, 401, { error: 'unauthorized' })]);
     server = await startDaemon(daemonOptions({ grantFile: writeGrantFile(), aimUrl }));
@@ -516,7 +530,7 @@ describe('POST /grant on a broker started by startDaemon', () => {
   it('serves a grant for an agent AIM answers as verified, as before', async () => {
     const lookups: string[] = [];
     const aimUrl = await standInAim(
-      [(res) => sendJson(res, 200, { agentId: AGENT_ID, trustScore: 0.9, capabilities: [], verified: true })],
+      [(res) => sendJson(res, 200, aimAgentAnswer())],
       lookups,
     );
     server = await startDaemon(daemonOptions({ grantFile: writeGrantFile(), aimUrl }));
@@ -552,7 +566,7 @@ describe('POST /grant on a broker started by startDaemon', () => {
         (res) => sendJson(res, 401, { error: 'unauthorized' }),
         (res) => sendJson(res, 404, { error: 'not found' }),
         (res) => sendJson(res, 503, { error: 'unavailable' }),
-        (res) => sendJson(res, 200, { agentId: AGENT_ID, trustScore: 0.9, capabilities: [], verified: true }),
+        (res) => sendJson(res, 200, aimAgentAnswer()),
       ],
       [],
       headers,
