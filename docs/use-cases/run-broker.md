@@ -399,7 +399,7 @@ Before the call is made, the broker checks, in order:
 2. With `--aim-url`, that AIM answers for the agent and reports it as verified. An agent AIM answers 404 for is denied, and so is every request AIM gives no usable answer for.
 3. The binding's `match` predicates against the verified credential. A version 1.0 credential is denied here: its signature does not cover the capabilities and OASB level that bindings match on.
 
-Every denial is the same `403 {"error":"denied"}`, so an agent learns nothing about the policy from it. The reason is in the audit log, in the request's `grant` event. The `grant` event holds the reason as a code that names the check that decided, such as `atx-revoked` or `policy-trust-class-missing` (`GRANT_AUDIT_REASONS` in `src/broker/types.ts` lists every code). The `grant` event names the agent by its verified DID once the credential verifies; before that, the `grant` event holds the agent id only when it is a DID. The `grant` event holds the grant only when the grant file names it, and holds `unparsed:<length>` in place of any other agent id or grant. A request the broker cannot parse gets a 400 that says what is missing.
+Every denial is the same `403 {"error":"denied"}`, so an agent learns nothing about the policy from it. The reason is in the audit log, in the request's `grant` event. The `grant` event holds the reason as a code that names the check that decided, such as `atx-revoked` or `policy-trust-class-missing` (`GRANT_AUDIT_REASONS` in `src/broker/types.ts` lists every code, and [Refused under a grant](#refused-under-a-grant) says what to change). The `grant` event names the agent by its verified DID once the credential verifies; before that, the `grant` event holds the agent id only when it is a DID. The `grant` event holds the grant only when the grant file names it, and holds `unparsed:<length>` in place of any other agent id or grant. A request the broker cannot parse gets a 400 that says what is missing.
 
 Things to know:
 
@@ -607,7 +607,7 @@ curl -s -X POST \
 {"value":"ghp_..."}
 ```
 
-Denied requests return HTTP 403 with a reason:
+Denied requests return HTTP 403 with a reason ([what each one means and what to change](#refused-by-a-policy-rule)):
 
 ```json
 {"error":"Access denied","reason":"No matching allow rule (default deny)"}
@@ -672,6 +672,81 @@ Things to know:
 - A denial is `403 {"error":"denied"}`, as on `/grant`, with the reason in the audit log's `grant` event. A 403 that the API itself answers comes back with the API's body.
 - Without `--agent-atx`, or without a grant file, `/g/` answers 404. With `--agent-atx` and no grant file, the start screen prints `Proxy: off, no grant file`.
 - `broker status` does not report the route. The `Proxy:` row of the start screen is where it appears.
+
+## When a call is refused
+
+Find the reason you were shown in one of the two tables below. The policy file and the grant file are read at start, so restart the broker after you change either one.
+
+### Refused by a policy rule
+
+A `/resolve` call the policy refuses gets a 403 whose `reason` is one of these sentences. The `resolve` record in the [audit log](#audit-log) holds the code beside it, and the rule's `id` in `policyId`. The names and numbers here come from an example rule, and yours show your own. The first `allow` rule that matches the agent and the credential name decides: when one of its constraints fails, no later rule is tried.
+
+| Reason | Code | What it means | What to change |
+|--------|------|---------------|----------------|
+| `No matching allow rule (default deny)` | `rule-default-deny` | No rule matches both the agent ID and the credential name of the request. | Add an `allow` rule whose `agentSelector` and `credentialSelector` match them. |
+| `Denied by rule "scanner-github-readonly"` | `rule-deny` | The named `deny` rule matches the request, and `deny` rules are checked before every `allow` rule. | Narrow that rule's `agentSelector` or `credentialSelector`, or remove the rule, and have an `allow` rule that matches. |
+| `Outside allowed time window (09:00-18:00)` | `rule-outside-time-window` | The time on the broker's machine, in its local time zone, is not in the rule's `timeWindow`. | Widen the rule's `timeWindow`, or make the call inside it. |
+| `Trust score required (min 0.7) but no agent identity available` | `rule-trust-score-no-identity` | The rule sets `minTrustScore`, and the broker has no identity for the agent from AIM. | Start the broker with `--aim-url`, register the agent in AIM and check that AIM answers, or remove `minTrustScore` from the rule. |
+| `Trust score 0.5 below minimum 0.7` | `rule-trust-score-below-minimum` | The trust score AIM gives the agent is lower than the rule's `minTrustScore`. | Raise the agent's trust score in AIM, or lower the rule's `minTrustScore`. |
+| `Capability "deploy" required but no agent identity available` | `rule-capability-no-identity` | The rule sets `requireCapability`, and the broker has no identity for the agent from AIM. | Start the broker with `--aim-url`, register the agent in AIM and check that AIM answers, or remove `requireCapability` from the rule. |
+| `Agent lacks required capability "deploy"` | `rule-capability-missing` | The capabilities AIM lists for the agent do not include the rule's `requireCapability`. | Give the agent that capability in AIM, or change the rule's `requireCapability`. |
+| `Rate limit exceeded (30/min)` | `rule-rate-limit-exceeded` | The agent has already used the rule's `rateLimit` for this credential name in the last 60 seconds. | Wait until older calls are more than 60 seconds old, or raise the rule's `rateLimit.maxPerMinute`. |
+| `Scope check: the permission lookup failed` | `rule-scope-lookup-failed` | The rule sets `scopeCheck`, and the broker could not read the credential's full permissions at its provider ([when that happens](#deny-a-credential-whose-permissions-grew)). | Run `npx secretless-ai scope check <NAME>` with the broker's environment and fix the error it prints, or remove `scopeCheck` from the rule. |
+| `Scope check: the permission lookup ran out of time` | `rule-scope-lookup-timed-out` | The rule sets `scopeCheck`, and the provider did not answer within 5 seconds. | Call again once the provider answers in time, or remove `scopeCheck` from the rule. |
+| `Scope check: no baseline is stored for this credential` | `rule-scope-no-baseline` | The rule sets `scopeCheck`, and the broker's user has no baseline for the name, or has one of another provider. | Save one with `npx secretless-ai scope discover <NAME>`, as the user the broker runs as. |
+| `Scope check: the credential holds permissions its baseline does not` | `rule-scope-expanded` | The credential gained a permission since its baseline was saved. | Take the added permission away at the provider, or accept it by running `npx secretless-ai scope discover <NAME>` again. |
+
+### Refused under a grant
+
+A refused call to `/grant` or `/g/<grant>/...` gets `403 {"error":"denied"}` and no reason. The reason is the code in the `grant` record of the [audit log](#audit-log). `match`, `resolve`, `trust` and `providers` below are sections of the [grant file](#grants-run-an-operation-without-handing-over-the-credential).
+
+The agent's credential did not verify:
+
+| Code | What it means | What to change |
+|------|---------------|----------------|
+| `atx-unsupported-version` | The credential's `atcVersion` is neither `1.0` nor `1.1`. | Have the issuer issue a version 1.1 credential. |
+| `atx-expired` | The credential's `expiresAt` is in the past by the broker's clock. | Have the issuer renew the credential, and check the clock of the broker's machine. |
+| `atx-revoked` | The credential says it is revoked, or its agent is listed in `trust.crl.entries`. | If the agent should have access, remove its entry from `trust.crl.entries`, or have the issuer issue a credential that is not revoked. |
+| `atx-untrusted-issuer` | The credential's `issuerDid` is not in `trust.trustedIssuers`. | If you trust that issuer, add its DID to `trust.trustedIssuers` and its key to `trust.publicKeys`. |
+| `atx-signature-invalid` | The credential has no Ed25519 signature, or has one that no key in `trust.publicKeys` for its issuer verifies. | Put the issuer's current public key in `trust.publicKeys`, and present the credential exactly as it was issued. |
+| `atx-malformed` | The credential has an `expiresAt` that is not a timestamp, or content its signature cannot be checked over. | Present the credential exactly as it was issued, or have the issuer issue it again. |
+| `atx-rejected` | The verifier refused the credential and gave no cause this version knows. | The broker's own verifier always gives one, so look at the verifier your program passes to `GrantResolver`. |
+| `atx-verifier-error` | The verifier failed on the credential, as it does when `signatures` is not a list. | Present the credential exactly as it was issued, or have the issuer issue it again. |
+
+AIM or the grant reference stopped the call. The other AIM codes are in [Grants checked against AIM](broker-aim-grants.md):
+
+| Code | What it means | What to change |
+|------|---------------|----------------|
+| `aim-lookup-error` | The AIM client failed with an error in place of an answer. | The broker's own client answers `aim-lookup-unavailable` instead, so look at the AIM client your program passes to `GrantResolver`. |
+| `grant-reference-invalid` | The `grant` in the request is not `grant://` and a name of letters, digits, `.`, `_`, `~` and `-`. | Correct the `grant` the agent sends, or the segment after `/g/`. |
+
+The binding did not accept the credential:
+
+| Code | What it means | What to change |
+|------|---------------|----------------|
+| `policy-no-binding` | No entry of `bindings` has the grant the agent named. | Add a binding for that grant, or correct the name the agent sends. |
+| `policy-capabilities-unsigned` | The credential is version 1.0, whose signature does not cover what a binding matches on. | Have the issuer issue a version 1.1 credential. |
+| `policy-no-capability-list` | The credential's `capabilities` is not a list. | Have the issuer issue the credential with `capabilities` as a list. |
+| `policy-trust-class-missing` | The credential's `capabilities` do not include the binding's `match.trustClass`. | Have the issuer add that capability, or change `match.trustClass`. |
+| `policy-trust-level-not-number` | The binding sets `match.minTrustLevel`, and the credential's `trustLevel` is not a number. | Have the issuer issue the credential with `trustLevel` as a number. |
+| `policy-trust-level-below-minimum` | The credential's `trustLevel` is lower than the binding's `match.minTrustLevel`. | Present a credential with a higher `trustLevel`, or lower `match.minTrustLevel`. |
+| `policy-oasb-level-absent` | The binding sets `match.oasbLevel`, and the credential has no `scanSummary.oasbLevel`. | Have the issuer issue the credential with its OASB level, or remove `match.oasbLevel`. |
+| `policy-oasb-level-unrankable` | The credential's `scanSummary.oasbLevel` is not `L1`, `L2` or `L3`. | Have the issuer issue the credential with one of those levels. |
+| `policy-oasb-level-below-floor` | The credential's OASB level is lower than the binding's `match.oasbLevel`. | Present a credential with a higher level, or lower `match.oasbLevel`. |
+| `policy-denied` | The grant policy refused the call and gave no cause this version knows. | The broker's own policy always gives one, so look at the policy your program passes to `GrantResolver`. |
+| `policy-error` | The grant policy failed with an error in place of a decision. | Look at the policy your program passes to `GrantResolver`, if it passes one of its own. |
+
+The binding accepted the credential, and a later step failed. `provider-not-registered`, `provider-error`, the `provider-refused` codes and `answer-unreadable` are under [Grants](#grants-run-an-operation-without-handing-over-the-credential):
+
+| Code | What it means | What to change |
+|------|---------------|----------------|
+| `provider-mode-unsupported` | The binding's `resolve.mode` is not one its provider has. | Set `resolve.mode` to `exchange`, the one mode a provider in the grant file has. |
+| `provider-returned-no-credential` | The provider answered the broker without a credential. | A provider in the grant file never does this, so look at the provider your program registers. |
+| `operation-path-refused` | The operation's path does not start with exactly one `/` or would leave the origin of `resolve.audience`, or `resolve.audience` is not a URL. | Send a path such as `/orders`, and check that `resolve.audience` is a full URL such as `https://api.orders.example.com`. |
+| `operation-not-canonical` | The operation holds a value that has no JSON form, so the broker could not commit to it, and nothing was sent. | Send only valid JSON values; this check runs only when your program's own downstream caller delivers salts. |
+| `downstream-error` | The broker's call to `resolve.audience` failed or got no answer in time. | Check that the broker's machine can reach `resolve.audience`, and check at the API whether the operation ran before you send it again. |
+
+A call can also be refused with a 401 or a 503 before any of these checks, and a `/resolve` call the policy allowed can still end in a 404 or a 500. Their codes are in the table of the [audit log](#audit-log). A 404 for a route the broker does not serve has no record: see [Troubleshooting](#troubleshooting).
 
 ## Stop
 
