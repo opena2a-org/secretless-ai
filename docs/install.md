@@ -1,6 +1,6 @@
 # Install
 
-Run Secretless with `npx`, install it from npm or Homebrew, or build it from source. The first section says what works on macOS, Linux and Windows. One section says how to upgrade and what a project set up earlier needs after, one says what removing the package leaves behind, and the last says how to check what a release installed and when Secretless reads a value it stores.
+Run Secretless with `npx`, install it from npm or Homebrew, or build it from source. The first section says what works on macOS, Linux and Windows. One section says how to upgrade, the next says what to run after upgrading in each project set up earlier, one says what removing the package leaves behind, and the last says how to check what a release installed and when Secretless reads a value it stores.
 
 ## Platform support
 
@@ -101,17 +101,136 @@ Telemetry: off (turn on: unset OPENA2A_TELEMETRY  •  details: opena2a.org/tele
 
 The three upgrade commands were not run for this page, so no output is shown for them.
 
-### A project an earlier version set up
+Upgrading the package changes nothing in your projects. [After upgrading](#after-upgrading) names the command to run in each project an earlier version set up, and how to confirm the project then has the current hooks.
 
-Upgrading the package changes nothing in your projects. Run `init` again in each project an earlier version set up:
+### The pre-commit hook
+
+`init` does not write or change the git pre-commit hook, and `status` has no row for it. In this package only `hook install` writes that file, and `hook status` reports on it (`src/git-hook.ts`), so the hook stays as it was written until `hook install` runs again.
+
+A pre-commit hook this version writes is pinned to the copy of Secretless that wrote it. To see what a project's hook runs, read the last line of `.git/hooks/pre-commit`, the one that ends in `scan-staged`:
+
+```bash
+tail -n 1 .git/hooks/pre-commit
+```
+
+The line has one of three forms. Each was checked by writing the hook with the published 0.22.1 or with the build of this repository (0.23.1), and against `src/hook-prefix.ts`:
+
+- **Two paths.** Written by `hook install` from an installed copy or a build. The line ends in the node binary and the `cli.js` of that copy as quoted absolute paths, after a test that the `cli.js` file is there. From a copy of the build in a temporary folder, the end of the line:
+
+  ```
+  '/opt/homebrew/bin/node' '/private/tmp/secretless-hook-demo/new/node_modules/secretless-ai/dist/cli.js' scan-staged
+  ```
+
+  This form holds no version number: the hook runs whatever is at that path. Run the two quoted paths with `--version` after them to print the version. An upgrade that puts the newer version at the same path changes what the hook runs, and one that moves or removes the file leaves a hook that blocks each commit, as shown below. Which of the two each upgrade command above does was not checked for this page.
+- **An exact version.** Written by `hook install` from a copy in npm's npx cache, which npm may remove. The line names the version that wrote it, and upgrading the package does not change it:
+
+  ```
+  npm_config_offline=true npx --yes secretless-ai@0.23.1 scan-staged
+  ```
+
+  This line came from a copy of the build placed under a directory named `_npx`, the name `src/hook-prefix.ts` knows the cache by. `npx` itself was not run to write it, and the `npx` form of the command below was not run for this page.
+- **No pin.** The published 0.22.1 wrote `npx secretless-ai scan-staged`, which names no copy and no version, so `npx` chooses one at each commit. In the project checked here it found none and printed `npm warn exec The following package was not found and will be installed: secretless-ai@0.23.0` before the scan ran.
+
+To move the hook to the version you now run, run `hook install` with that version in the project:
+
+```bash
+secretless-ai hook install                       # with npx: npx secretless-ai@latest hook install
+```
+
+When the hook there is one Secretless wrote, in any of the three forms, `hook install` writes the whole file again, prints `Pre-commit hook updated.` and exits 0. It keeps no copy of the old file, so a line you added to the hook is gone. It does the same when the hook is already the one it writes. `hook install` tells its own hook by a comment that 0.22.1 and this build both write on the second line of the file. A pre-commit hook without that comment is left as it is: `hook install` prints `A pre-commit hook already exists (not from secretless). Append this line to it:` with the line it would have written, and exits 1.
+
+Run it in the folder that holds the repository's `.git` directory. In a folder with no `.git`, a subfolder of the repository included, `hook install` exits 1, prints `Not a git repository (no .git directory).` and writes nothing.
+
+When the copy that a hook names by path is gone, the hook stops the commit with exit code 1 and one line. In a project whose hook named a copy that was then deleted:
+
+```
+secretless-ai: pre-commit scanner not found at /private/tmp/secretless-hook-demo/gone/node_modules/secretless-ai/dist/cli.js. Reinstall: npx secretless-ai hook install
+```
+
+`hook status` from the 0.23.1 copy then printed:
+
+```
+  Pre-commit hook: installed, target missing: /private/tmp/secretless-hook-demo/gone/node_modules/secretless-ai/dist/cli.js
+  Verify: ls -l /private/tmp/secretless-hook-demo/gone/node_modules/secretless-ai/dist/cli.js
+  Fix:    npx secretless-ai hook install
+```
+
+`hook install` from the 0.23.1 copy printed `Pre-commit hook updated.`, and the next commit passed. In every other case here `hook status` printed `Pre-commit hook: installed`, for all three forms, and it names no version, so read the line.
+
+### Stored secrets and settings outside projects
+
+The npm package has no install script (`package.json` defines none), so `npm install -g` replaces the program and nothing else. Your stored secrets, in the OS keychain, in `~/.secretless-ai/store/` or in the service a backend points at, and `~/.secretless-ai/config.json` are left as they are. What the Homebrew formula does is defined in the tap, which this page did not check.
+
+Running `init` again is not limited to the project. Outside it, `init` can write:
+
+- the copy of a hook script it replaced, in `~/.secretless-ai/replaced/`, as [After upgrading](#after-upgrading) says;
+- your shell profile, on every run, not only the first (`fixProfiles` in `src/doctor.ts`, called from `runInit` in `src/commands/core.ts`). When an `export` of a variable name Secretless knows is in a profile that non-interactive shells do not read, such as `~/.zshrc` on zsh, and not in the one they do, `init` copies that line to `~/.zshenv` on zsh or `~/.bashrc` on bash (before its interactive-only guard), creating the file if needed. On Windows it reads such a variable from a PowerShell profile and, when it is not set, sets it with `setx`. It removes nothing from the profile it copied from. With an `export OPENAI_API_KEY=...` line in `~/.zshrc` and no `~/.zshenv`, `init` printed:
+
+  ```
+    Shell profile fix: copied 1 export from ~/.zshrc to ~/.zshenv
+      + OPENAI_API_KEY
+      Created ~/.zshenv
+      Restart your terminal for changes to take effect.
+  ```
+
+  and appended a `# Added by secretless-ai (moved from wrong shell profile)` line and the export to `~/.zshenv`. A second `init` copied nothing more. [The shell profile hook](use-cases/shell-profile-hook.md) covers a different line, the one `secret set` offers to add to the same files;
+- the transcript watcher, when Claude Code's transcript directory exists and the watcher is not running: `init` asks on a terminal whether to install it, and it is installed only if you answer yes or press Enter. `init --no-watch` leaves it as it is.
+
+`init` does not read or write the secret store. While telemetry is on, any command, `init` included, may store an install id in `~/.config/opena2a/telemetry.json`; [Turn telemetry off](use-cases/telemetry-off.md) covers that file.
+
+To undo what `init` wrote, see [Remove Secretless from a project](use-cases/remove-from-project.md); for the files outside projects, see [Remove Secretless from a machine](use-cases/remove-from-machine.md).
+
+### MCP servers protected by `protect-mcp`
+
+If `protect-mcp` protects your MCP servers, run it once after upgrading to 0.24.0 or later:
+
+```bash
+npx secretless-ai protect-mcp
+```
+
+From 0.24.0 the `secretless-mcp` wrapper starts a server only from a config entry that `protect-mcp` has bound to the server's stored secrets. An entry runs the wrapper build its command names, so this check is made where that build is 0.24.0 or later. `protect-mcp` binds the entries it protected and lists each one it cannot bind, with what to change. In the configs it rewrites, it also moves each entry that runs through an earlier build's wrapper, or one whose version it cannot read, onto its own build's wrapper. Until it runs, the wrapper does not start a server from an unbound entry, and it prints this command. `mcp-status` names each entry that runs through a wrapper that does not check its binding, or one whose version it cannot read.
+
+## After upgrading
+
+Upgrading the package changes nothing in your projects. `init` writes these files into a project, and each stays as the version that ran `init` wrote it:
+
+- `.claude/hooks/secretless-guard.sh`, the guard hook;
+- `.claude/hooks/secretless-output-check.cjs`, the output check hook;
+- the deny patterns and the hook entries in `.claude/settings.json`;
+- the Secretless block in `CLAUDE.md` and in the other tools' instruction files.
+
+Claude Code runs the guard script that is in the project, so a project keeps the guard of the version that wrote it, whatever version is installed. Run `init` again in each project an earlier version set up:
 
 ```bash
 secretless-ai init
 ```
 
-`init` leaves the git pre-commit hook as it is. [The pre-commit hook](#the-pre-commit-hook) below gives the command for it.
+`init` leaves the git pre-commit hook as it is. [The pre-commit hook](#the-pre-commit-hook) above gives the command for it.
 
-What a second `init` does in such a project, checked by setting up a project with the published 0.22.1 and running `init` from the build of this repository (0.23.1), and against `src/init.ts`:
+**What `init` prints.** In a project standing in for one an earlier version set up, the build of this repository (0.23.1) printed these rows, trimmed from the full output. The project was set up by the same build and then changed by hand: the guard script was replaced by a three-line script, the output check script was deleted, and five deny patterns were taken out of `.claude/settings.json` and `Read(.env*)` and `Grep(*.env*)` put in.
+
+```
+  Created:
+    + .claude/hooks/secretless-output-check.cjs
+
+  Modified:
+    ~ .claude/settings.json (added 5 deny patterns, removed 2 deprecated patterns)
+    ~ .claude/hooks/secretless-guard.sh (replaced: it differed from the guard secretless-ai 0.23.1 writes)
+      previous copy: ~/.secretless-ai/replaced/20261230T151317Z-secretless-guard.sh (sha256 b508e6879fda)
+      if you did not change this file: git log -p -- .claude/hooks/secretless-guard.sh
+```
+
+It exited 0, and the guard script was then byte for byte the one `init` writes in a new project.
+
+To confirm that a project has the current hooks, run `status` in it:
+
+```bash
+secretless-ai status
+```
+
+`status` compares both hook scripts with the text the version you run writes. When they are the same, and `.claude/settings.json` holds the entries that run them, it prints `✓ Claude Code hook installed` and `✓ Output check hook installed (PostToolUse)`. When the guard differs it prints `⚠ Claude Code guard script differs from the one secretless-ai 0.23.1 writes: .claude/hooks/secretless-guard.sh` with `→ secretless-ai init` under it, so the same command also tells you, before you run `init`, that a project is behind. The rows it printed for a project an earlier version set up are further down. A second way to confirm is to run `init` once more: it prints `Already up to date. No files changed.` when it finds nothing to write. `verify` and `doctor` report nothing about the hook scripts, as the end of this section says.
+
+**Each part.** What a second `init` does with each part of such a project, checked by setting up a project with the published 0.22.1 and running `init` from the build of this repository (0.23.1), and against `src/init.ts`:
 
 - **Hook scripts.** `init` compares `.claude/hooks/secretless-guard.sh` and `.claude/hooks/secretless-output-check.cjs` with the text it writes. A missing script is created. One that differs is replaced, and its old bytes are kept in `~/.secretless-ai/replaced/` under a UTC timestamp and the file name. `init` cannot tell an older version's script from one you edited, so it keeps the copy either way and prints the start of its sha256 and the `git log` command that shows your own changes.
 - **Deny patterns.** In `.claude/settings.json`, `init` adds each deny pattern of this version that is missing and keeps every rule already there, yours included. The only rules it removes are `Read(.env*)` and `Grep(*.env*)`, broad globs an earlier `init` wrote, after adding the list of env files that replaces them.
@@ -191,94 +310,7 @@ The Stop hook and prompt check commands name the copy of Secretless that wrote t
 
 `init` from the current copy rewrote both commands, and `status` then showed both as installed. When `init` runs from the npx cache, the commands name `npx --yes secretless-ai@` and the exact version that ran it (`src/hook-prefix.ts`), so they run that version until `init` is run again with the newer one.
 
-`verify` does not compare the hook scripts or the deny patterns with the version you run (`src/verify.ts` makes no such comparison): it checks that keys are usable but hidden from the AI. In the 0.22.1 project its output had no line about the hooks. Use `status` for a project after an upgrade.
-
-### The pre-commit hook
-
-`init` does not write or change the git pre-commit hook, and `status` has no row for it. In this package only `hook install` writes that file, and `hook status` reports on it (`src/git-hook.ts`), so the hook stays as it was written until `hook install` runs again.
-
-A pre-commit hook this version writes is pinned to the copy of Secretless that wrote it. To see what a project's hook runs, read the last line of `.git/hooks/pre-commit`, the one that ends in `scan-staged`:
-
-```bash
-tail -n 1 .git/hooks/pre-commit
-```
-
-The line has one of three forms. Each was checked by writing the hook with the published 0.22.1 or with the build of this repository (0.23.1), and against `src/hook-prefix.ts`:
-
-- **Two paths.** Written by `hook install` from an installed copy or a build. The line ends in the node binary and the `cli.js` of that copy as quoted absolute paths, after a test that the `cli.js` file is there. From a copy of the build in a temporary folder, the end of the line:
-
-  ```
-  '/opt/homebrew/bin/node' '/private/tmp/secretless-hook-demo/new/node_modules/secretless-ai/dist/cli.js' scan-staged
-  ```
-
-  This form holds no version number: the hook runs whatever is at that path. Run the two quoted paths with `--version` after them to print the version. An upgrade that puts the newer version at the same path changes what the hook runs, and one that moves or removes the file leaves a hook that blocks each commit, as shown below. Which of the two each upgrade command above does was not checked for this page.
-- **An exact version.** Written by `hook install` from a copy in npm's npx cache, which npm may remove. The line names the version that wrote it, and upgrading the package does not change it:
-
-  ```
-  npm_config_offline=true npx --yes secretless-ai@0.23.1 scan-staged
-  ```
-
-  This line came from a copy of the build placed under a directory named `_npx`, the name `src/hook-prefix.ts` knows the cache by. `npx` itself was not run to write it, and the `npx` form of the command below was not run for this page.
-- **No pin.** The published 0.22.1 wrote `npx secretless-ai scan-staged`, which names no copy and no version, so `npx` chooses one at each commit. In the project checked here it found none and printed `npm warn exec The following package was not found and will be installed: secretless-ai@0.23.0` before the scan ran.
-
-To move the hook to the version you now run, run `hook install` with that version in the project:
-
-```bash
-secretless-ai hook install                       # with npx: npx secretless-ai@latest hook install
-```
-
-When the hook there is one Secretless wrote, in any of the three forms, `hook install` writes the whole file again, prints `Pre-commit hook updated.` and exits 0. It keeps no copy of the old file, so a line you added to the hook is gone. It does the same when the hook is already the one it writes. `hook install` tells its own hook by a comment that 0.22.1 and this build both write on the second line of the file. A pre-commit hook without that comment is left as it is: `hook install` prints `A pre-commit hook already exists (not from secretless). Append this line to it:` with the line it would have written, and exits 1.
-
-Run it in the folder that holds the repository's `.git` directory. In a folder with no `.git`, a subfolder of the repository included, `hook install` exits 1, prints `Not a git repository (no .git directory).` and writes nothing.
-
-When the copy that a hook names by path is gone, the hook stops the commit with exit code 1 and one line. In a project whose hook named a copy that was then deleted:
-
-```
-secretless-ai: pre-commit scanner not found at /private/tmp/secretless-hook-demo/gone/node_modules/secretless-ai/dist/cli.js. Reinstall: npx secretless-ai hook install
-```
-
-`hook status` from the 0.23.1 copy then printed:
-
-```
-  Pre-commit hook: installed, target missing: /private/tmp/secretless-hook-demo/gone/node_modules/secretless-ai/dist/cli.js
-  Verify: ls -l /private/tmp/secretless-hook-demo/gone/node_modules/secretless-ai/dist/cli.js
-  Fix:    npx secretless-ai hook install
-```
-
-`hook install` from the 0.23.1 copy printed `Pre-commit hook updated.`, and the next commit passed. In every other case here `hook status` printed `Pre-commit hook: installed`, for all three forms, and it names no version, so read the line.
-
-### Stored secrets and settings outside projects
-
-The npm package has no install script (`package.json` defines none), so `npm install -g` replaces the program and nothing else. Your stored secrets, in the OS keychain, in `~/.secretless-ai/store/` or in the service a backend points at, and `~/.secretless-ai/config.json` are left as they are. What the Homebrew formula does is defined in the tap, which this page did not check.
-
-Running `init` again is not limited to the project. Outside it, `init` can write:
-
-- the copy of a hook script it replaced, in `~/.secretless-ai/replaced/`, as above;
-- your shell profile, on every run, not only the first (`fixProfiles` in `src/doctor.ts`, called from `runInit` in `src/commands/core.ts`). When an `export` of a variable name Secretless knows is in a profile that non-interactive shells do not read, such as `~/.zshrc` on zsh, and not in the one they do, `init` copies that line to `~/.zshenv` on zsh or `~/.bashrc` on bash (before its interactive-only guard), creating the file if needed. On Windows it reads such a variable from a PowerShell profile and, when it is not set, sets it with `setx`. It removes nothing from the profile it copied from. With an `export OPENAI_API_KEY=...` line in `~/.zshrc` and no `~/.zshenv`, `init` printed:
-
-  ```
-    Shell profile fix: copied 1 export from ~/.zshrc to ~/.zshenv
-      + OPENAI_API_KEY
-      Created ~/.zshenv
-      Restart your terminal for changes to take effect.
-  ```
-
-  and appended a `# Added by secretless-ai (moved from wrong shell profile)` line and the export to `~/.zshenv`. A second `init` copied nothing more. [The shell profile hook](use-cases/shell-profile-hook.md) covers a different line, the one `secret set` offers to add to the same files;
-- the transcript watcher, when Claude Code's transcript directory exists and the watcher is not running: `init` asks on a terminal whether to install it, and it is installed only if you answer yes or press Enter. `init --no-watch` leaves it as it is.
-
-`init` does not read or write the secret store. While telemetry is on, any command, `init` included, may store an install id in `~/.config/opena2a/telemetry.json`; [Turn telemetry off](use-cases/telemetry-off.md) covers that file.
-
-To undo what `init` wrote, see [Remove Secretless from a project](use-cases/remove-from-project.md); for the files outside projects, see [Remove Secretless from a machine](use-cases/remove-from-machine.md).
-
-### MCP servers protected by `protect-mcp`
-
-If `protect-mcp` protects your MCP servers, run it once after upgrading to 0.24.0 or later:
-
-```bash
-npx secretless-ai protect-mcp
-```
-
-From 0.24.0 the `secretless-mcp` wrapper starts a server only from a config entry that `protect-mcp` has bound to the server's stored secrets. An entry runs the wrapper build its command names, so this check is made where that build is 0.24.0 or later. `protect-mcp` binds the entries it protected and lists each one it cannot bind, with what to change. In the configs it rewrites, it also moves each entry that runs through an earlier build's wrapper, or one whose version it cannot read, onto its own build's wrapper. Until it runs, the wrapper does not start a server from an unbound entry, and it prints this command. `mcp-status` names each entry that runs through a wrapper that does not check its binding, or one whose version it cannot read.
+`verify` does not compare the hook scripts or the deny patterns with the version you run (`src/verify.ts` makes no such comparison): it checks that keys are usable but hidden from the AI. In the 0.22.1 project its output had no line about the hooks. `doctor` does not read the hook scripts either (`src/doctor.ts` reads shell profiles, the environment and git's credential settings): in the stand-in project above, with the three-line guard in place, neither command printed a line about it. Use `status` for a project after an upgrade.
 
 ## Uninstall
 

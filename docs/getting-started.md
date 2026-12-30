@@ -164,7 +164,7 @@ Next: step 5 lists where to go from here.
 
 To remove the example secret, run `secretless-ai secret rm DEMO_WORD`.
 
-Later, to move to a newer version and bring a project set up earlier up to date, see [Upgrade](install.md#upgrade). To back out or remove the package, see [Uninstall](install.md#uninstall).
+Later, to move to a newer version, see [Upgrade](install.md#upgrade), and to bring a project set up earlier up to date, see [After upgrading](install.md#after-upgrading). To back out or remove the package, see [Uninstall](install.md#uninstall).
 
 ## How these outputs were captured
 
