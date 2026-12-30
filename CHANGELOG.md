@@ -2,6 +2,48 @@
 
 ## [Unreleased]
 
+**`warm` says why the Touch ID helper failed, and starts a session in a
+shell with no screen where the person has unlocked the keychain.** On a Mac
+with Touch ID, signed in from another device, `warm` printed `Session warming
+failed. Try again or check system authentication settings.` and nothing else:
+the helper could show no prompt, and what it wrote on its error stream was
+dropped. Now a failed helper gives two lines and exit 1. The first starts
+`Touch ID helper:` and holds the helper's own words, the system's error text
+and number, and its exit code. The second says what to do for that reason: no
+prompt can be shown in this shell, the prompt was dismissed, it timed out
+after 60 seconds, or the helper could not be built. Where no prompt can be
+shown, standard input is a terminal, no AI agent runtime is detected (the
+test `secret get --force` uses) and the keychain answers
+`security show-keychain-info` in this shell, `warm` prints `No prompt can be
+shown here; the keychain answers in this shell, so its unlock is taken as the
+authentication.`, writes the session and preloads. Where the keychain does not
+answer it stops with the `security unlock-keychain` command, and under an AI
+agent runtime it never goes on and does not ask the keychain. The helper says
+no prompt can be shown (exit 3) only in a session that has no screen, as a
+shell that came in over SSH is. In a session that has a screen it never says
+so, whatever the system's error: there the unlock of the keychain is the
+login's own and no act for this command, so the helper answers `not
+authenticated` (exit 1) or `No authentication method available` (exit 2) and
+no session starts. Where a prompt can be shown the prompt is still required: a
+dismissed or timed out prompt is not replaced by the unlocked keychain. **A
+run that worked before may exit 1 now:** on a Mac with Touch ID where `swiftc`
+does not build the helper, `warm` started the session without asking; it now
+starts none, prints what the compiler said and names `xcode-select
+--install`. A run that has just warmed the session and exits 0 ends on a new
+line, `Preloaded 3 values. The session ends at <time>.`, a count and a time
+and never a name or a value; a run the store refused the preload of exits 1
+without it, and a run on a session that is warm already prints what it
+printed before. A `--ttl` over 8 hours was always cut to 8 hours in the
+session file, with nothing said, and the cache TTL was set to the uncut time;
+`warm --ttl 1d` now prints `--ttl 1d is more than a session may last: cut to 8
+hours.` and both end 8 hours later. The line is printed by a run that starts a
+session: on a session that is warm already `--ttl` is read as it was, starts
+none, and the line is not printed. `docs/troubleshooting.md` gains the third
+way out under "Over SSH on macOS", and `docs/commands.md`, `docs/install.md`
+and `docs/exit-codes.md` say the same. The compiled helper was built from the
+new source and not run: no test asks a person for Touch ID, so the tests run a
+stand-in helper and a stand-in `security`.
+
 **A local record of each MCP server start, a pin on each server's program, and
 a listing of skills and instruction files.** The `secretless-mcp` wrapper
 appends a line to `~/.secretless-ai/mcp-history.jsonl` before it hands secrets

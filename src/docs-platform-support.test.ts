@@ -200,7 +200,8 @@ const READERS: Record<string, Account> = {
   'src/session/touchid.ts': {
     says: [
       '| Touch ID before `warm` starts a session (`src/session/touchid.ts`) | Asked for when the machine has it | not supported | not supported |',
-      'On Linux and Windows, as on a Mac where either is missing, it starts the session without asking (`warmSession` in `src/session/touchid.ts`).',
+      'On Linux and Windows, as on a Mac where `bioutil` reports no such hardware, it starts the session without asking (`warmSession` in `src/session/touchid.ts`).',
+      'On a Mac with the hardware where the helper does not build, `warm` starts no session, prints what the compiler said and exits 1.',
     ],
   },
   'src/broker/daemon.ts': {

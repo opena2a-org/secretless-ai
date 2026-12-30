@@ -54,7 +54,7 @@ export function isValidShellIdentifier(name: string): boolean {
  * name agents we know set a marker — so it backs, and is backed by, the Claude
  * Code deny rules and guard hook rather than replacing them.
  */
-const AGENT_RUNTIME_ENV_VARS: readonly string[] = [
+export const AGENT_RUNTIME_ENV_VARS: readonly string[] = [
   'CLAUDECODE', // Claude Code
   'CLAUDE_CODE_ENTRYPOINT', // Claude Code
   'CURSOR_TRACE_ID', // Cursor
