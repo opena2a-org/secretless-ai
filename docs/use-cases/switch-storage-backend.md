@@ -16,6 +16,8 @@ Every output below is from one run on macOS of the tool built from this reposito
 
 `1password`, `vault` and `gcp-sm` need an account and were not run. What this page says of them is from the source, under [Switching to 1Password, Vault or GCP Secret Manager](#switching-to-1password-vault-or-gcp-secret-manager).
 
+No MCP server was protected in the run. What a switch does to one is under [Protected MCP servers are not brought across](#protected-mcp-servers-are-not-brought-across), from the source and from a test.
+
 ## 1. Store a secret in the starting backend
 
 The run started from the encrypted file on this machine, `local`. On your own machine, skip this command and keep the backend you have:
@@ -161,16 +163,16 @@ The tool has two commands that copy from one backend to another. Both leave the 
 
 | | `migrate` | `secret sync` |
 |---|---|---|
-| Copies | every stored secret, and the MCP server entries `protect-mcp` stored | the names given with `--only`, or the names the project's `.secretless` file requires |
+| Copies | every stored secret: the names `secret list` prints. It does not bring a protected MCP server across: see [Protected MCP servers are not brought across](#protected-mcp-servers-are-not-brought-across) | the names given with `--only`, or the names the project's `.secretless` file requires |
 | Copies into | the backend given with `--to` | the backend in use |
-| Changes the backend in use | yes, to the one given with `--to` | no |
+| Changes the backend in use | yes, to the one given with `--to`, unless it found nothing to copy: then it prints `No secrets found to migrate.`, exits 0 and leaves the setting as it was | no |
 | A name the new backend already holds | is written without a comparison | is left as it is when the value differs, unless you add `--force` |
 
 The table is from the source and the commands' `--help`. In this run the keychain refused every write, so neither copy was completed.
 
 ### Everything: `migrate`
 
-`migrate` sets the new backend itself, so you can run it in place of `backend set` or after it:
+`migrate` sets the new backend itself once it has found something to copy, so you can run it in place of `backend set` or after it:
 
 ```
 $ npx secretless-ai migrate --from local --to keychain
@@ -255,7 +257,30 @@ Both exited 0. Fix what the `Failed:` lines name, then run the copy again.
 
 ### If the copy works
 
-Run `secret list` with the new backend selected and check that every name is there. The old backend still holds its copy. To delete it, follow [Remove every stored secret at once](remove-from-machine.md#remove-every-stored-secret-at-once) with the old backend selected, then select the new one again.
+Run `secret list` with the new backend selected and check that every name is there. A protected MCP server is not among what was copied: see the next section. The old backend still holds its copy. To delete it, follow [Remove every stored secret at once](remove-from-machine.md#remove-every-stored-secret-at-once) with the old backend selected, then select the new one again.
+
+## Protected MCP servers are not brought across
+
+None of this was run in the walk above. It is what the source shows, and `src/docs-switch-backend-mcp.test.ts` holds it against the code, with the encrypted file and a stand-in for Vault. What is said of `keychain`, `1password`, `gcp-sm` and `secret sync` is from the source alone: that test does not run them.
+
+For each server it protects, `protect-mcp` stores the server's secrets under `mcp/` and a binding under `mcp-binding/`. Without its binding the wrapper does not start a server. No copy command brings both across:
+
+- **`migrate` reads `secret/` and `mcp/`, and never `mcp-binding/`.** Where it finds a server's secrets it copies them without the binding.
+- **From `local` or `keychain`, `migrate` finds no MCP entry.** With `local`, `protect-mcp` keeps what it stores under `~/.secretless-ai/mcp-vault`, and with `keychain` it keeps the list of what it stored there. `migrate` reads `~/.secretless-ai/store`, where `secret set` writes.
+- **From `vault`, `migrate` finds no MCP entry.** It reads one level below `mcp/`, and a server's secrets are three levels below.
+- **From `1password` or `gcp-sm`, `migrate` finds the secrets under `mcp/` and copies them without the bindings.** Copied into `local` or `keychain`, they are filed under `~/.secretless-ai/store`, where no wrapper looks.
+- **`secret sync` copies stored secrets by name.** An MCP server's secrets and its binding are not among them.
+
+An entry in a client's config follows the switch unless it names a backend. `protect-mcp` writes `--backend <name>` into an entry only when it was itself run with `--backend` and a name other than `local`. Every other entry names no backend, whichever one was configured when it was written: its wrapper reads the configured backend, so after `backend set` or `migrate` it looks in the new one, finds no binding there and does not start the server. An entry that carries `--backend` keeps reading the backend it names.
+
+`backend set` and `migrate` both end with a line that suggests `protect-mcp`. Run alone after the switch, `protect-mcp` does not bring a server's secrets across: they are no longer in the client's config, and it does not read the backend you left. It stores a new binding in the new backend and writes that binding into the entry, so the server still does not start, and it no longer starts when you select the old backend again either.
+
+What does work:
+
+- **To go back,** select the old backend again before you run `protect-mcp`. The servers start as before.
+- **To move the servers,** run `mcp-unprotect` and then `protect-mcp` with the new backend selected. `mcp-unprotect` puts each client's config back from its backup, with the keys in it, and `protect-mcp` stores them in the backend in use. This works before the switch, after it, and after a `protect-mcp` that was run alone.
+
+For each message the wrapper prints when it does not start a server, see [MCP server not starting](mcp-server-not-starting.md).
 
 ## Switching to 1Password, Vault or GCP Secret Manager
 
@@ -271,6 +296,6 @@ When a check fails, `backend set` exits 1 and the setting stays as it was. When 
 
 ## What this does not cover
 
-- **Protected MCP servers.** An entry that `protect-mcp` wrote with `local` in use names no backend, so its wrapper reads whichever one is configured, and after a switch it can fail to find its key. An entry written with another backend in use names that backend and keeps reading it. This is from the source and was not run. If a server stops starting after a switch, see [MCP server not starting](mcp-server-not-starting.md#no-binding-is-stored-in-the-keychain-macos-backend).
+- **The messages of a protected MCP server that does not start.** This page says why a switch stops one and how to move it. For each message and its fix, see [MCP server not starting](mcp-server-not-starting.md#no-binding-is-stored-in-the-keychain-macos-backend).
 - **Another machine.** `migrate` and `secret sync` copy between backends this machine can use. To carry secrets to a second machine, see [Move secrets to another machine](move-secrets.md).
 - **Keeping two backends in use.** If you want to choose a store for each command and not switch, see [Named profiles](named-profiles.md).
