@@ -31,6 +31,9 @@ import type { Run, WalkDirs } from './readme-walk.test-support';
  * The tables whose first column is `Exit code` are read by
  * src/exit-codes-page-runs.test.ts, which has an entry of its own for every
  * row, and are not run again here.
+ *
+ * The last part holds the one sentence the page has for all its commands at
+ * once, on a flag a command does not have, against a run of every command.
  */
 
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -489,4 +492,109 @@ describe.skipIf(process.platform === 'win32')('the rows of "The other commands",
       expect(problemsOf(row, ran).join('\n')).toBe('');
     });
   }
+});
+
+// ---------------------------------------------------------------------------
+// A flag a command does not have
+// ---------------------------------------------------------------------------
+
+/**
+ * The page has one sentence for all its commands at once, in the list under
+ * "What the three codes mean": a flag a command does not have exits 2. The
+ * list item names before that sentence the commands it does not hold for, which
+ * warn and go on. A sentence under "The other commands" names them again.
+ *
+ * So every command of the table is run with such a flag, and each must do what
+ * the item says of it. One the item does not name is refused with exit 2. One
+ * it names prints the warning, ends on the code the same run has without the
+ * flag, and refuses `--json`, as the item says. A command that begins to warn,
+ * or stops, fails here with its name until the item says so.
+ */
+const NO_SUCH_FLAG = '--jsno';
+const RULE = 'A flag that a command on this page does not have exits 2.';
+const WARNERS = 'take a flag they do not have for a warning and not for a refusal:';
+
+interface FlagRuns { flagged: Run; bare?: Run; json?: Run }
+
+/** The commands among `commands` that `text` has in code marks. */
+const namedIn = (text: string, commands: string[]): string[] => commands.filter(name => text.includes(`\`${name}\``)).sort();
+
+/** What is wrong between the item, which names `warners`, and the runs; empty when the page is right. */
+function flagProblems(warners: string[], runs: Map<string, FlagRuns>): string[] {
+  const problems: string[] = [];
+  for (const [command, { flagged, bare, json }] of runs) {
+    const ran = `\`secretless-ai ${command} ${NO_SUCH_FLAG}\``;
+    const output = oneLine(flagged.output);
+    const refused = flagged.status === 2 && output.includes(`Unknown option: ${NO_SUCH_FLAG}`);
+    const warned = output.includes(`Warning: ignoring unknown flag ${NO_SUCH_FLAG}`) && !output.includes('Unknown option');
+    if (!warners.includes(command)) {
+      if (!refused) problems.push(`${PAGE} says ${ran} is refused with exit 2, and it ${warned ? 'warned and ' : ''}exited ${flagged.status}`);
+      continue;
+    }
+    if (!warned) problems.push(`${PAGE} says ${ran} warns and goes on, and it exited ${flagged.status} without the warning`);
+    if (bare?.status !== flagged.status) {
+      problems.push(`${PAGE} says ${ran} ends on the code of the run without the flag, ${bare?.status}, and it exited ${flagged.status}`);
+    }
+    if (json?.status !== 2 || !oneLine(json.output).includes('--json is not implemented by this command')) {
+      problems.push(`${PAGE} says \`secretless-ai ${command} --json\` is refused with exit 2, and it exited ${json?.status}`);
+    }
+  }
+  return problems;
+}
+
+describe.skipIf(process.platform === 'win32')('a flag a command does not have, on every command of the built CLI', () => {
+  const { table } = builtCommands();
+  const items = page.split('\n').filter(line => line.includes(RULE));
+  const warners = namedIn((items[0] ?? '').split(RULE)[0], table);
+  const runs = new Map<string, FlagRuns>();
+
+  /** A run in an empty project, with the `local` backend configured and nothing stored. */
+  const run = async (...argv: string[]): Promise<Run> => {
+    const dirs = freshDirs();
+    await backend('local')(dirs);
+    return start(builtCli(), argv, dirs.project, envOf(dirs), path.join(dirs.scratch, 'output'), COMMAND_TIMEOUT_MS);
+  };
+
+  beforeAll(async () => {
+    const waiting = [...table];
+    await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+      for (let command = waiting.shift(); command; command = waiting.shift()) {
+        const flagged = await run(command, NO_SUCH_FLAG);
+        // The run without the flag and the one with `--json`, for a command the page says warns.
+        const more = warners.includes(command) ? { bare: await run(command), json: await run(command, '--json') } : {};
+        runs.set(command, { flagged, ...more });
+      }
+    }));
+  }, 600_000);
+
+  it('the sentence stands once, in a list item that names the commands that warn', () => {
+    expect(items).toHaveLength(1);
+    expect(items[0].startsWith('- ')).toBe(true);
+    // Guards against passing because no name was read from the item.
+    expect(warners.length).toBeGreaterThan(0);
+  });
+
+  it('the sentence under "The other commands" names the same commands', () => {
+    const sentences = page.split(WARNERS).slice(1).map(rest => rest.split(/\.(?:\s|$)/)[0]);
+    expect(sentences).toHaveLength(1);
+    expect(namedIn(sentences[0], table)).toEqual(warners);
+  });
+
+  it('each command the item does not name is refused with exit 2, and each it names warns and goes on', () => {
+    expect([...runs.keys()].sort()).toEqual([...table].sort());
+    expect(flagProblems(warners, runs).join('\n')).toBe('');
+  });
+
+  it('fails with the name of a command the item is wrong about', () => {
+    // A command that warns and is taken out of the item, which is the page as it was before the item named any.
+    for (const command of warners) {
+      const problems = flagProblems(warners.filter(name => name !== command), runs);
+      expect(problems, command).toHaveLength(1);
+      expect(problems[0], command).toContain(`\`secretless-ai ${command} ${NO_SUCH_FLAG}\` is refused with exit 2`);
+    }
+    expect(flagProblems([], runs)).toHaveLength(warners.length);
+    // A command that refuses and is put into the item.
+    const refusing = table.find(name => !warners.includes(name)) as string;
+    expect(flagProblems([...warners, refusing], runs).join('\n')).toContain(`\`secretless-ai ${refusing} ${NO_SUCH_FLAG}\` warns and goes on`);
+  });
 });

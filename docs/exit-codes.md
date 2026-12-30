@@ -49,7 +49,7 @@ Neither list is complete. Each holds the runs made for this page, and a case tha
 These were confirmed with the same runs:
 
 - A word after `secretless-ai` that is not a command exits 2 and prints `Unknown command: nosuch`.
-- A flag that a command on this page does not have exits 2. So does `--json` on a command that does not implement it, such as `verify`.
+- Three commands take a flag they do not have for a warning: `feedback`, `mcp-status` and `diff` print `Warning: ignoring unknown flag` with the flag, go on, and end on the code the run has without it, as their rows under [The other commands](#the-other-commands) show. Apart from those three: A flag that a command on this page does not have exits 2. So does `--json` on a command that does not implement it, such as `verify`. Those three refuse `--json` as the others do.
 - `secretless-ai --help`, `secretless-ai --version` and `--help` after a command, such as `secretless-ai scan --help`, exit 0. So does `secretless-ai` with nothing after it, which prints the help.
 
 ## `secretless-ai scan`
