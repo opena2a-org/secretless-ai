@@ -709,7 +709,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/gcp-sm.ts:675:18",
+      "bom-ref": "crypto:src/backends/gcp-sm.ts:688:18",
       "name": "RSA-SHA256",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -726,7 +726,7 @@
         "occurrences": [
           {
             "location": "src/backends/gcp-sm.ts",
-            "line": 675,
+            "line": 688,
             "offset": 18,
             "symbol": "GCPSecretManagerBackend.exchangeJwtForToken",
             "additionalContext": "createSign"
@@ -5786,7 +5786,7 @@
         "crypto:src/backends/cache.ts:505:22",
         "crypto:src/backends/gcp-sm.ts:299:36",
         "crypto:src/backends/gcp-sm.ts:359:55",
-        "crypto:src/backends/gcp-sm.ts:675:18",
+        "crypto:src/backends/gcp-sm.ts:688:18",
         "crypto:src/backends/local.ts:95:16",
         "crypto:src/backends/local.ts:106:10",
         "crypto:src/backends/local.ts:114:10",
