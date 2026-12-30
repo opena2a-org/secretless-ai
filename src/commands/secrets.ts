@@ -271,14 +271,14 @@ async function listAllProfiles(open: OpenProfileStore, json: boolean): Promise<n
   } catch {
     // A selection that cannot be resolved marks none; every profile is listed.
   }
-  const rows: Array<{ profile: string; backend: string | null; selected: boolean; secrets: string[] | null; unread: UnreadSecret[]; valuesNotChecked: number; error: string | null }> = [];
+  const rows: Array<{ profile: string; backend: string | null; selected: boolean; secrets: string[] | null; unread: UnreadSecret[]; valuesNotChecked: number; indexedWithoutEntry: number; withoutCurrentVersion: number; error: string | null }> = [];
   // What is printed after the profiles: the reason a store gave. Two profiles
   // on one store give the same text, and it is printed once.
   const reasons: string[] = [];
   const addReason = (text: string) => { if (!reasons.includes(text)) reasons.push(text); };
   for (const profile of names) {
     const spec = config.profiles[profile];
-    const row = { profile, backend: spec?.backend ?? null, selected: profile === selected, secrets: null as string[] | null, unread: [] as UnreadSecret[], valuesNotChecked: 0, error: null as string | null };
+    const row = { profile, backend: spec?.backend ?? null, selected: profile === selected, secrets: null as string[] | null, unread: [] as UnreadSecret[], valuesNotChecked: 0, indexedWithoutEntry: 0, withoutCurrentVersion: 0, error: null as string | null };
     if (!spec) {
       row.error = `it ${config.invalid[profile]}`;
     } else {
@@ -288,6 +288,8 @@ async function listAllProfiles(open: OpenProfileStore, json: boolean): Promise<n
         row.secrets = listing.names;
         row.unread = listing.unread;
         row.valuesNotChecked = listing.valuesNotChecked;
+        row.indexedWithoutEntry = listing.indexedWithoutEntry;
+        row.withoutCurrentVersion = listing.withoutCurrentVersion;
         if (listing.unread.length > 0) addReason(unreadEntriesMessage(listing.unread, store.backendName));
       } catch (err) {
         row.error = firstLine(err);
@@ -315,6 +317,10 @@ async function listAllProfiles(open: OpenProfileStore, json: boolean): Promise<n
         ...(r.unread.length > 0 ? { notRead: r.unread.map((entry) => entry.name) } : {}),
         // Present only when names were listed without their values.
         ...(r.valuesNotChecked > 0 ? { valuesNotChecked: r.valuesNotChecked } : {}),
+        // Present only when the index names an entry the store does not have.
+        ...(r.indexedWithoutEntry > 0 ? { indexedWithoutEntry: r.indexedWithoutEntry } : {}),
+        // Present only when the store's listing named an entry with no latest version.
+        ...(r.withoutCurrentVersion > 0 ? { withoutCurrentVersion: r.withoutCurrentVersion } : {}),
         error: r.error,
       })),
     }, null, 2));
@@ -351,6 +357,16 @@ async function listAllProfiles(open: OpenProfileStore, json: boolean): Promise<n
   for (const line of valuesNotCheckedLines(
     notChecked.reduce((n, r) => n + r.valuesNotChecked, 0),
     notChecked.map((r) => ({ profile: r.profile, count: r.valuesNotChecked })),
+  )) console.log(line);
+  const withoutEntry = rows.filter((r) => r.indexedWithoutEntry > 0);
+  for (const line of indexedWithoutEntryLines(
+    withoutEntry.reduce((n, r) => n + r.indexedWithoutEntry, 0),
+    withoutEntry.map((r) => ({ profile: r.profile, count: r.indexedWithoutEntry })),
+  )) console.log(line);
+  const withoutVersion = rows.filter((r) => r.withoutCurrentVersion > 0);
+  for (const line of withoutCurrentVersionLines(
+    withoutVersion.reduce((n, r) => n + r.withoutCurrentVersion, 0),
+    withoutVersion.map((r) => ({ profile: r.profile, count: r.withoutCurrentVersion })),
   )) console.log(line);
   console.log();
   for (const reason of reasons) console.error(reason);
@@ -686,7 +702,7 @@ export async function runSecret(args: string[], options: RunSecretOptions = {}):
         // that cannot be read no longer hides the others: the names that were
         // read are listed, the ones that were not are named after them, and
         // the exit is 1.
-        const { names, unread, valuesNotChecked } = await store.listSecretNames();
+        const { names, unread, valuesNotChecked, indexedWithoutEntry, withoutCurrentVersion } = await store.listSecretNames();
         // Descriptions and metadata are read only when asked for, so a plain
         // `secret list` behaves exactly as it did before they existed.
         const annotations = long || json || app !== undefined ? store.listAnnotations() : new Map<string, SecretAnnotation>();
@@ -705,17 +721,26 @@ export async function runSecret(args: string[], options: RunSecretOptions = {}):
             // Present only when names were listed without their values. It
             // counts every name the store gave, as `--app` filters after.
             ...(valuesNotChecked > 0 ? { valuesNotChecked } : {}),
+            // Present only when the index names an entry the store does not have.
+            ...(indexedWithoutEntry > 0 ? { indexedWithoutEntry } : {}),
+            // Present only when the store's listing named an entry with no latest version.
+            ...(withoutCurrentVersion > 0 ? { withoutCurrentVersion } : {}),
           }, null, 2));
           if (unread.length > 0) console.error(unreadEntriesMessage(unread, store.backendName));
           return unread.length > 0 ? 1 : 0;
         }
+        const notes = [
+          ...valuesNotCheckedLines(valuesNotChecked),
+          ...indexedWithoutEntryLines(indexedWithoutEntry),
+          ...withoutCurrentVersionLines(withoutCurrentVersion),
+        ];
         if (unread.length > 0) {
           if (shown.length > 0) {
             console.log(`\n  ${shown.length} secret(s) read:\n`);
             for (const n of shown) console.log(`    ${n}`);
           }
-          if (valuesNotChecked > 0) console.log();
-          for (const line of valuesNotCheckedLines(valuesNotChecked)) console.log(line);
+          if (notes.length > 0) console.log();
+          for (const line of notes) console.log(line);
           console.error(unreadEntriesMessage(unread, store.backendName));
           return 1;
         }
@@ -735,6 +760,7 @@ export async function runSecret(args: string[], options: RunSecretOptions = {}):
         if (names.length === 0) {
           console.log('\n  No secrets stored.');
           console.log(scopeNote);
+          for (const line of notes) console.log(line);
           // The name only: MY_KEY=my_value is the form that leaves the value
           // in shell history (#413).
           console.log(`  Store one:    ${CLI} secret set MY_KEY   (prompts, input hidden)`);
@@ -746,7 +772,7 @@ export async function runSecret(args: string[], options: RunSecretOptions = {}):
           console.log(`\n  No stored secret has app=${app} (${names.length} secret(s) stored).`);
           console.log(apps.length > 0 ? `  Apps recorded: ${printable(apps.join(', '))}` : '  No secret has an app recorded.');
           console.log(scopeNote);
-          for (const line of valuesNotCheckedLines(valuesNotChecked)) console.log(line);
+          for (const line of notes) console.log(line);
           console.log(`  Record one:   ${CLI} secret set NAME --meta app=${app}\n`);
           return 0;
         }
@@ -762,7 +788,7 @@ export async function runSecret(args: string[], options: RunSecretOptions = {}):
         console.log();
         console.log(scopeNote);
         if (long) console.log('  Values are never printed. Descriptions and metadata are not secrets.');
-        for (const line of valuesNotCheckedLines(valuesNotChecked)) console.log(line);
+        for (const line of notes) console.log(line);
         console.log();
         return 0;
       } catch (err) {
@@ -992,6 +1018,31 @@ function valuesNotCheckedLines(count: number, profiles: ReadonlyArray<{ profile:
     `  Values not checked: ${count}${each}. The store was asked for names only, so an entry whose value cannot be read is listed too.`,
     `  Check one:  ${fixCommand(['secret', 'show', NAME_PLACEHOLDER, ...inProfile], CLI_BARE)}`,
   ];
+}
+
+/**
+ * The line `secret list` prints after the list for the names of the backend's
+ * index that have no entry in the store: how many, and nothing when there are
+ * none. `profiles` gives the count of each, for `--all-profiles`.
+ */
+function indexedWithoutEntryLines(count: number, profiles: ReadonlyArray<{ profile: string; count: number }> = []): string[] {
+  if (count === 0) return [];
+  const each = profiles.length === 0 ? '' : ` (${profiles.map((p) => `${escapeForDisplay(p.profile)} ${p.count}`).join(', ')})`;
+  return [`  Not listed: ${count} ${count === 1 ? 'name' : 'names'} of the key index with no entry in the Keychain${each}.`];
+}
+
+/**
+ * The line `secret list` prints after the list for the names Vault's own
+ * listing gave that were not printed, because the entry's metadata says its
+ * latest version is deleted or destroyed, or there is none: how many, and
+ * nothing when there are none. A deletion time counts once it has passed by
+ * this machine's clock. `profiles` gives the count of each, for
+ * `--all-profiles`.
+ */
+function withoutCurrentVersionLines(count: number, profiles: ReadonlyArray<{ profile: string; count: number }> = []): string[] {
+  if (count === 0) return [];
+  const each = profiles.length === 0 ? '' : ` (${profiles.map((p) => `${escapeForDisplay(p.profile)} ${p.count}`).join(', ')})`;
+  return [`  Not listed: ${count} ${count === 1 ? 'name' : 'names'} Vault lists whose latest version is deleted, destroyed or absent${each}.`];
 }
 
 /**

@@ -26,7 +26,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import type { WritableSecretBackend, BackendHealth, ResolveOptions, StoreScopeLine } from './types';
+import type { WritableSecretBackend, BackendHealth, KeyListing, ResolveOptions, StoreScopeLine } from './types';
 import { BACKEND_CHILD_TIMEOUT_MS, BACKEND_CHILD_KILL_SIGNAL } from './bounded-child';
 
 const DEFAULT_VAULT = 'Secretless';
@@ -255,6 +255,21 @@ export class OnePasswordBackend implements WritableSecretBackend {
     return this.listItems(vaultId)
       .map(i => i.title)
       .filter(title => title === prefix || title.startsWith(prefix + '/'));
+  }
+
+  /**
+   * The keys under `prefix`, from the titles `op item list` gives. No
+   * `op item get` runs, so no value reaches this process. A vault lookup or a
+   * list that op could not answer throws, as in `resolve`.
+   */
+  async listEntryKeys(prefix: string): Promise<KeyListing> {
+    const vaultId = this.findVaultId();
+    if (!vaultId) return { keys: [], unread: [] };
+    const titles = this.listItems(vaultId)
+      .map(i => i.title)
+      .filter(title => title === prefix || title.startsWith(prefix + '/'));
+    // Two items can carry one title; it is one key.
+    return { keys: [...new Set(titles)], unread: [], noteValuesNotChecked: true };
   }
 
   async delete(key: string): Promise<boolean> {

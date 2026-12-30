@@ -9,7 +9,7 @@
  */
 
 import * as crypto from 'crypto';
-import type { WritableSecretBackend, BackendHealth, ResolveOptions, StoreScopeLine } from './types';
+import type { WritableSecretBackend, BackendHealth, KeyListing, ResolveOptions, StoreScopeLine, UnreadKey } from './types';
 import { boundedFetch, describeRequest, type BoundedResponse } from './bounded-fetch';
 
 const DEFAULT_MOUNT_PATH = 'secret';
@@ -70,6 +70,25 @@ export interface VaultBackendConfig {
   token?: string;
   /** KV v2 mount path. Default: "secret". */
   mountPath?: string;
+}
+
+/**
+ * Whether KV v2 metadata describes an entry whose latest version can be read:
+ * there is one, and it is neither destroyed nor deleted. `deletion_time` is
+ * also set ahead of time, by `delete_version_after`, so it counts once passed.
+ * Passed by THIS machine's clock (`Date.now()`), not Vault's: metadata carries
+ * no current time of the server. Where this clock runs ahead of Vault's, an
+ * entry close to its scheduled deletion is taken as deleted a little early,
+ * and `listEntryKeys` counts it among the names it left out.
+ */
+function holdsCurrentVersion(body: unknown): boolean {
+  const data = (body as {
+    data?: { current_version?: number; versions?: Record<string, { deletion_time?: string; destroyed?: boolean }> };
+  } | null)?.data;
+  if (data?.current_version === 0) return false;
+  const latest = data?.versions?.[String(data.current_version)];
+  if (latest?.destroyed) return false;
+  return !(latest?.deletion_time && Date.parse(latest.deletion_time) <= Date.now());
 }
 
 export class VaultBackend implements WritableSecretBackend {
@@ -223,6 +242,45 @@ export class VaultBackend implements WritableSecretBackend {
 
     // Skip subdirectories (trailing /)
     return (listBody.data?.keys ?? []).filter((key) => !key.endsWith('/'));
+  }
+
+  /**
+   * The entries directly under `prefix`, without a request for any value: only
+   * the `metadata` path is asked, never `data`. LIST goes on naming an entry
+   * after `delete`, which deletes its latest version and keeps its metadata, so
+   * each name is confirmed by that metadata (version numbers and timestamps).
+   * A token that may list and may not read metadata gets every listed name:
+   * nothing it may ask says which of them were deleted.
+   *
+   * A name the LIST gave that is left out (its metadata is gone, or says there
+   * is no latest version, or that it is destroyed, or that its deletion time
+   * has passed by this machine's clock) is counted in `withoutCurrentVersion`,
+   * so the command that prints the names says how many it did not print.
+   */
+  async listEntryKeys(prefix: string): Promise<KeyListing> {
+    this.ensureConfigured();
+    const keys: string[] = [];
+    const unread: UnreadKey[] = [];
+    let withoutCurrentVersion = 0;
+    for (const name of await this.listNames(prefix)) {
+      const key = `${prefix}/${name}`;
+      const response = await this.request('GET', this.kvUrl('metadata', key));
+      if (response.status === 404) {
+        withoutCurrentVersion++;
+      } else if (response.status === 403) {
+        keys.push(key);
+      } else if (!response.ok) {
+        unread.push({
+          key,
+          error: new Error(`Vault would not answer for "${key}".\n\n  Vault: metadata read failed (HTTP ${response.status})`),
+        });
+      } else if (holdsCurrentVersion(await response.json())) {
+        keys.push(key);
+      } else {
+        withoutCurrentVersion++;
+      }
+    }
+    return { keys, unread, noteValuesNotChecked: true, withoutCurrentVersion };
   }
 
   async store(key: string, value: string): Promise<void> {

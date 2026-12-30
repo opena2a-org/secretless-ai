@@ -2,6 +2,74 @@
 
 ## [Unreleased]
 
+**`secret list` requests no value from Vault, 1Password or Google Secret
+Manager, says so, and counts the names it does not print.** On those three
+backends the command fetched the value of every stored secret and printed the
+names, so a credential that may list and may not read could not list, and on
+Vault a single entry whose value was refused was left out with nothing said.
+The names now come from the store's own listing: `op item list`, the Secret
+Manager list of secrets, and the Vault metadata `LIST`. An entry is now listed
+whether or not its value can be read, so these can appear where they did not:
+an entry whose value is refused, a Secret Manager secret with no version, a
+Vault entry with no `value` field. The printed form changes on these three:
+the count line, the sorted names and the scope line are as before, and the
+listing now ends with the `Values not checked:` line the macOS Keychain
+listing already had, the number of names listed that way, and the command
+that checks one. `--json` gives the number as `valuesNotChecked`, and
+`--all-profiles` gives it for each profile. A store that cannot be reached is
+still an error with exit 1, never an empty list. Listing these three no longer
+puts values in the value cache. Vault goes on naming an entry after `secret
+rm`, so each listed name is confirmed by its metadata, which holds version
+numbers and timestamps. A name Vault lists whose latest version is deleted,
+destroyed or absent is not printed and is counted on one line after the list
+(`Not listed: 2 names Vault lists whose latest version is deleted, destroyed
+or absent.`), with exit 0; `--json` gives that number as
+`withoutCurrentVersion`, only when there is one, and `--all-profiles` gives it
+for each profile. A deletion time is compared with this machine's clock, so
+where this clock runs ahead of Vault's an entry near its scheduled deletion is
+counted there a little early. A token that may list and may not read
+`metadata` gets every name the `LIST` gives, deleted ones among them. The
+macOS Keychain was already asked for each entry's attributes alone; a name of
+its key index that has no entry there was left out in silence, and is now
+counted on one line after the list (`Not listed: 2 names of the key index with
+no entry in the Keychain.`), with exit 0. `--json` gives that number as
+`indexedWithoutEntry`, only when there is one, and `--all-profiles` gives it
+for each profile. Two backends still read values to list, and print neither
+line: the Linux keyring has no call that answers for an entry without its
+value, and the local store is one encrypted file, decrypted whole for any
+read. Azure Key Vault is a target of `secret push` and is not listed. No other
+command changed. Verified by `src/backends/list-names-census.test.ts`, which
+runs `secret list` over a recorder in place of `security`, over a stand-in for
+`op`, and over answered requests for Vault and Secret Manager, and fails when
+any of them is asked for a value. The file has 24 cells. Run with its
+stand-ins beside the source before this change, 16 failed and 8 passed. The 16
+that failed: on the macOS Keychain, the three that count a name of the key
+index with no entry (after the list and in `--json`, for each profile under
+`--all-profiles`, and under the empty-store text). On each of 1Password, Vault
+and Secret Manager, the cell that fails when a value is asked for, and the
+cell where a store that refuses every value gives the names, exit 0 and the
+`Values not checked:` line with the count. On Vault, seven more. A name
+`secret rm` removed is counted, in `--json` and in `--all-profiles` too; the
+source before did not print that name either, and the cell failed on the
+count, on the `Values not checked:` line and on the values asked for. An entry
+destroyed, never written or with its metadata gone is left out and counted.
+`--json` of a listing that left no name out has `valuesNotChecked` and no
+`withoutCurrentVersion`; it failed for want of `valuesNotChecked`. With the
+clock fixed by the test, a deletion time one second ahead is listed and one
+second past is left out and counted; the source before left the second out
+too, and the cell failed on the first and on the count. A token that may list
+and may not read `metadata` gets every name; the source before printed those
+names too, and the cell failed on the `Values not checked:` line and on the
+values asked for. A metadata read answered with HTTP 500 names the entry and
+exits 1. Behind the value cache no value is asked for. The 8 that passed
+before the change did not fail on it; they hold what the source did before it
+and does after it: on the macOS Keychain, no child is started with an argument
+that asks for a password, and a Keychain that refuses every value (exit status
+36) gives the names, exit 0 and the `Values not checked:` line; a store that
+cannot be reached is exit 1 with nothing listed, in two cells on the Keychain
+and one each on 1Password, Vault and Secret Manager; and an empty Vault store
+gets the empty-store text. No real store was asked.
+
 **A local record of each MCP server start, a pin on each server's program, and
 a listing of skills and instruction files.** The `secretless-mcp` wrapper
 appends a line to `~/.secretless-ai/mcp-history.jsonl` before it hands secrets
@@ -381,10 +449,12 @@ text above its verdict. Its verdict and exit code are unchanged, and outside a
 remote sign-in it asks the Keychain nothing. `secret rm` over a refusing
 Keychain said `Secret not found` while the entry stayed stored; it now gives
 the refusal. On the macOS Keychain, `secret list` and `secret list
---all-profiles` ask for each entry's attributes and not for its value. That
-holds for the macOS Keychain alone: the Linux keyring has no call that answers
-for an entry without its value, so there each value is looked up and dropped,
-and every other backend is read as before, its values with its names. On
+--all-profiles` ask for each entry's attributes and not for its value. Of the
+two keychain backends that holds for the macOS Keychain alone: the Linux
+keyring has no call that answers for an entry without its value, so there each
+value is looked up and dropped.
+The entry "`secret list` requests no value from Vault, 1Password or Google
+Secret Manager" says how the other backends are listed. On
 either keychain backend the listing goes on past an entry that cannot be read:
 it lists the others, names the ones not read, and exits 1 with their count
 (`--json` adds a `notRead` array in that case only). An entry whose attributes
