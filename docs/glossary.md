@@ -79,7 +79,7 @@ Two lines added to `~/.zshenv` (on macOS, or when `SHELL` ends in `/zsh`) or `~/
 
 ## Stop hook, transcript cleaner
 
-The `Stop` entry `init` writes in `.claude/settings.json`, which runs `clean --last` when Claude Code finishes a response, to redact credentials in the most recent session transcript of each project. `status` prints `Stop hook installed (transcript redaction)`, or `target missing (transcripts unredacted)` when the copy of Secretless the entry runs is gone. More in [Install: a project an earlier version set up](install.md#a-project-an-earlier-version-set-up).
+The `Stop` entry `init` writes in `.claude/settings.json`, which runs `clean --last` when Claude Code finishes a response, to redact credentials in the most recent session transcript of each project. `status` prints `Stop hook installed (transcript redaction)`, or `target missing (transcripts unredacted)` when the copy of Secretless the entry runs is gone. More in [Install: After upgrading](install.md#after-upgrading).
 
 ## Tier-1 telemetry
 
