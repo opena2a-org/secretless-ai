@@ -285,7 +285,7 @@ export class SecretStore {
 
   /**
    * Load all secrets as key-value pairs. Optionally filter by name list
-   * (case-insensitive).
+   * (case-insensitive); see `loadScoped` for what is read then.
    *
    * Throws if any REQUESTED name resolved to nothing. This function used to
    * filter only what the backend RETURNED, so an unmatched name left no trace
@@ -309,11 +309,19 @@ export class SecretStore {
    * for. `run --only` keeps those out of the command's environment when the
    * calling shell already exports them. Names, never their values; empty
    * without `only`.
+   *
+   * With `only`, a backend that can name its keys without their values
+   * (`listKeyNames`) is asked for the named entries alone (`loadNamed`). Any
+   * other backend is read whole and filtered, as it is without `only`.
    */
   async loadScoped(only?: string[]): Promise<{ secrets: Record<string, string>; unrequested: string[] }> {
+    const normalizedOnly = only?.map((k) => k.toUpperCase());
+    if (normalizedOnly && typeof this.backend.listKeyNames === 'function') {
+      return this.loadNamed([...new Set(normalizedOnly)]);
+    }
+
     const all = await this.backend.resolve(SECRET_PREFIX);
     const result: Record<string, string> = {};
-    const normalizedOnly = only?.map((k) => k.toUpperCase());
 
     const available: string[] = [];
     for (const [fullKey, value] of Object.entries(all)) {
@@ -325,16 +333,7 @@ export class SecretStore {
     }
 
     if (normalizedOnly) {
-      // `--only ,,` parses to an empty list, which would otherwise filter
-      // everything out and inject nothing while looking like a successful run.
-      if (normalizedOnly.length === 0) {
-        throw new Error(
-          '--only was given but named no secrets.\n\n' +
-          '  Nothing was injected and the command was not run.\n\n' +
-          '  Verify:  secretless-ai secret list\n' +
-          '  Fix:     secretless-ai run --only NAME1,NAME2 -- <command>',
-        );
-      }
+      if (normalizedOnly.length === 0) throw emptyOnlyError();
       const resolved = new Set(Object.keys(result).map((n) => n.toUpperCase()));
       const unmatched = [...new Set(normalizedOnly)].filter((n) => !resolved.has(n));
       if (unmatched.length > 0) {
@@ -343,6 +342,54 @@ export class SecretStore {
     }
     const unrequested = normalizedOnly ? available.filter((name) => !Object.prototype.hasOwnProperty.call(result, name)) : [];
     return { secrets: result, unrequested };
+  }
+
+  /**
+   * The entries `wanted` names (upper-cased, as `--only` compares names), each
+   * asked of the backend as one exact read, and no other entry's value.
+   *
+   * The stored names come from `listKeyNames`, which asks for no value: they
+   * settle which stored name each requested one means, whatever its case, feed
+   * the near-miss hint, and are the `unrequested` names. A requested name the
+   * listing does not hold is refused before any value is asked for. An entry
+   * the backend refuses stops the load only when it was named, with the error
+   * the backend gave for it; one that was not named is never asked.
+   *
+   * The listing is the backend's record of its keys, and a record can name a
+   * key the store no longer holds. The exact read answers for it: a named
+   * entry that reads as absent is unmatched, as it was when every entry was
+   * read, and is left out of the names offered as a near miss.
+   */
+  private async loadNamed(wanted: string[]): Promise<{ secrets: Record<string, string>; unrequested: string[] }> {
+    if (wanted.length === 0) throw emptyOnlyError();
+
+    const stored: string[] = [];
+    for (const fullKey of new Set(await this.backend.listKeyNames!(SECRET_PREFIX))) {
+      const name = fullKey.slice(SECRET_PREFIX.length + 1);
+      if (name) stored.push(name);
+    }
+    const named = stored.filter((name) => wanted.includes(name.toUpperCase()));
+    const listed = new Set(named.map((name) => name.toUpperCase()));
+    const unlisted = wanted.filter((n) => !listed.has(n));
+    if (unlisted.length > 0) throw unmatchedSecretsError(unlisted, stored);
+
+    const secrets: Record<string, string> = {};
+    const absent = new Set<string>();
+    for (const name of named) {
+      const key = `${SECRET_PREFIX}/${name}`;
+      const found = await this.backend.resolve(key, { exact: true });
+      if (Object.prototype.hasOwnProperty.call(found, key)) secrets[name] = found[key];
+      else absent.add(name);
+    }
+
+    const held = stored.filter((name) => !absent.has(name));
+    const resolved = new Set(Object.keys(secrets).map((n) => n.toUpperCase()));
+    const unmatched = wanted.filter((n) => !resolved.has(n));
+    if (unmatched.length > 0) throw unmatchedSecretsError(unmatched, held);
+    return {
+      secrets,
+      unrequested: held.filter((name) => !Object.prototype.hasOwnProperty.call(secrets, name)),
+    };
   }
 }
 
@@ -427,6 +474,19 @@ function unrecordableAnnotationError(name: string, reason: string): Error {
       `  Verify:  secretless-ai secret show ${name}`,
       `  Fix:     secretless-ai secret set ${name} --description "what it is for" --meta key=value`,
     ].join('\n'),
+  );
+}
+
+/**
+ * `--only ,,` parses to an empty list, which would otherwise filter
+ * everything out and inject nothing while looking like a successful run.
+ */
+function emptyOnlyError(): Error {
+  return new Error(
+    '--only was given but named no secrets.\n\n' +
+    '  Nothing was injected and the command was not run.\n\n' +
+    '  Verify:  secretless-ai secret list\n' +
+    '  Fix:     secretless-ai run --only NAME1,NAME2 -- <command>',
   );
 }
 

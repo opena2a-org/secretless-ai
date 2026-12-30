@@ -2,6 +2,33 @@
 
 ## [Unreleased]
 
+**`run --only` and `env --only` ask the store for the named entries alone,
+so an entry it refuses does not stop a command that never asked for it.** Both
+read every stored value and kept the named ones. On the macOS Keychain, one
+entry the Keychain would not hand over stopped `run --only A,B -- <command>`
+before the command started, though neither name was that entry, while `secret
+get A` on the same machine read its one entry and answered; and every stored
+value was held in memory to hand over two. Now, on the OS keychains and the
+encrypted file, the names are taken from the store's own record of them (the
+name index beside the keychain, the keys of the file), which asks for no
+value, and each named entry is then read on its own, as `secret get` reads
+it. Against a stand-in store of five entries, one of which it refuses, `run
+--only` of two other names asked for three values before this change (its two
+and the refused one, where the read stopped) and did not run the command; it
+asks for two now and runs the command with both. What stays as it was: a name is matched without case,
+a name that is not stored is refused with the same message and near-miss
+hint before any value is asked for, an empty `--only` is refused, a refusal
+of an entry `--only` names still stops the command with the store's own
+message, and a variable the shell exports under the name of a stored secret
+that `--only` did not name is still left out of the command's environment.
+`run` and `env` without `--only`, `secret get`, `secret set`, `secret list`
+and the stored format are unchanged. On Vault, GCP Secret Manager and
+1Password, `--only` reads every entry as before: those backends do not yet
+name their entries apart from the read that returns every value. Held by tests that put a
+store which counts each request for a value behind `run` and `env`, and by
+tests that count the `security` and `secret-tool` programs started for a load
+of two names out of three.
+
 **The guard hook refuses a Bash command that reads any file on the tool's
 list of secret files, not the dotenv, key and certificate names only.** The
 list is `SECRET_FILE_PATTERNS` in `src/patterns.ts`, the files an AI tool must

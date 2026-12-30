@@ -32,6 +32,20 @@ export interface SecretBackend {
    * leaves it out, and its names are taken from `resolve`.
    */
   listEntryKeys?(prefix: string): Promise<KeyListing>;
+
+  /**
+   * The keys recorded at `prefix` and under `prefix/`, taken from the record
+   * the backend keeps of its own keys (the name index beside an OS keychain,
+   * the keys of the local file) and not from the entries: no value is asked
+   * for, and no entry is asked whether it can be read. So an entry the store
+   * would refuse is named like any other, and a key the record names that the
+   * store no longer holds is named too: the read of that one entry answers
+   * for it. `run --only` and `env --only` use it to match names, and then
+   * read the named entries alone. Optional: a backend that learns its names
+   * only by a request that reads every value leaves it out, and `--only`
+   * there reads every entry as a run without it does.
+   */
+  listKeyNames?(prefix: string): Promise<string[]>;
 }
 
 /** What `listEntryKeys` found. */

@@ -194,6 +194,9 @@ export class CachedBackend implements WritableSecretBackend {
     if (typeof inner.listEntryKeys === 'function') {
       this.listEntryKeys = (prefix) => inner.listEntryKeys!(prefix);
     }
+    if (typeof inner.listKeyNames === 'function') {
+      this.listKeyNames = (prefix) => inner.listKeyNames!(prefix);
+    }
     this.ttlMs = options?.ttlMs ?? 5 * 60 * 1000; // default 5 minutes
     this.writerStamp = options?.writerStamp ?? WRITER_STAMP;
     this.scope = options?.scope || cacheScope(inner);
@@ -368,6 +371,12 @@ export class CachedBackend implements WritableSecretBackend {
    * can list its keys (see the constructor).
    */
   listEntryKeys?: (prefix: string) => Promise<KeyListing>;
+
+  /**
+   * As `listEntryKeys`: asked of the store's own record of its keys, never
+   * of the cache, and present only when the store has one.
+   */
+  listKeyNames?: (prefix: string) => Promise<string[]>;
 
   /** Clear the entire cache. */
   clearCache(): void {
