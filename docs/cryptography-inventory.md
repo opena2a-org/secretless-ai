@@ -31,9 +31,9 @@ Protects and Replaceable are recorded by hand in `scripts/crypto-uses.json`, one
 function that holds a call, because they are facts about the data and not about the call. A call
 with no record shows `not recorded`, and `npm test` fails on it.
 
-## The 100 uses
+## The 102 uses
 
-97 classical only, 2 post-quantum, 1 hybrid. 67 replaceable, 33 not.
+99 classical only, 2 post-quantum, 1 hybrid. 69 replaceable, 33 not.
 
 | Where | Operation | Algorithm and parameters | Protects | Kind | Replaceable |
 | --- | --- | --- | --- | --- | --- |
@@ -50,13 +50,15 @@ with no record shows `not recorded`, and `npm test` fails on it.
 | `src/backends/gcp-sm.ts:299` in `gcpCredentialIdentity` | hash | SHA-256 (digestBits=256); called as `createHash` | the identity of the Google credential in use, kept in place of its refresh token | classical only | yes: named in the `adc-refresh-token-sha256` tag of the line |
 | `src/backends/gcp-sm.ts:359` in `GCPSecretManagerBackend.describeStore` | random | platform random generator (bytes=16); called as `randomBytes` | a value that matches no other store when the project is not known | classical only | yes: random bytes read the same whichever generator made them |
 | `src/backends/gcp-sm.ts:688` in `GCPSecretManagerBackend.exchangeJwtForToken` | sign | RSA-SHA256; called as `createSign` | the signed token request sent to Google for a service account | classical only | yes: named in the `alg` member of the JWT header (`RS256`) |
-| `src/backends/local.ts:95` in `loadOrCreateSalt` | random | platform random generator (bytes=16); called as `randomBytes` | the salt of the key of the local secret store | classical only | yes: random bytes read the same whichever generator made them |
-| `src/backends/local.ts:106` in `deriveKey` | derive key | scrypt (keyBytes=32, N=16384, r=8, p=1); called as `scryptSync` | the key of the local secret store file | classical only | no: the data does not name the algorithm |
-| `src/backends/local.ts:114` in `deriveLegacyKey` | hash | SHA-256 (digestBits=256); called as `createHash` | the key of a local secret store written before the salt was added, read once to convert it | classical only | no: the data does not name the algorithm |
-| `src/backends/local.ts:173` in `LocalBackend.migrateIfNeeded` | decrypt | AES-256-GCM (keyBits=256, mode=GCM); called as `createDecipheriv` | stored secrets in a store written before the salt was added | classical only | no: the store file is initialisation vector, tag and ciphertext, with no name |
-| `src/backends/local.ts:368` in `LocalBackend.encrypt` | random | platform random generator (bytes=16); called as `randomBytes` | the initialisation vector of the local secret store file | classical only | yes: random bytes read the same whichever generator made them |
-| `src/backends/local.ts:369` in `LocalBackend.encrypt` | encrypt | AES-256-GCM (keyBits=256, mode=GCM); called as `createCipheriv` | stored secrets on disk | classical only | no: the store file is initialisation vector, tag and ciphertext, with no name |
-| `src/backends/local.ts:380` in `LocalBackend.decrypt` | decrypt | AES-256-GCM (keyBits=256, mode=GCM); called as `createDecipheriv` | stored secrets on disk | classical only | no: the store file is initialisation vector, tag and ciphertext, with no name |
+| `src/backends/local.ts:121` in `temporaryBeside` | random | platform random generator (bytes=6); called as `randomBytes` | the name of a temporary file, so two writers do not share one | classical only | yes: random bytes read the same whichever generator made them |
+| `src/backends/local.ts:212` in `loadOrCreateSalt` | random | platform random generator (bytes=16); called as `randomBytes` | the salt of the key of the local secret store | classical only | yes: random bytes read the same whichever generator made them |
+| `src/backends/local.ts:332` in `deriveKey` | derive key | scrypt (keyBytes=32, N=16384, r=8, p=1); called as `scryptSync` | the key of the local secret store file | classical only | no: the data does not name the algorithm |
+| `src/backends/local.ts:340` in `deriveLegacyKey` | hash | SHA-256 (digestBits=256); called as `createHash` | the key of a local secret store written before the salt was added, read once to convert it | classical only | no: the data does not name the algorithm |
+| `src/backends/local.ts:399` in `LocalBackend.migrateIfNeeded` | decrypt | AES-256-GCM (keyBits=256, mode=GCM); called as `createDecipheriv` | stored secrets in a store written before the salt was added | classical only | no: the store file is initialisation vector, tag and ciphertext, with no name |
+| `src/backends/local.ts:530` in `LocalBackend.tryLock` | random | platform random generator (bytes=12); called as `randomBytes` | the mark by which a writer knows the lock on the local secret store is still its own | classical only | yes: random bytes read the same whichever generator made them |
+| `src/backends/local.ts:703` in `LocalBackend.encrypt` | random | platform random generator (bytes=16); called as `randomBytes` | the initialisation vector of the local secret store file | classical only | yes: random bytes read the same whichever generator made them |
+| `src/backends/local.ts:704` in `LocalBackend.encrypt` | encrypt | AES-256-GCM (keyBits=256, mode=GCM); called as `createCipheriv` | stored secrets on disk | classical only | no: the store file is initialisation vector, tag and ciphertext, with no name |
+| `src/backends/local.ts:715` in `LocalBackend.decrypt` | decrypt | AES-256-GCM (keyBits=256, mode=GCM); called as `createDecipheriv` | stored secrets on disk | classical only | no: the store file is initialisation vector, tag and ciphertext, with no name |
 | `src/backends/onepassword.ts:119` in `OnePasswordBackend.describeStore` | hash | SHA-256 (digestBits=256); called as `createHash` | the identity of the 1Password service account in use, kept in place of its token | classical only | yes: named in the `service-account-token-sha256` tag of the line |
 | `src/backends/profiles.ts:237` in `sha256` | hash | SHA-256 (digestBits=256); called as `createHash` | the record of which backend profile file the user trusted | classical only | no: the data does not name the algorithm |
 | `src/backends/vault.ts:98` in `VaultBackend.describeStore` | hash | SHA-256 (digestBits=256); called as `createHash` | the identity of the HashiCorp Vault token in use, kept in place of the token | classical only | yes: named in the `token-sha256` tag of the line |
