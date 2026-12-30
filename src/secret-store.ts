@@ -311,8 +311,9 @@ export class SecretStore {
    * without `only`.
    *
    * With `only`, a backend that can name its keys without their values
-   * (`listKeyNames`) is asked for the named entries alone (`loadNamed`). Any
-   * other backend is read whole and filtered, as it is without `only`.
+   * (`listKeyNames`) is asked for the named entries alone (`loadNamed`):
+   * every backend this tool ships. A store without it (a test's stand-in)
+   * is read whole and filtered, as it is without `only`.
    */
   async loadScoped(only?: string[]): Promise<{ secrets: Record<string, string>; unrequested: string[] }> {
     const normalizedOnly = only?.map((k) => k.toUpperCase());

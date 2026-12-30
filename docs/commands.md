@@ -92,7 +92,7 @@ npx secretless-ai run --only NAME -- cmd
 
 When `NAME` is not in the store, `run` exits 1 and does not start `cmd`. It also exits 1 when the stored value is on the command line of `cmd`, or when `cmd` cannot be started. Otherwise it exits with the exit code of `cmd`.
 
-With `--only`, `run` and `env` read only the named entries: on the OS keychain and the encrypted file, the store's own list of names settles which entries are meant, and the store is asked for the value of each of those and of no other, so an entry it refuses stops the command only when `--only` names it. On Vault, GCP Secret Manager and 1Password, `--only` still reads every entry and keeps the named ones.
+With `--only`, `run` and `env` read only the named entries, on every backend: a listing of names that returns no value settles which entries are meant, and the store is asked for the value of each of those and of no other, so an entry it refuses stops the command only when `--only` names it.
 
 `cmd` starts with a copy of the calling shell's environment, changed as follows:
 

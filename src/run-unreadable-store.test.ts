@@ -165,6 +165,12 @@ describe('run against a store that cannot be read (#182)', () => {
     it('a secret that is listed but cannot be read is an error naming it, not a name missing from the store', async () => {
       stubFetch({
         [LIST_URL]: { status: 200, body: { secrets: [{ name: `projects/${PROJECT}/secrets/NAME` }] } },
+        // `--only` reads the named entry as `secret get` reads it: the
+        // secret's own resource, for its labels, and then its value.
+        [`https://secretmanager.googleapis.com/v1/projects/${PROJECT}/secrets/NAME`]: {
+          status: 200,
+          body: { name: `projects/${PROJECT}/secrets/NAME` },
+        },
         [`https://secretmanager.googleapis.com/v1/projects/${PROJECT}/secrets/NAME/versions/latest:access`]: {
           status: 403,
           body: { error: { code: 403, status: 'PERMISSION_DENIED', message: "Permission 'secretmanager.versions.access' denied" } },
