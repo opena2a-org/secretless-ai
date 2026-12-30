@@ -7,6 +7,7 @@ How to read it:
 - **Credential** marks a variable whose value is a secret. The page names the command that reads it and gives no example value.
 - **Source:** marks a line taken from the code, with the file named, because no local run shown here proves it. Every output was printed by the CLI built from this repository, version 0.23.1, in a temporary home folder with a `local` store unless the text says otherwise. `/Users/you` stands for that folder. The runs used `node dist/cli.js`; the page writes `npx secretless-ai`.
 - Where a cell says "empty is unset", `NAME=` behaves as if the variable were not there. Where it does not, the cell says what an empty value does.
+- For a variable that is a switch, [A value this page does not list](#a-value-this-page-does-not-list) says what a value outside its listed ones does.
 
 To set a variable for one command, put it in front: `SECRETLESS_PROFILE=team npx secretless-ai secret list`. No variable names a backend: `backend set` stores it, as [Storage backends](use-cases/storage-backends.md) shows, and `SECRETLESS_PROFILE` picks a profile, which names one.
 
@@ -295,6 +296,26 @@ The `chalk` package colours the output of `telemetry` and `--version`. In a term
 ```
   Generated context (SECRETLESS_NANOMIND_EXPLAIN=1) is not shown: @nanomind/engine is installed, but its local model is missing.
 ```
+
+## A value this page does not list
+
+Some variables above are switches: each has a few values that turn something on or off. What does a value outside those do, such as `SECRETLESS_OS_KEYCHAIN=OFF` in capitals, or `SECRETLESS_NANOMIND_EXPLAIN=true` in place of `1`? No variable refuses one: the command runs and prints no warning about it. Each row says what the built CLI did with the values under Tried: the listed value in another letter case where the letter case matters, a common synonym such as `0`, `false`, `no`, `1` or `true`, and a word the tool cannot know.
+
+| Variable | An unlisted value is | Tried |
+| --- | --- | --- |
+| `SECRETLESS_OS_KEYCHAIN` | Treated as unset. **The keychain programs are still started**: only `off` in lower case refuses them, and a command that needs the keychain reaches for it as if the variable were not there | `SECRETLESS_OS_KEYCHAIN=OFF`, `SECRETLESS_OS_KEYCHAIN=Off`, `SECRETLESS_OS_KEYCHAIN=0`, `SECRETLESS_OS_KEYCHAIN=false`, `SECRETLESS_OS_KEYCHAIN=no`, `SECRETLESS_OS_KEYCHAIN=maybe` |
+| `OPENA2A_TELEMETRY` | Treated as unset. **Telemetry stays on** unless the stored setting or another variable turns it off. `off`, `0`, `false` and `no` are listed, in any letter case, and each turns it off | `OPENA2A_TELEMETRY=disabled`, `OPENA2A_TELEMETRY=none`, `OPENA2A_TELEMETRY=1`, `OPENA2A_TELEMETRY=true`, `OPENA2A_TELEMETRY=maybe` |
+| `DO_NOT_TRACK` | Treated as `DO_NOT_TRACK=1`. Telemetry is off for the run, for `no` and `off` too: only an empty value, `0` and `false` leave it on | `DO_NOT_TRACK=no`, `DO_NOT_TRACK=off`, `DO_NOT_TRACK=NO`, `DO_NOT_TRACK=maybe` |
+| `OPENA2A_TELEMETRY_DEBUG` | Treated as unset. Nothing is printed, and the event is still sent | `OPENA2A_TELEMETRY_DEBUG=1`, `OPENA2A_TELEMETRY_DEBUG=true`, `OPENA2A_TELEMETRY_DEBUG=on`, `OPENA2A_TELEMETRY_DEBUG=maybe` |
+| `CI`, and each other variable of [CI and test-runner detection](#ci-and-test-runner-detection) | Treated as `CI=true`. The variable counts as set and no usage event is sent, for `no` and `off` too: only an empty value, `0` and `false` count as unset | `CI=no`, `CI=off`, `CI=maybe` |
+| `FORCE_COLOR` | Treated as `FORCE_COLOR=1` when `TERM` names a terminal with colour: `telemetry` and `--version` are coloured, in a pipe too. **A word meant to turn colour off, such as `no` or `off`, turns it on there**, and so does `false` in capitals. When `TERM` is not set, treated as unset | `FORCE_COLOR=FALSE`, `FORCE_COLOR=TRUE`, `FORCE_COLOR=no`, `FORCE_COLOR=off`, `FORCE_COLOR=yes`, `FORCE_COLOR=maybe` |
+| `SECRETLESS_DEBUG` | Treated as `SECRETLESS_DEBUG=1`. **A word meant to turn the debug output off turns it on**: only an empty value, or no variable, leaves it off | `SECRETLESS_DEBUG=0`, `SECRETLESS_DEBUG=false`, `SECRETLESS_DEBUG=no`, `SECRETLESS_DEBUG=off`, `SECRETLESS_DEBUG=maybe` |
+| `SECRETLESS_NANOMIND_EXPLAIN` | Treated as unset. No note is added, and `scan --explain` says nothing of it | `SECRETLESS_NANOMIND_EXPLAIN=true`, `SECRETLESS_NANOMIND_EXPLAIN=yes`, `SECRETLESS_NANOMIND_EXPLAIN=on`, `SECRETLESS_NANOMIND_EXPLAIN=2`, `SECRETLESS_NANOMIND_EXPLAIN=maybe` |
+| `CLAUDECODE`, and the other three variables of [AI agent detection](#ai-agent-detection) | Treated as `CLAUDECODE=1`. `env`, `export` and `secret get --force` still refuse to run: only an empty value counts as unset | `CLAUDECODE=0`, `CLAUDECODE=false`, `CLAUDECODE=no`, `CLAUDECODE=maybe` |
+
+In three rows a value a person would write to turn something off leaves it on. They are `SECRETLESS_OS_KEYCHAIN`, where the keychain programs are still started, and `FORCE_COLOR` and `SECRETLESS_DEBUG`, where the output changes. `OPENA2A_TELEMETRY` turns telemetry off for `0`, `false` and `no` as it does for `off`, and leaves it on for any word outside those four. To be sure of a switch, write the value its own table lists, in the letter case shown, and check it: `npx secretless-ai telemetry status` names the variable that turned telemetry off, and the keychain refusal names `SECRETLESS_OS_KEYCHAIN=off`.
+
+`NO_COLOR`, `SSH_CONNECTION`, `SSH_TTY`, `SSH_CLIENT` and `WAYLAND_DISPLAY` are not in the table, because no run here can show them: they need a terminal, a keychain that refused, or a Linux clipboard. Source: each counts for any value that is not empty, `0`, `false` and `no` included, and `NO_COLOR` counts when it is empty too (`src/commands/colors.ts`, `src/backends/keychain-refusal.ts`, `src/clipboard.ts`).
 
 ## API key names Secretless looks for
 
