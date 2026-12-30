@@ -62,10 +62,28 @@ export async function runWarm(args: string[]): Promise<number> {
     console.log(`  Expires at:   ${result.session.expiresAt}`);
     console.log(`  Touch ID:     ${result.touchIdUsed ? 'used' : 'not required'}`);
 
-    if (result.cachePreloaded > 0) {
-      console.log(`  Cache:        ${result.cachePreloaded} secret${result.cachePreloaded === 1 ? '' : 's'} preloaded`);
+    // The preload as it went. A store that refused it is said here and not
+    // as "nothing to preload": the first read of a secret meets the same
+    // refusal, and this is the one place the person learns of it beforehand.
+    const preload = result.cachePreload;
+    const refused = preload?.refused;
+    const counted = (n: number) => `${n} secret${n === 1 ? '' : 's'} preloaded`;
+    if (!preload) {
+      console.log('  Cache:        not preloaded again (the session was warm already)');
+    } else if (!preload.needed) {
+      console.log('  Cache:        no preload needed (the local backend asks for no prompt)');
+    } else if (!refused) {
+      console.log(preload.preloaded > 0
+        ? `  Cache:        ${counted(preload.preloaded)}`
+        : '  Cache:        nothing stored (the store answered and holds no entry)');
+    } else if (preload.preloaded === 0) {
+      console.log(`  Cache:        NOT preloaded: ${refused.reason}`);
+    } else if (refused.names) {
+      console.log(`  Cache:        ${counted(preload.preloaded)}, ${refused.names.length} NOT preloaded: ${refused.reason}`);
+      console.log(`  Not read:     ${refused.names.map(escapeForDisplay).join(', ')}`);
     } else {
-      console.log('  Cache:        no secrets to preload');
+      const under = refused.prefixes.map((prefix) => `${prefix}/`).join(' and ');
+      console.log(`  Cache:        ${counted(preload.preloaded)}, not preloaded: all under ${under}. ${refused.reason}`);
     }
 
     if (result.brokerStarted) {
@@ -74,6 +92,19 @@ export async function runWarm(args: string[]): Promise<number> {
       console.log('  Broker:       running');
     } else {
       console.log('  Broker:       not running (start with: secretless-ai broker start)');
+    }
+
+    if (refused) {
+      // The store's own words under its first line, as every other command
+      // prints them: for a Keychain refusal, the cause and the command that
+      // unlocks it. A line the store did not indent still lands indented.
+      if (refused.detail) {
+        const lines = refused.detail.split('\n').map((line) => (line === '' || /^\s/.test(line) ? line : `  ${line}`));
+        console.error(`\n${lines.join('\n')}`);
+      }
+      console.error('\n  The session is warm, but the store refused the preload: the next read of a');
+      console.error('  secret that was not preloaded asks the store again and meets the same answer.\n');
+      return 1;
     }
 
     console.log('\n  You can now use AI tools without repeated auth prompts.\n');

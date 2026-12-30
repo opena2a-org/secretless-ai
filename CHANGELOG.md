@@ -2,6 +2,48 @@
 
 ## [Unreleased]
 
+**`warm` says when the store refused its preload, and exits 1 then, in place
+of `no secrets to preload` and exit 0.** `warm` reads every stored secret into
+the encrypted cache so that the session that follows asks the store for
+nothing. It discarded every error of that read: on a Mac whose login keychain
+refused the process (`security` exit status 36, as in a shell signed in over
+SSH), the store held secrets, none was preloaded, and the command printed
+`Session is warm.` and `Cache:        no secrets to preload`, exit 0. The
+first `run` or `secret get` then met the refusal with nothing to say `warm`
+had seen it. The `Cache:` line now says how the preload went, one of three:
+`3 secrets preloaded`; `nothing stored (the store answered and holds no
+entry)`; or `NOT preloaded:` and the first line of the store's own reason,
+after which `warm` prints what the store said under that line (for the
+Keychain refusal, the cause and the `security unlock-keychain` command every
+other command prints) and exits 1. The exit code changes in that case alone.
+The session mark and the broker start are kept and reported as they are, so
+only the last lines and the code differ. Where the store answers for one of
+the two prefixes it reads (`secret/`, `mcp/`) and refuses the other, the line
+gives both counts, as `2 secrets preloaded, 1 NOT preloaded:`, a `Not read:`
+line names the entries, taken from the backend's listing of names, which asks
+for no value, and the exit is 1; a store that cannot name them gets `not
+preloaded: all under mcp/`. A read of a prefix puts its entries in the cache
+only once the whole read returned, so no backend tells one refused entry from
+the rest of its prefix today, and none was rewritten for this. The `local`
+backend, which needs no preload, prints `no preload needed (the local backend
+asks for no prompt)` in place of `no secrets to preload`, exit 0 as before.
+What stays as it was: the TTL handling, `--no-broker`, the refusal of a
+backend this version does not implement, and every other command's output.
+`warm()` of the library still resolves and prints nothing when the preload is
+refused, and its result gains `cachePreload`, which carries the count, the
+refused prefixes, the names and the store's reason; `preloadCache()` still
+returns the number preloaded and throws nothing new. No other code calls
+either: the session hook and the broker read no store on this path. No value
+is printed, logged or put in an error text. Held by tests that put the
+recorder that stands in for `/usr/bin/security` behind the Keychain backend
+and the value cache: one that refuses every call and one that refuses values
+alone give the `NOT preloaded` line, the reason, the unlock command and exit
+1; an empty store gives the nothing-stored line and exit 0; a store that
+answers gives the count and exit 0. No Keychain entry of the machine is read,
+listed or written by them, and every stored value is made at run time.
+`docs/commands.md`, `docs/troubleshooting.md`, `docs/exit-codes.md` and
+`llm-instructions.md` say the lines.
+
 **`run --only` and `env --only` ask the store for the named entries alone,
 so an entry it refuses does not stop a command that never asked for it.** Both
 read every stored value and kept the named ones. On the macOS Keychain, one

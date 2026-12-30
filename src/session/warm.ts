@@ -18,6 +18,60 @@ import { getSessionStatus, type SessionStatus } from './session-state';
 import { isDaemonRunning, spawnDaemon, getDaemonStatus } from '../broker/daemon';
 import { createBackend } from '../backends/factory';
 import { resolveBackendType, readCacheTtl, writeCacheTtl, unsupportedBackend, UnsupportedBackendError } from '../backends/config';
+import { KeychainInteractionRefusedError } from '../backends/keychain-refusal';
+
+/** The prefixes a preload reads: the user's secrets and the MCP servers' secrets. */
+const PRELOAD_PREFIXES = ['secret', 'mcp'] as const;
+
+/**
+ * What the store refused of a preload. Every text here is the store's own
+ * error, as the other commands print it: it names an entry and never holds a
+ * value.
+ */
+export interface CachePreloadRefusal {
+  /** The first line of the error the store gave. */
+  reason: string;
+  /**
+   * What the store said under that line. For a Keychain that answered "User
+   * interaction is not allowed" it is the cause and the command that unlocks
+   * it (keychainRefusalAdvice); for any other error, the lines of its message
+   * after the first. Empty when the store said one line.
+   */
+  detail: string;
+  /** The prefixes whose read the store refused: `secret`, `mcp` or both. */
+  prefixes: string[];
+  /**
+   * The names recorded under those prefixes, none of which was preloaded, or
+   * null when the store could not name them: then all of them were not
+   * preloaded and the count is not known.
+   */
+  names: string[] | null;
+}
+
+/** How the preload went. */
+export interface CachePreload {
+  /** False for the `local` backend: it reads its own file and asks for no prompt. */
+  needed: boolean;
+  /** Entries the store answered for, now in the cache. */
+  preloaded: number;
+  /**
+   * Set when the store refused all or part of the preload. With `preloaded`
+   * at 0 nothing was preloaded; above 0, one prefix answered and the other
+   * was refused. Absent with `preloaded` at 0: the store answered and holds
+   * no entry.
+   */
+  refused?: CachePreloadRefusal;
+}
+
+/** The refusal an error of the store stands for. Reads the error's text and nothing else. */
+function refusalOf(err: unknown, prefixes: string[], names: string[] | null): CachePreloadRefusal {
+  const message = err instanceof Error ? err.message : String(err);
+  const [first, ...rest] = message.split('\n');
+  const detail = err instanceof KeychainInteractionRefusedError
+    ? err.advice
+    : rest.join('\n').replace(/^(?:[ \t]*\n)+/, '').replace(/\s+$/, '');
+  return { reason: first.trim(), detail, prefixes, names };
+}
 
 export interface WarmResult {
   /** Whether the session is now warm. */
@@ -32,6 +86,11 @@ export interface WarmResult {
   touchIdUsed: boolean;
   /** Number of secrets preloaded into cache. */
   cachePreloaded: number;
+  /**
+   * How the preload went: what was read, and what the store refused. Absent
+   * when no preload ran (the session was warm already, or warming failed).
+   */
+  cachePreload?: CachePreload;
   /** Error message if warming failed. */
   error?: string;
 }
@@ -49,9 +108,8 @@ export async function warm(
   const ttl = ttlSeconds ?? 300;
 
   // A config naming a backend this version does not implement is refused
-  // before anything is authenticated or preloaded (#182). The preload below
-  // discards its errors, so without this the session was reported warm for a
-  // backend nothing could read.
+  // before anything is authenticated or preloaded (#182): without this the
+  // session was reported warm for a backend nothing could read.
   const unsupported = unsupportedBackend();
   if (unsupported) throw new UnsupportedBackendError(unsupported);
 
@@ -87,16 +145,22 @@ export async function warm(
   // Pre-load secrets into cache so no backend CLI calls happen during the warm window.
   // This is what actually prevents 1Password popups — all subsequent resolve() calls
   // hit the encrypted file cache instead of calling `op` CLI.
+  //
+  // A store that refuses the preload does not stop the warm-up: the session
+  // is warm and the broker is still started. What it refused is carried in
+  // `cachePreload`, so the caller can say it: the first read of a secret
+  // would meet the same refusal.
   if (result.sessionWarm) {
     try {
-      result.cachePreloaded = await preloadCache(ttl);
+      result.cachePreload = await preloadCacheReport(ttl);
     } catch (err) {
-      // Preload failure is non-fatal — session is still warm,
-      // but individual secret accesses may trigger backend prompts.
       // A backend this version does not implement is not a failure to
       // preload: it is refused (#182).
       if (err instanceof UnsupportedBackendError) throw err;
+      // The store could not be opened at all: nothing was preloaded.
+      result.cachePreload = { needed: true, preloaded: 0, refused: refusalOf(err, [...PRELOAD_PREFIXES], null) };
     }
+    result.cachePreloaded = result.cachePreload.preloaded;
   }
 
   // Start broker if not running. It goes in a detached process of its own:
@@ -129,16 +193,36 @@ export async function warm(
  * Also syncs the cache TTL with the session TTL so cache entries don't expire
  * before the session does.
  *
+ * A read the store refuses is not counted and stops nothing here: the number
+ * is what was preloaded. `preloadCacheReport` says what was refused.
+ *
  * @param sessionTtlSeconds - Session TTL to sync cache TTL with
  * @returns Number of secrets preloaded into cache
  */
 export async function preloadCache(sessionTtlSeconds: number): Promise<number> {
+  return (await preloadCacheReport(sessionTtlSeconds)).preloaded;
+}
+
+/**
+ * The preload, with what it met: how many entries the store answered for, and
+ * what it refused. A read of a prefix the store refuses puts nothing of that
+ * prefix in the cache (CachedBackend caches a prefix once its read returned),
+ * so the entries not preloaded are every name recorded under it. They are
+ * taken from the backend's listing of names, which asks for no value; where
+ * the backend has none, or it does not answer either, `names` is null.
+ *
+ * Throws only what opening the backend throws. No value is kept, returned or
+ * put in an error text.
+ *
+ * @param sessionTtlSeconds - Session TTL to sync cache TTL with
+ */
+export async function preloadCacheReport(sessionTtlSeconds: number): Promise<CachePreload> {
   const backendType = resolveBackendType();
 
   // Only preload for backends that trigger external CLI prompts.
   // Local backend uses file-based encryption with no OS prompts.
   if (backendType === 'local') {
-    return 0;
+    return { needed: false, preloaded: 0 };
   }
 
   // Sync cache TTL with session TTL so entries stay valid for the entire session.
@@ -154,22 +238,29 @@ export async function preloadCache(sessionTtlSeconds: number): Promise<number> {
   const backend = createBackend(backendType);
 
   let count = 0;
+  let firstError: unknown;
+  const refusedPrefixes: string[] = [];
+  let names: string[] | null = [];
 
-  // Resolve all user secrets (secret/ prefix)
-  try {
-    const secrets = await backend.resolve('secret');
-    count += Object.keys(secrets).length;
-  } catch {
-    // No user secrets stored — that is fine
+  // The user's secrets (secret/ prefix), then the MCP secrets (mcp/ prefix).
+  // A store that holds none under a prefix answers with no entry; a throw is
+  // a read the store did not answer.
+  for (const prefix of PRELOAD_PREFIXES) {
+    try {
+      count += Object.keys(await backend.resolve(prefix)).length;
+    } catch (err) {
+      if (refusedPrefixes.length === 0) firstError = err;
+      refusedPrefixes.push(prefix);
+      let recorded: string[] | null = null;
+      try {
+        recorded = typeof backend.listKeyNames === 'function' ? await backend.listKeyNames(prefix) : null;
+      } catch {
+        // The listing did not answer either: the names are not known.
+      }
+      names = names !== null && recorded !== null && recorded.length > 0 ? [...names, ...recorded] : null;
+    }
   }
 
-  // Resolve all MCP secrets (mcp/ prefix)
-  try {
-    const mcpSecrets = await backend.resolve('mcp');
-    count += Object.keys(mcpSecrets).length;
-  } catch {
-    // No MCP secrets stored — that is fine
-  }
-
-  return count;
+  if (refusedPrefixes.length === 0) return { needed: true, preloaded: count };
+  return { needed: true, preloaded: count, refused: refusalOf(firstError, refusedPrefixes, names) };
 }

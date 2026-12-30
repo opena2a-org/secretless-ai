@@ -31,6 +31,13 @@ export type RecorderMode =
   | { kind: 'drop' }
   /** Store a different value from the one given, then exit 0. */
   | { kind: 'wrong' }
+  /**
+   * Answer for everything but a value: `find-generic-password -w` of a stored
+   * entry prints "User interaction is not allowed" and exits 36, as a login
+   * keychain does that is locked where no dialog can be shown. With `under`,
+   * only for an account at that prefix or under it (security only).
+   */
+  | { kind: 'values-refused'; under?: string }
   /** Answer `-w` but fail the `-g` encoding probe (security only). */
   | { kind: 'probe-fails' }
   /** The collection is locked and no unlock dialog is answered (secret-tool only). */
@@ -209,6 +216,11 @@ function run(cmd) {
       return 0;
     }
     if (cmd.includes('-w')) {
+      if (control.kind === 'values-refused'
+        && (control.under === undefined || a === control.under || String(a).startsWith(control.under + '/'))) {
+        process.stderr.write('security: SecKeychainSearchCopyNext: User interaction is not allowed.\\n');
+        return 36;
+      }
       process.stdout.write((printable ? bytes.toString('utf-8') : item.hex) + '\\n');
       return 0;
     }
