@@ -257,7 +257,7 @@ Both exited 0. Fix what the `Failed:` lines name, then run the copy again.
 
 ### If the copy works
 
-Run `secret list` with the new backend selected and check that every name is there. A protected MCP server is not among what was copied: see the next section. The old backend still holds its copy. To delete it, follow [Remove every stored secret at once](remove-from-machine.md#remove-every-stored-secret-at-once) with the old backend selected, then select the new one again.
+Run `secret list` with the new backend selected and check that every name is there. The copy does not bring a protected MCP server across: see the next section. The old backend still holds its copy. To delete it, follow [Remove every stored secret at once](remove-from-machine.md#remove-every-stored-secret-at-once) with the old backend selected, then select the new one again.
 
 ## Protected MCP servers are not brought across
 
@@ -268,17 +268,31 @@ For each server it protects, `protect-mcp` stores the server's secrets under `mc
 - **`migrate` reads `secret/` and `mcp/`, and never `mcp-binding/`.** Where it finds a server's secrets it copies them without the binding.
 - **From `local` or `keychain`, `migrate` finds no MCP entry.** With `local`, `protect-mcp` keeps what it stores under `~/.secretless-ai/mcp-vault`, and with `keychain` it keeps the list of what it stored there. `migrate` reads `~/.secretless-ai/store`, where `secret set` writes.
 - **From `vault`, `migrate` finds no MCP entry.** It reads one level below `mcp/`, and a server's secrets are three levels below.
-- **From `1password` or `gcp-sm`, `migrate` finds the secrets under `mcp/` and copies them without the bindings.** Copied into `local` or `keychain`, they are filed under `~/.secretless-ai/store`, where no wrapper looks.
+- **From `1password` or `gcp-sm`, `migrate` finds the secrets under `mcp/` and copies them without the bindings.** Copied into `local` or `keychain`, they are filed under `~/.secretless-ai/store`, where no wrapper looks. Copied into `vault`, `1password` or `gcp-sm`, they are filed where the wrapper looks, and with no binding there it still does not start the server.
 - **`secret sync` copies stored secrets by name.** An MCP server's secrets and its binding are not among them.
 
-An entry in a client's config follows the switch unless it names a backend. `protect-mcp` writes `--backend <name>` into an entry only when it was itself run with `--backend` and a name other than `local`. Every other entry names no backend, whichever one was configured when it was written: its wrapper reads the configured backend, so after `backend set` or `migrate` it looks in the new one, finds no binding there and does not start the server. An entry that carries `--backend` keeps reading the backend it names.
+An entry in a client's config follows the switch unless it names a backend. `protect-mcp` writes `--backend <name>` into an entry only when it was itself run with `--backend` and a name other than `local`. Every other entry names no backend, whichever one was configured when it was written: its wrapper reads the configured backend, so after `backend set` or `migrate` it looks in the new one, and does not start the server unless that backend holds the binding the entry carries. An entry that carries `--backend` keeps reading the backend it names, and a `protect-mcp` that stores in another backend leaves it as it is.
 
-`backend set` and `migrate` both end with a line that suggests `protect-mcp`. Run alone after the switch, `protect-mcp` does not bring a server's secrets across: they are no longer in the client's config, and it does not read the backend you left. It stores a new binding in the new backend and writes that binding into the entry, so the server still does not start, and it no longer starts when you select the old backend again either.
+### `protect-mcp` run alone after the switch
 
-What does work:
+`backend set` and `migrate` both end with a line that suggests `protect-mcp`. Run alone after the switch, `protect-mcp` does not bring a server's secrets across: they are no longer in the client's config, and it does not read the backend you left. What it does to an entry depends on the file the entry is in, and it prints a `not bound:` line with the reason for each server it leaves:
+
+- **An entry in a config under your home directory,** such as `~/.cursor/mcp.json`, gets a new binding: `protect-mcp` stores one in the new backend and writes it into the entry. The new backend holds no secret for the server, so it still does not start, and it no longer starts when you select the old backend again either.
+- **An entry in a project's `.mcp.json`** is left as it is: no binding is stored for it and its file is not written. The server does not start from the new backend, and it starts as before when you select the old one again.
+- **Where `migrate` copied the server's secrets into `vault`, `1password` or `gcp-sm`,** `protect-mcp` finds them there, binds the entry to them, and the server starts from the new backend. It binds a `.mcp.json` entry only when its backup of that file on this machine holds the same values.
+
+### What does work
 
 - **To go back,** select the old backend again before you run `protect-mcp`. The servers start as before.
-- **To move the servers,** run `mcp-unprotect` and then `protect-mcp` with the new backend selected. `mcp-unprotect` puts each client's config back from its backup, with the keys in it, and `protect-mcp` stores them in the backend in use. This works before the switch, after it, and after a `protect-mcp` that was run alone.
+- **To move one server and leave the rest of its file as it is,** select the new backend, put the server's keys back into the `env` of its entry in the client's config, and run `protect-mcp`. It stores the keys in the backend in use, binds the entry to them and takes them out of the file again. A `.mcp.json` entry is moved this way too. Where the new backend already holds a secret under the server's name, `protect-mcp` leaves the keys of a `.mcp.json` entry in the file, and prints a `secrets not moved:` line with the reason.
+- **To move every server at once,** run `mcp-unprotect` and then `protect-mcp` with the new backend selected, in the project directory if the project has a `.mcp.json`. `mcp-unprotect` puts each client's config back from its backup, with the keys in it, and `protect-mcp` stores them in the backend in use. This works before the switch, after it, and after a `protect-mcp` that was run alone, within the two limits below.
+
+Run after the switch, neither way deletes what the old backend holds for a server whose entry names no backend: its secrets and its binding stay there.
+
+The two limits of moving every server at once:
+
+- **`mcp-unprotect` writes back the whole of each file as it was before `protect-mcp` first changed it.** Every change made to the file since then is undone: a server added later is gone, and a later edit to an entry is lost. `~/.claude.json` also holds Claude Code's own settings and state, and they go back to what they were as well. For a file that has changed since it was first protected, move its servers one at a time.
+- **After a `migrate` that copied a server's secrets into `vault`, `1password` or `gcp-sm`, `mcp-unprotect` leaves those copies in the store:** it holds no binding for them, and other machines read it too. `protect-mcp` then stores the key of a server in a home config again, and leaves the key of a `.mcp.json` server in its file in plain text, since a value from a project's file is stored only under a name that holds no stored secret. It prints a `secrets not moved:` line with that reason. For such a server, run `protect-mcp` alone after the `migrate`, as described above.
 
 For each message the wrapper prints when it does not start a server, see [MCP server not starting](mcp-server-not-starting.md).
 
