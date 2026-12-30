@@ -594,7 +594,7 @@ With no `.secretless` file, the two forms end on different codes: `setup` prints
 | `secretless-ai warm --no-broker` | `1` | The configuration names a backend this version does not implement. | `Error: Backend "nosuch" is not supported by secretless-ai 0.23.1.` |
 | `secretless-ai warm --ttl nope` | `2` | A duration it does not take. | `Invalid TTL: nope. Examples: 300, 5m, 1h, 1d` |
 | `secretless-ai warm` | `0` | The session was warmed and the broker was started in the background. | not run by the test: it leaves a process running. One run by hand gave the code. |
-| `secretless-ai warm` | `1` | Touch ID was refused or timed out. | not run by the test: it needs a person at the machine. The code is from the source. |
+| `secretless-ai warm` | `1` | The Touch ID helper did not authenticate: no prompt could be shown, the prompt was dismissed or timed out, or the helper could not be built. | not run by the test: it needs a person at the machine. The code is from the source. |
 
 ### `secretless-ai install`
 

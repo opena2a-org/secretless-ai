@@ -130,7 +130,7 @@ Every command answers `--help` with its own flags and runs nothing; a subcommand
 - `secret sync --manifest <file>` copies the required names of that `.secretless` file.
 - `watch start --dir <path>` and `watch install --dir <path>` watch that directory besides the default. The flag is repeatable.
 - `hook --check-only` is the session check, for a PreToolUse hook to run. It prints nothing and exits 0 while the session is warm, or was never warmed.
-- `warm --ttl <duration>` sets the session TTL, as `300`, `5m`, `1h` or `1d`.
+- `warm --ttl <duration>` sets the session TTL, as `300`, `5m`, `1h` or `1d`. A session lasts 8 hours at most, so a longer `--ttl` is cut to 8 hours: `warm --ttl 1d` prints `--ttl 1d is more than a session may last: cut to 8 hours.` and the session ends 8 hours later.
 - `warm --no-broker` skips auto-starting the broker daemon.
 - `rules test <pattern> --env` tests the pattern as an environment variable rule.
 - `rules test <pattern> --file` tests the pattern as a file rule.

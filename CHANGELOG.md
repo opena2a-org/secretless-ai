@@ -2,6 +2,38 @@
 
 ## [Unreleased]
 
+**`warm` says why the Touch ID helper failed, and starts a session in a
+remote shell where the person has unlocked the keychain.** On a Mac with
+Touch ID, signed in from another device, `warm` printed `Session warming
+failed. Try again or check system authentication settings.` and nothing else:
+the helper could show no prompt, and what it wrote on its error stream was
+dropped. Now a failed helper gives two lines and exit 1. The first starts
+`Touch ID helper:` and holds the helper's own words, the system's error text
+and number, and its exit code. The second says what to do for that reason: no
+prompt can be shown in this shell, the prompt was dismissed, it timed out
+after 60 seconds, or the helper could not be built. Where no prompt can be
+shown, standard input is a terminal, no AI agent runtime is detected (the
+test `secret get --force` uses) and the keychain answers
+`security show-keychain-info` in this shell, `warm` prints `No prompt can be
+shown here; the keychain answers in this shell, so its unlock is taken as the
+authentication.`, writes the session and preloads. Where the keychain does not
+answer it stops with the `security unlock-keychain` command, and under an AI
+agent runtime it never goes on and does not ask the keychain. Where a prompt
+can be shown the prompt is still required: a dismissed or timed out prompt is
+not replaced by the unlocked keychain. **A run that worked before may exit 1
+now:** on a Mac with Touch ID where `swiftc` does not build the helper, `warm`
+started the session without asking; it now starts none, prints what the
+compiler said and names `xcode-select --install`. `warm` ends on a new line,
+`Preloaded 3 values. The session ends at <time>.`, a count and a time and
+never a name or a value. A `--ttl` over 8 hours was always cut to 8 hours in
+the session file, with nothing said, and the cache TTL was set to the uncut
+time; `warm --ttl 1d` now prints `--ttl 1d is more than a session may last:
+cut to 8 hours.` and both end 8 hours later. `docs/troubleshooting.md` gains
+the third way out under "Over SSH on macOS", and `docs/commands.md`,
+`docs/install.md` and `docs/exit-codes.md` say the same. The compiled helper
+was built from the new source and not run: no test asks a person for Touch
+ID, so the tests run a stand-in helper and a stand-in `security`.
+
 **`run --only` and `env --only` ask the store for the named entries alone,
 so an entry it refuses does not stop a command that never asked for it.** Both
 read every stored value and kept the named ones. On the macOS Keychain, one

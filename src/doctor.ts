@@ -620,7 +620,7 @@ function configuredStoreIsKeychain(): boolean {
  * interaction is not allowed" (exit status 36) of a locked one where no dialog
  * can be shown. Null when nothing was asked (SECRETLESS_OS_KEYCHAIN=off).
  */
-function probeLoginKeychain(program: string): RemoteKeychainProbe | null {
+export function probeLoginKeychain(program: string = SECURITY_PROGRAM): RemoteKeychainProbe | null {
   let defaultKeychain: string | null = null;
   try {
     const out = execFileSyncBounded(program, ['default-keychain'], DOCTOR_KEYCHAIN_PROBE_TIMEOUT_MS, { encoding: 'utf-8' });
@@ -631,7 +631,7 @@ function probeLoginKeychain(program: string): RemoteKeychainProbe | null {
   const target = defaultKeychain ?? path.join(os.homedir(), 'Library', 'Keychains', 'login.keychain-db');
   try {
     execFileSyncBounded(program, ['show-keychain-info', target], DOCTOR_KEYCHAIN_PROBE_TIMEOUT_MS, { encoding: 'utf-8' });
-    return { refused: false, defaultKeychain };
+    return { refused: false, answered: true, defaultKeychain };
   } catch (err) {
     if (err instanceof OsKeychainRefusedError) return null;
     const failed = (err ?? {}) as { status?: unknown; stderr?: unknown };

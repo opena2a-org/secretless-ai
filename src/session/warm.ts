@@ -13,8 +13,8 @@
  * Also ensures the broker daemon is running.
  */
 
-import { warmSession, isMacOS, isTouchIDAvailable } from './touchid';
-import { getSessionStatus, type SessionStatus } from './session-state';
+import { warmSession, isMacOS, isTouchIDAvailable, type TouchIdFailure, type WarmSessionOptions, type WarmSessionStatus } from './touchid';
+import { getSessionStatus, writeSessionState, type SessionStatus } from './session-state';
 import { isDaemonRunning, spawnDaemon, getDaemonStatus } from '../broker/daemon';
 import { createBackend } from '../backends/factory';
 import { resolveBackendType, readCacheTtl, writeCacheTtl, unsupportedBackend, UnsupportedBackendError } from '../backends/config';
@@ -34,6 +34,22 @@ export interface WarmResult {
   cachePreloaded: number;
   /** Error message if warming failed. */
   error?: string;
+  /** Why the Touch ID helper did not authenticate, in its own words. Set when it failed, also where the session was then started without it. */
+  failure?: TouchIdFailure;
+  /** The helper could show no prompt, and `withoutPrompt` took something else as the authentication. */
+  startedWithoutPrompt?: boolean;
+}
+
+export interface WarmOptions extends WarmSessionOptions {
+  /**
+   * Asked when the helper says no prompt can be shown in this shell, and only
+   * then. True: the caller has taken something else as the authentication (in
+   * a remote shell, the keychain unlocked there by the person), and the
+   * session is written without the prompt. Without it, or on false, nothing
+   * is written. A prompt that was shown, dismissed or timed out never gets
+   * here.
+   */
+  withoutPrompt?: (failure: TouchIdFailure) => boolean;
 }
 
 /**
@@ -45,6 +61,7 @@ export interface WarmResult {
 export async function warm(
   ttlSeconds?: number,
   startBrokerIfStopped = true,
+  options: WarmOptions = {},
 ): Promise<WarmResult> {
   const ttl = ttlSeconds ?? 300;
 
@@ -75,10 +92,20 @@ export async function warm(
 
   // Warm the biometric session
   try {
-    result.touchIdUsed = isMacOS() && isTouchIDAvailable();
-    const session = await warmSession(ttl);
+    result.touchIdUsed = options.helper !== undefined || (isMacOS() && isTouchIDAvailable());
+    const session: WarmSessionStatus = await warmSession(ttl, { helper: options.helper, helperTimeoutMs: options.helperTimeoutMs });
     result.session = session;
     result.sessionWarm = session.warm;
+    if (session.failure) {
+      result.failure = session.failure;
+      if (session.failure.reason === 'no-prompt' && options.withoutPrompt?.(session.failure) === true) {
+        writeSessionState(ttl);
+        result.session = getSessionStatus();
+        result.sessionWarm = result.session.warm;
+        result.startedWithoutPrompt = result.sessionWarm;
+        result.touchIdUsed = false;
+      }
+    }
   } catch (err) {
     result.error = err instanceof Error ? err.message : String(err);
     return result;
