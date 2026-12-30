@@ -419,7 +419,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/cache.ts:494:16",
+      "bom-ref": "crypto:src/backends/cache.ts:510:16",
       "name": "platform random generator",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -436,7 +436,7 @@
         "occurrences": [
           {
             "location": "src/backends/cache.ts",
-            "line": 494,
+            "line": 510,
             "offset": 16,
             "symbol": "CachedBackend.encrypt",
             "additionalContext": "randomBytes"
@@ -476,7 +476,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/cache.ts:495:20",
+      "bom-ref": "crypto:src/backends/cache.ts:511:20",
       "name": "AES-256-GCM",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -495,7 +495,7 @@
         "occurrences": [
           {
             "location": "src/backends/cache.ts",
-            "line": 495,
+            "line": 511,
             "offset": 20,
             "symbol": "CachedBackend.encrypt",
             "additionalContext": "createCipheriv"
@@ -535,7 +535,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/backends/cache.ts:505:22",
+      "bom-ref": "crypto:src/backends/cache.ts:521:22",
       "name": "AES-256-GCM",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -554,7 +554,7 @@
         "occurrences": [
           {
             "location": "src/backends/cache.ts",
-            "line": 505,
+            "line": 521,
             "offset": 22,
             "symbol": "CachedBackend.decrypt",
             "additionalContext": "createDecipheriv"
@@ -5781,9 +5781,9 @@
         "crypto:src/backends/cache.ts:116:20",
         "crypto:src/backends/cache.ts:159:16",
         "crypto:src/backends/cache.ts:213:26",
-        "crypto:src/backends/cache.ts:494:16",
-        "crypto:src/backends/cache.ts:495:20",
-        "crypto:src/backends/cache.ts:505:22",
+        "crypto:src/backends/cache.ts:510:16",
+        "crypto:src/backends/cache.ts:511:20",
+        "crypto:src/backends/cache.ts:521:22",
         "crypto:src/backends/gcp-sm.ts:299:36",
         "crypto:src/backends/gcp-sm.ts:359:55",
         "crypto:src/backends/gcp-sm.ts:688:18",
