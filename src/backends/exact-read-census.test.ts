@@ -396,7 +396,9 @@ describe('an exact read returns the entry at its path and reads no other value',
       const result = await s.cached.resolve(X);
       expect({ result, calls: s.calls }).toEqual({
         result: { [X]: VALUES[X], [CHILD]: VALUES[CHILD] },
-        calls: [{ path: X, options: undefined }],
+        // No `exact`: a prefix read. The cache's listener for an entry the
+        // store leaves out (ResolveOptions.unread) is all it adds.
+        calls: [{ path: X, options: { unread: expect.any(Function) } }],
       });
     });
   });
