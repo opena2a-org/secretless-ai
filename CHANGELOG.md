@@ -23,16 +23,39 @@ gives both counts, as `2 secrets preloaded, 1 NOT preloaded:`, a `Not read:`
 line names the entries, taken from the backend's listing of names, which asks
 for no value, and the exit is 1; a store that cannot name them gets `not
 preloaded: all under mcp/`. A read of a prefix puts its entries in the cache
-only once the whole read returned, so no backend tells one refused entry from
-the rest of its prefix today, and none was rewritten for this. The `local`
-backend, which needs no preload, prints `no preload needed (the local backend
-asks for no prompt)` in place of `no secrets to preload`, exit 0 as before.
+only once the whole read returned, and every backend but one throws at the
+first entry it cannot read, so those do not tell one refused entry from the
+rest of its prefix, and none was rewritten for this. The one is Vault: its
+prefix read lists the keys and reads each, and left out a key its token may
+list and not read, with no error, so such a token got `nothing stored` or a
+plain count. It now names each key it leaves out to the caller that asks
+(`ResolveOptions.unread`), in the words a direct read of that key throws, and
+returns what it returned before; `warm` reports those keys as not preloaded,
+with `NOT preloaded:` when none was read, exit 1. The value cache no longer
+records a prefix as read in full when an entry of it was left out, so the
+part is not served as the whole after the policy is mended; values and every
+other command's output are as they were. The `local` backend, chosen with
+`backend set local`, needs no preload and prints `no preload needed (the
+local backend asks for no prompt)` in place of `no secrets to preload`, exit
+0 as before. With no backend configured the type is `local` and the store is
+the OS keychain where there is one: `warm` skipped the preload there, and now
+decides by the store that is built (`effectiveBackendName`), so a default Mac
+is preloaded and a keychain that refuses is reported, exit 1. A refused run
+has written the session mark, so the run made after unlocking the store found
+the session warm, printed `Session is already warm.`, exited 0 and preloaded
+nothing until the session ended. `warm` on a warm session now runs the
+preload too and prints the `Cache:` line under the expiry lines, exit 1 for a
+refusal; it authenticates nothing, writes no session mark and starts no
+broker there, as before, and what the cache holds is served from it, so a
+preload that went through asks the store for nothing.
 What stays as it was: the TTL handling, `--no-broker`, the refusal of a
 backend this version does not implement, and every other command's output.
 `warm()` of the library still resolves and prints nothing when the preload is
-refused, and its result gains `cachePreload`, which carries the count, the
-refused prefixes, the names and the store's reason; `preloadCache()` still
-returns the number preloaded and throws nothing new. No other code calls
+refused, still opens no store for a session that is warm already, and its
+result gains `cachePreload`, which carries the count, the refused prefixes,
+the names and the store's reason; `preloadCache()` still returns the number
+preloaded and throws nothing new, and both preload the keychain of a machine
+with no backend configured, which they skipped. No other code calls
 either: the session hook and the broker read no store on this path. No value
 is printed, logged or put in an error text. Held by tests that put the
 recorder that stands in for `/usr/bin/security` behind the Keychain backend

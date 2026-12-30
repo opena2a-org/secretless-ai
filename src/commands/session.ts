@@ -1,5 +1,5 @@
 import { parseDuration, unsupportedBackend, UnsupportedBackendError } from '../backends/config';
-import { warm } from '../session/warm';
+import { warm, preloadCacheOutcome, type CachePreload } from '../session/warm';
 import { getSessionStatus } from '../session/session-state';
 import { installDaemon, uninstallDaemon, isDaemonInstalled } from '../session/install';
 import { formatRemainingTime, formatCommandError } from './utils';
@@ -43,6 +43,23 @@ export async function runWarm(args: string[]): Promise<number> {
     console.log('  Session is already warm.');
     console.log(`  Expires in:   ${formatRemainingTime(current.remainingSeconds)}`);
     console.log(`  Expires at:   ${current.expiresAt}`);
+    // The preload is run for a warm session too. The run that warmed it may
+    // have met a store that refused, and it wrote the session mark all the
+    // same: this is then the run made after unlocking the store, and with no
+    // preload here it said "already warm", exited 0 and preloaded nothing
+    // until the session ended. What the cache holds is served from it, so a
+    // preload that went through asks the store for nothing.
+    try {
+      const preload = await preloadCacheOutcome(current.ttlSeconds);
+      printCacheLine(preload);
+      if (preload.refused) {
+        printRefusal(preload);
+        return 1;
+      }
+    } catch (err) {
+      console.error(`\n  Error: ${err instanceof Error ? err.message : String(err)}\n`);
+      return 1;
+    }
     console.log();
     return 0;
   }
@@ -62,29 +79,9 @@ export async function runWarm(args: string[]): Promise<number> {
     console.log(`  Expires at:   ${result.session.expiresAt}`);
     console.log(`  Touch ID:     ${result.touchIdUsed ? 'used' : 'not required'}`);
 
-    // The preload as it went. A store that refused it is said here and not
-    // as "nothing to preload": the first read of a secret meets the same
-    // refusal, and this is the one place the person learns of it beforehand.
+    // The preload as it went.
     const preload = result.cachePreload;
-    const refused = preload?.refused;
-    const counted = (n: number) => `${n} secret${n === 1 ? '' : 's'} preloaded`;
-    if (!preload) {
-      console.log('  Cache:        not preloaded again (the session was warm already)');
-    } else if (!preload.needed) {
-      console.log('  Cache:        no preload needed (the local backend asks for no prompt)');
-    } else if (!refused) {
-      console.log(preload.preloaded > 0
-        ? `  Cache:        ${counted(preload.preloaded)}`
-        : '  Cache:        nothing stored (the store answered and holds no entry)');
-    } else if (preload.preloaded === 0) {
-      console.log(`  Cache:        NOT preloaded: ${refused.reason}`);
-    } else if (refused.names) {
-      console.log(`  Cache:        ${counted(preload.preloaded)}, ${refused.names.length} NOT preloaded: ${refused.reason}`);
-      console.log(`  Not read:     ${refused.names.map(escapeForDisplay).join(', ')}`);
-    } else {
-      const under = refused.prefixes.map((prefix) => `${prefix}/`).join(' and ');
-      console.log(`  Cache:        ${counted(preload.preloaded)}, not preloaded: all under ${under}. ${refused.reason}`);
-    }
+    if (preload) printCacheLine(preload);
 
     if (result.brokerStarted) {
       console.log('  Broker:       started (was not running)');
@@ -94,16 +91,8 @@ export async function runWarm(args: string[]): Promise<number> {
       console.log('  Broker:       not running (start with: secretless-ai broker start)');
     }
 
-    if (refused) {
-      // The store's own words under its first line, as every other command
-      // prints them: for a Keychain refusal, the cause and the command that
-      // unlocks it. A line the store did not indent still lands indented.
-      if (refused.detail) {
-        const lines = refused.detail.split('\n').map((line) => (line === '' || /^\s/.test(line) ? line : `  ${line}`));
-        console.error(`\n${lines.join('\n')}`);
-      }
-      console.error('\n  The session is warm, but the store refused the preload: the next read of a');
-      console.error('  secret that was not preloaded asks the store again and meets the same answer.\n');
+    if (preload?.refused) {
+      printRefusal(preload);
       return 1;
     }
 
@@ -113,6 +102,50 @@ export async function runWarm(args: string[]): Promise<number> {
     console.error(`\n  Error: ${err instanceof Error ? err.message : String(err)}\n`);
     return 1;
   }
+}
+
+/**
+ * The `Cache:` line: the preload as it went. A store that refused it is said
+ * here and not as "nothing to preload": the first read of a secret meets the
+ * same refusal, and this is the one place the person learns of it beforehand.
+ * Names of entries are printed, and no value: the report holds none.
+ */
+function printCacheLine(preload: CachePreload): void {
+  const refused = preload.refused;
+  const counted = (n: number) => `${n} secret${n === 1 ? '' : 's'} preloaded`;
+  if (!preload.needed) {
+    console.log('  Cache:        no preload needed (the local backend asks for no prompt)');
+  } else if (!refused) {
+    console.log(preload.preloaded > 0
+      ? `  Cache:        ${counted(preload.preloaded)}`
+      : '  Cache:        nothing stored (the store answered and holds no entry)');
+  } else if (preload.preloaded === 0) {
+    console.log(`  Cache:        NOT preloaded: ${refused.reason}`);
+  } else if (refused.names) {
+    console.log(`  Cache:        ${counted(preload.preloaded)}, ${refused.names.length} NOT preloaded: ${refused.reason}`);
+    console.log(`  Not read:     ${refused.names.map(escapeForDisplay).join(', ')}`);
+  } else {
+    const under = refused.prefixes.map((prefix) => `${prefix}/`).join(' and ');
+    console.log(`  Cache:        ${counted(preload.preloaded)}, not preloaded: all under ${under}. ${refused.reason}`);
+  }
+}
+
+/**
+ * What follows a refused preload, on stderr, after every other line of the
+ * report: the store's own words under its first line, as every other command
+ * prints them (for a Keychain refusal, the cause and the command that unlocks
+ * it), and what to do next. A line the store did not indent still lands
+ * indented.
+ */
+function printRefusal(preload: CachePreload): void {
+  const detail = preload.refused?.detail;
+  if (detail) {
+    const lines = detail.split('\n').map((line) => (line === '' || /^\s/.test(line) ? line : `  ${line}`));
+    console.error(`\n${lines.join('\n')}`);
+  }
+  console.error('\n  The session is warm, but the store refused the preload: the next read of a');
+  console.error('  secret that was not preloaded asks the store again and meets the same answer.');
+  console.error('  Once the store answers, run this command again: it preloads what is missing.\n');
 }
 
 export function runInstall(args: string[]): number {

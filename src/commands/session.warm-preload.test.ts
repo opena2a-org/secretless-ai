@@ -35,7 +35,10 @@ vi.mock('../broker/daemon', () => ({
   getDaemonStatus: vi.fn().mockReturnValue({}),
 }));
 
-vi.mock('../backends/factory', () => ({
+// The factory's own answer to "which store does `local` build here" is kept
+// (effectiveBackendName): only the store it opens is the stand-in.
+vi.mock('../backends/factory', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../backends/factory')>()),
   createBackend: vi.fn(),
 }));
 
@@ -52,10 +55,11 @@ import { warm, preloadCache } from '../session/warm';
 import { getSessionStatus } from '../session/session-state';
 import { warmSession } from '../session/touchid';
 import { spawnDaemon } from '../broker/daemon';
-import { createBackend } from '../backends/factory';
-import { resolveBackendType } from '../backends/config';
+import { createBackend, isKeychainLikely } from '../backends/factory';
+import { resolveBackendType, writeBackendConfig } from '../backends/config';
 import { CachedBackend } from '../backends/cache';
 import { MacOSKeychainBackend } from '../backends/keychain-macos';
+import { VaultBackend } from '../backends/vault';
 import { isRemoteSignIn, keychainRefusalAdvice } from '../backends/keychain-refusal';
 import type { WritableSecretBackend } from '../backends/types';
 import { makeSecurityRecorder, randomValue, type Recorder } from '../backends/child-recorder.test-support';
@@ -92,6 +96,7 @@ describe('warm reports the preload as it went', () => {
   let err: string[];
   /** Every value stored in the stand-in, to hold against all that is printed. */
   let values: string[];
+  let home: string | undefined;
 
   /** Put an entry in the stand-in Keychain, past the cache, as an earlier `secret set` did. */
   async function stored(key: string): Promise<string> {
@@ -119,6 +124,10 @@ describe('warm reports the preload as it went', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'secretless-warm-preload-test-'));
+    // The configuration read is this directory's, which holds none: no file
+    // of the machine's own home is read or written.
+    home = process.env.HOME;
+    process.env.HOME = dir;
     recorder = makeSecurityRecorder();
     keychain = new MacOSKeychainBackend({ storeDir: path.join(dir, 'store') }, { securityProgram: recorder.program });
     values = [];
@@ -142,6 +151,8 @@ describe('warm reports the preload as it went', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    if (home === undefined) delete process.env.HOME; else process.env.HOME = home;
     recorder.cleanup();
     fs.rmSync(dir, { recursive: true, force: true });
   });
@@ -286,6 +297,8 @@ describe('warm reports the preload as it went', () => {
   });
 
   it('the local backend needs no preload: its own line, exit 0, and no store is opened', async () => {
+    // `local` as a person chose it: the configuration names it, so it is the encrypted file.
+    writeBackendConfig('local');
     vi.mocked(resolveBackendType).mockReturnValue('local');
 
     const code = await runWarm(['--no-broker']);
@@ -325,6 +338,220 @@ describe('warm reports the preload as it went', () => {
       fs.rmSync(path.join(dir, 'cache'), { recursive: true, force: true });
       await expect(preloadCache(300)).resolves.toBe(0);
       expect(printed()).toBe('');
+    });
+  });
+
+  // With no backend configured the type resolves to `local`, and the factory
+  // builds the OS keychain for it where there is one. The preload is decided
+  // by the store that is built, not by the configured word.
+  describe('no backend configured, so the store is the OS keychain', () => {
+    const whereTheDefaultIsTheKeychain = isKeychainLikely().available ? it : it.skip;
+
+    whereTheDefaultIsTheKeychain('a Keychain that refuses: NOT preloaded with its reason, exit 1, and never "no preload needed"', async () => {
+      await stored('secret/WARM_FIRST');
+      recorder.setMode(REFUSED);
+      vi.mocked(resolveBackendType).mockReturnValue('local');
+
+      const code = await runWarm(['--no-broker']);
+
+      expect(printed()).not.toContain('no preload needed');
+      expect(cacheLine()).toBe('  Cache:        NOT preloaded: The macOS Keychain would not return "secret/WARM_FIRST".');
+      expect(code).toBe(1);
+      expect(err).toContain('    security unlock-keychain ~/Library/Keychains/login.keychain-db');
+      expect(createBackend).toHaveBeenCalledWith('local');
+      expect(valueReads()).toBeGreaterThan(0);
+      expectNoValuePrinted();
+    });
+
+    whereTheDefaultIsTheKeychain('a Keychain that answers: the count, exit 0', async () => {
+      await stored('secret/WARM_FIRST');
+      vi.mocked(resolveBackendType).mockReturnValue('local');
+
+      expect(await runWarm(['--no-broker'])).toBe(0);
+      expect(cacheLine()).toBe('  Cache:        1 secret preloaded');
+      expectNoValuePrinted();
+    });
+  });
+
+  // A refused run has written the session mark. The run after the store was
+  // mended finds the session warm, and it is the run that must preload.
+  describe('the session is warm already', () => {
+    const warmAlready = () => vi.mocked(getSessionStatus).mockReturnValue({
+      warm: true,
+      tampered: false,
+      remainingSeconds: 250,
+      expiresAt: new Date(Date.now() + 250_000).toISOString(),
+      authenticatedAt: new Date().toISOString(),
+      ttlSeconds: 300,
+    });
+
+    it('after a refused preload and an unlocked keychain, the next run preloads and exits 0', async () => {
+      await stored('secret/WARM_FIRST');
+      await stored('mcp/client/server/WARM_SECOND');
+      recorder.setMode(REFUSED);
+      expect(await runWarm(['--no-broker'])).toBe(1);
+
+      // The keychain is unlocked; the session mark of the first run stands.
+      recorder.setMode({ kind: 'ok' });
+      warmAlready();
+      out.length = 0;
+      err.length = 0;
+      const readsBefore = valueReads();
+
+      const code = await runWarm(['--no-broker']);
+
+      expect(out).toContain('  Session is already warm.');
+      expect(cacheLine()).toBe('  Cache:        2 secrets preloaded');
+      expect(code).toBe(0);
+      expect(valueReads()).toBeGreaterThan(readsBefore);
+      // No second authentication, no second session mark, no broker start.
+      expect(warmSession).toHaveBeenCalledTimes(1);
+      expect(spawnDaemon).not.toHaveBeenCalled();
+      expectNoValuePrinted();
+    });
+
+    it('a keychain that still refuses: NOT preloaded and exit 1 again, not "already warm" and exit 0', async () => {
+      await stored('secret/WARM_FIRST');
+      recorder.setMode(REFUSED);
+      warmAlready();
+
+      const code = await runWarm(['--no-broker']);
+
+      expect(out).toContain('  Session is already warm.');
+      expect(cacheLine()).toBe('  Cache:        NOT preloaded: The macOS Keychain would not return "secret/WARM_FIRST".');
+      expect(code).toBe(1);
+      expect(warmSession).not.toHaveBeenCalled();
+      expectNoValuePrinted();
+    });
+
+    it('a preload that is in the cache already asks the store for nothing', async () => {
+      await stored('secret/WARM_FIRST');
+      expect(await runWarm(['--no-broker'])).toBe(0);
+      warmAlready();
+      out.length = 0;
+      const readsBefore = valueReads();
+
+      expect(await runWarm(['--no-broker'])).toBe(0);
+      expect(cacheLine()).toBe('  Cache:        1 secret preloaded');
+      expect(valueReads()).toBe(readsBefore);
+    });
+
+    it('warm() of the library on a warm session opens no store, as before', async () => {
+      await stored('secret/WARM_FIRST');
+      warmAlready();
+
+      const result = await warm(300);
+
+      expect(result.sessionWarm).toBe(true);
+      expect(result.cachePreloaded).toBe(0);
+      expect(createBackend).not.toHaveBeenCalled();
+      expect(printed()).toBe('');
+    });
+  });
+
+  // Vault's prefix read lists the names and reads each: a token that may list
+  // and not read gets an answer with those entries left out, and no error.
+  describe('a Vault token that may list and not read', () => {
+    const addr = ['http://127.0.0.1', '8200'].join(':');
+    let refusedNames: Set<string>;
+    let vaultValues: Record<string, string>;
+    let requests: string[];
+
+    /** The backend `warm` opens: the value cache over Vault, whose server is the stand-in below. */
+    function vault(): CachedBackend {
+      return cached(new VaultBackend({ addr, token: randomValue(24) }));
+    }
+
+    beforeEach(() => {
+      refusedNames = new Set();
+      vaultValues = {};
+      requests = [];
+      vi.mocked(resolveBackendType).mockReturnValue('vault');
+      vi.mocked(createBackend).mockImplementation(() => vault());
+      // KV v2 as the backend asks it: a prefix is no entry (404), its metadata
+      // LIST names the keys, and each key's read is answered or refused (403).
+      vi.stubGlobal('fetch', vi.fn(async (url: string, init: { method: string }) => {
+        const at = url.slice(`${addr}/v1/secret/`.length);
+        requests.push(`${init.method} ${at}`);
+        if (init.method === 'LIST') {
+          const prefix = at.slice('metadata/'.length);
+          const keys = Object.keys(vaultValues).filter((k) => k.startsWith(`${prefix}/`)).map((k) => k.slice(prefix.length + 1));
+          return keys.length > 0
+            ? { ok: true, status: 200, json: async () => ({ data: { keys } }) }
+            : { ok: false, status: 404, json: async () => ({}) };
+        }
+        const key = at.slice('data/'.length);
+        if (!(key in vaultValues)) return { ok: false, status: 404, json: async () => ({}) };
+        if (refusedNames.has(key)) return { ok: false, status: 403, json: async () => ({ errors: ['permission denied'] }) };
+        return { ok: true, status: 200, json: async () => ({ data: { data: { value: vaultValues[key] } } }) };
+      }));
+    });
+
+    function inVault(key: string, refused: boolean): void {
+      const value = randomValue(32);
+      values.push(value);
+      vaultValues[key] = value;
+      if (refused) refusedNames.add(key);
+    }
+
+    it('every read refused: NOT preloaded with the reason, exit 1, and not "nothing stored"', async () => {
+      inVault('secret/VAULT_FIRST', true);
+      inVault('secret/VAULT_SECOND', true);
+
+      const code = await runWarm(['--no-broker']);
+
+      expect(printed()).not.toContain('nothing stored');
+      expect(cacheLine()).toBe('  Cache:        NOT preloaded: Vault: permission denied reading "secret/VAULT_FIRST"');
+      expect(code).toBe(1);
+      expect(requests).toContain('GET data/secret/VAULT_FIRST');
+      expectNoValuePrinted();
+    });
+
+    it('one read answered and one refused: both counts, the name not read, exit 1', async () => {
+      inVault('secret/VAULT_FIRST', false);
+      inVault('secret/VAULT_SECOND', true);
+
+      const code = await runWarm(['--no-broker']);
+
+      expect(cacheLine()).toBe('  Cache:        1 secret preloaded, 1 NOT preloaded: Vault: permission denied reading "secret/VAULT_SECOND"');
+      expect(out).toContain('  Not read:     secret/VAULT_SECOND');
+      expect(code).toBe(1);
+      expectNoValuePrinted();
+    });
+
+    it('a part that was refused is not kept as the whole: the next run asks Vault again and says the same', async () => {
+      inVault('secret/VAULT_FIRST', false);
+      inVault('secret/VAULT_SECOND', true);
+      expect(await runWarm(['--no-broker'])).toBe(1);
+
+      vi.mocked(getSessionStatus).mockReturnValue({
+        warm: true, tampered: false, remainingSeconds: 250, expiresAt: new Date(Date.now() + 250_000).toISOString(),
+        authenticatedAt: new Date().toISOString(), ttlSeconds: 300,
+      });
+      out.length = 0;
+      requests.length = 0;
+
+      const code = await runWarm(['--no-broker']);
+
+      expect(requests).toContain('GET data/secret/VAULT_SECOND');
+      expect(cacheLine()).toBe('  Cache:        1 secret preloaded, 1 NOT preloaded: Vault: permission denied reading "secret/VAULT_SECOND"');
+      expect(code).toBe(1);
+
+      // The policy is mended: the run after it preloads both.
+      refusedNames.clear();
+      out.length = 0;
+      expect(await runWarm(['--no-broker'])).toBe(0);
+      expect(cacheLine()).toBe('  Cache:        2 secrets preloaded');
+      expectNoValuePrinted();
+    });
+
+    it('every read answered: the count, exit 0', async () => {
+      inVault('secret/VAULT_FIRST', false);
+      inVault('mcp/client/server/VAULT_SECOND', false);
+
+      expect(await runWarm(['--no-broker'])).toBe(0);
+      expect(cacheLine()).toBe('  Cache:        2 secrets preloaded');
+      expectNoValuePrinted();
     });
   });
 });

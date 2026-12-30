@@ -16,7 +16,7 @@
 import { warmSession, isMacOS, isTouchIDAvailable } from './touchid';
 import { getSessionStatus, type SessionStatus } from './session-state';
 import { isDaemonRunning, spawnDaemon, getDaemonStatus } from '../broker/daemon';
-import { createBackend } from '../backends/factory';
+import { createBackend, effectiveBackendName } from '../backends/factory';
 import { resolveBackendType, readCacheTtl, writeCacheTtl, unsupportedBackend, UnsupportedBackendError } from '../backends/config';
 import { KeychainInteractionRefusedError } from '../backends/keychain-refusal';
 
@@ -38,27 +38,33 @@ export interface CachePreloadRefusal {
    * after the first. Empty when the store said one line.
    */
   detail: string;
-  /** The prefixes whose read the store refused: `secret`, `mcp` or both. */
+  /** The prefixes the store refused, in whole or for some entries: `secret`, `mcp` or both. */
   prefixes: string[];
   /**
-   * The names recorded under those prefixes, none of which was preloaded, or
-   * null when the store could not name them: then all of them were not
-   * preloaded and the count is not known.
+   * The entries that were not preloaded: every name recorded under a prefix
+   * whose read was refused, and each entry a store left out of a read it
+   * otherwise answered. Null when the store could not name them: then all
+   * under those prefixes were not preloaded and the count is not known.
    */
   names: string[] | null;
 }
 
 /** How the preload went. */
 export interface CachePreload {
-  /** False for the `local` backend: it reads its own file and asks for no prompt. */
+  /**
+   * False when the store is the encrypted file of the `local` backend: it
+   * reads its own file and asks for no prompt. True for every other store,
+   * the OS keychain that `local` is built as while no backend is configured
+   * among them.
+   */
   needed: boolean;
   /** Entries the store answered for, now in the cache. */
   preloaded: number;
   /**
    * Set when the store refused all or part of the preload. With `preloaded`
-   * at 0 nothing was preloaded; above 0, one prefix answered and the other
-   * was refused. Absent with `preloaded` at 0: the store answered and holds
-   * no entry.
+   * at 0 nothing was preloaded; above 0, the store answered for some entries
+   * and refused others. Absent with `preloaded` at 0: the store answered and
+   * holds no entry.
    */
   refused?: CachePreloadRefusal;
 }
@@ -151,15 +157,7 @@ export async function warm(
   // `cachePreload`, so the caller can say it: the first read of a secret
   // would meet the same refusal.
   if (result.sessionWarm) {
-    try {
-      result.cachePreload = await preloadCacheReport(ttl);
-    } catch (err) {
-      // A backend this version does not implement is not a failure to
-      // preload: it is refused (#182).
-      if (err instanceof UnsupportedBackendError) throw err;
-      // The store could not be opened at all: nothing was preloaded.
-      result.cachePreload = { needed: true, preloaded: 0, refused: refusalOf(err, [...PRELOAD_PREFIXES], null) };
-    }
+    result.cachePreload = await preloadCacheOutcome(ttl);
     result.cachePreloaded = result.cachePreload.preloaded;
   }
 
@@ -204,12 +202,38 @@ export async function preloadCache(sessionTtlSeconds: number): Promise<number> {
 }
 
 /**
+ * `preloadCacheReport`, with a store that could not be opened at all given as
+ * a refusal of the whole preload and not thrown. It throws one thing: a
+ * backend this version does not implement, which is refused and is no
+ * failure to preload (#182).
+ *
+ * `warm()` runs it once the session is warmed. The `warm` command runs it too
+ * for a session that is warm already: the run that warmed it may have met a
+ * refusal, and this is the run made after mending it. Entries the cache holds
+ * are served from it, so a preload that went through asks the store nothing.
+ *
+ * @param sessionTtlSeconds - Session TTL to sync cache TTL with
+ */
+export async function preloadCacheOutcome(sessionTtlSeconds: number): Promise<CachePreload> {
+  try {
+    return await preloadCacheReport(sessionTtlSeconds);
+  } catch (err) {
+    if (err instanceof UnsupportedBackendError) throw err;
+    return { needed: true, preloaded: 0, refused: refusalOf(err, [...PRELOAD_PREFIXES], null) };
+  }
+}
+
+/**
  * The preload, with what it met: how many entries the store answered for, and
  * what it refused. A read of a prefix the store refuses puts nothing of that
  * prefix in the cache (CachedBackend caches a prefix once its read returned),
  * so the entries not preloaded are every name recorded under it. They are
  * taken from the backend's listing of names, which asks for no value; where
  * the backend has none, or it does not answer either, `names` is null.
+ *
+ * A store whose prefix read leaves out an entry it would not answer for and
+ * goes on (Vault) names each through `ResolveOptions.unread`: those are not
+ * preloaded either, and are reported with the store's error for the first.
  *
  * Throws only what opening the backend throws. No value is kept, returned or
  * put in an error text.
@@ -221,7 +245,12 @@ export async function preloadCacheReport(sessionTtlSeconds: number): Promise<Cac
 
   // Only preload for backends that trigger external CLI prompts.
   // Local backend uses file-based encryption with no OS prompts.
-  if (backendType === 'local') {
+  //
+  // Asked of the store `createBackend` builds, not of the configured word:
+  // with no backend configured the type is `local` and the store is the OS
+  // keychain where there is one (#34). Deciding by the word skipped the
+  // preload there and reported a keychain that refuses as needing none.
+  if (effectiveBackendName(backendType) === 'local') {
     return { needed: false, preloaded: 0 };
   }
 
@@ -246,10 +275,22 @@ export async function preloadCacheReport(sessionTtlSeconds: number): Promise<Cac
   // A store that holds none under a prefix answers with no entry; a throw is
   // a read the store did not answer.
   for (const prefix of PRELOAD_PREFIXES) {
+    // Entries the store left out of a read it otherwise answered.
+    const leftOut: string[] = [];
     try {
-      count += Object.keys(await backend.resolve(prefix)).length;
+      const found = await backend.resolve(prefix, {
+        unread: (key, error) => {
+          if (refusedPrefixes.length === 0 && leftOut.length === 0) firstError = error;
+          leftOut.push(key);
+        },
+      });
+      count += Object.keys(found).length;
+      if (leftOut.length > 0) {
+        refusedPrefixes.push(prefix);
+        if (names !== null) names = [...names, ...leftOut];
+      }
     } catch (err) {
-      if (refusedPrefixes.length === 0) firstError = err;
+      if (refusedPrefixes.length === 0 && leftOut.length === 0) firstError = err;
       refusedPrefixes.push(prefix);
       let recorded: string[] | null = null;
       try {

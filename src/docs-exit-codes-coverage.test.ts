@@ -337,7 +337,7 @@ const SETUPS: Record<string, Setup> = {
 
   // Sessions and prompts
   'The session is warm.': { lay: [cli('warm', '--no-broker')] },
-  'The session is warm already.': { lay: [cli('warm', '--no-broker')] },
+  'The session is warm already. The preload is run again, and the store answers or needs none.': { lay: [cli('warm', '--no-broker')] },
   'On macOS, with the keychain backend and nothing stored. The store answered and holds no entry.': { lay: [backend('keychain')] },
   'On macOS, with the keychain backend, one name in its index, and the keychain turned off by `SECRETLESS_OS_KEYCHAIN=off`. The store refused the preload. The session was warmed all the same.':
     { lay: [backend('keychain'), home({ '.secretless-ai/store/keychain-index.json': JSON.stringify(['secret/DEMO_NAME']) })] },

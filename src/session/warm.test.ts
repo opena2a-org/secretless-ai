@@ -15,6 +15,8 @@ vi.mock('./session-state', () => ({
 
 vi.mock('../backends/factory', () => ({
   createBackend: vi.fn(),
+  // The store `local` is built as: the encrypted file, as with `backend set local`.
+  effectiveBackendName: vi.fn((type: string) => type),
 }));
 
 vi.mock('../backends/config', () => ({
@@ -122,8 +124,8 @@ describe('warm', () => {
 
       expect(result.cachePreloaded).toBe(3);
       expect(createBackend).toHaveBeenCalledWith('1password');
-      expect(mockBackend.resolve).toHaveBeenCalledWith('secret');
-      expect(mockBackend.resolve).toHaveBeenCalledWith('mcp');
+      expect(mockBackend.resolve).toHaveBeenCalledWith('secret', expect.anything());
+      expect(mockBackend.resolve).toHaveBeenCalledWith('mcp', expect.anything());
     });
 
     it('syncs cache TTL when session TTL is longer', async () => {
