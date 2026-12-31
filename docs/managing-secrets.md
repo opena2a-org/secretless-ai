@@ -63,6 +63,8 @@ npx secretless-ai secret set OPENAI_API_KEY             # the new value from the
 
 The record is `exposedAt` and `exposedWhere` in the secret's metadata, never the value. `secret set` compares the new value with the stored one in memory: a different value closes the exposure and records `rotatedAt`; the same value leaves it open and says so. When `clean` or `watch` redacts a value equal to a stored secret, it marks that secret exposed and prints its name and the next step. `status` shows the open count.
 
+Each step with its real output: [Track an exposed key until it is rotated](use-cases/track-exposed-key.md).
+
 ### Give git a stored token over HTTPS
 
 A hosting token in `~/.git-credentials` or `~/.netrc` sits on disk in plaintext. `status` flags each of those files (count and line numbers, never values) and a `credential.helper` set to `store` on a row that points to `doctor`, which prints Verify and Fix lines for each; `status --json` carries the same lines in `gitCredentials.findings`. To keep the token in the store and let git read it from there:

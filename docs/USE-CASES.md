@@ -25,6 +25,7 @@ Step-by-step guides for common secretless-ai workflows. Each guide takes 2-10 mi
 | [Identity File Errors](use-cases/identity-file-errors.md) | What an identity.json error means and the command that fixes it | 3 min |
 | [Team Setup](use-cases/team-setup.md) | Set up secretless for a team with shared backend | 5 min |
 | [Store a Secret Without a Terminal](use-cases/store-secret-without-terminal.md) | Store a secret from a CI job, a container build or a script: the piped form, each refusal with its exit code, and what to do instead (source build) | 5 min |
+| [Track an Exposed Key](use-cases/track-exposed-key.md) | Record a key that leaked, list what still waits for rotation, and close the record with the new value (source build) | 5 min |
 | [Move Secrets to Another Machine](use-cases/move-secrets.md) | Export a passphrase-encrypted bundle, carry it, import it on the second machine and confirm the names (source build) | 5 min |
 | [Migrate from .env](use-cases/migrate-from-dotenv.md) | Move from .env files to secure storage | 3 min |
 | [Import a .env File](use-cases/import-env.md) | Import a project's .env file, check the stored names and run a command with the values (source build) | 5 min |
