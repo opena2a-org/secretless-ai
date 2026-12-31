@@ -235,6 +235,8 @@ const HISTORY = home({ '.zsh_history': 'ls\n' });
 const HISTORY_FINDING: Setup = { lay: [home({ '.zsh_history': `export K=${KEY}\n` })] };
 const HISTORY_UNREADABLE: Setup = { lay: [HISTORY, unreadable('.zsh_history')] };
 const MCP = home({ '.cursor/mcp.json': JSON.stringify({ mcpServers: { demo: { command: 'node', args: ['x.js'], env: { DEMO_TOKEN: KEY } } } }) });
+/** A server whose command names a package at one exact version: a program that can be pinned with no file. */
+const MCP_PACKAGE = home({ '.cursor/mcp.json': JSON.stringify({ mcpServers: { demo: { command: 'npx', args: ['-y', 'some-mcp-server@1.2.3'], env: { DEMO_TOKEN: KEY } } } }) });
 const MANIFEST = project({ '.secretless': 'DEMO_WORD\n' });
 
 const request = (host: string): string => `protocol=https\nhost=${host}\n\n`;
@@ -353,6 +355,8 @@ const SETUPS: Record<string, Setup> = {
   '`~/.cursor/mcp.json` holds a server with a credential, and `VAULT_ADDR` and `VAULT_TOKEN` are not set.': { lay: [MCP] },
   '`~/.cursor/mcp.json` holds a server with a credential in plain text.': { lay: [MCP] },
   '`protect-mcp` changed a configuration before. It was restored.': { lay: [MCP, cli('protect-mcp')] },
+  '`protect-mcp` protected a server that starts a package at one exact version, and pinned it.': { lay: [MCP_PACKAGE, cli('protect-mcp')] },
+  '`protect-mcp` protected a server of `~/.cursor/mcp.json` that names its script by a relative path, which cannot be pinned.': { lay: [MCP, cli('protect-mcp')] },
   '`protect-mcp` changed a configuration before, and the configuration of the tool now names a backend this version does not implement. Nothing was restored.':
     { lay: [MCP, cli('protect-mcp'), backend('nosuch')] },
 

@@ -241,7 +241,24 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
   },
   'mcp-status': {
     summary: 'Show MCP protection status.',
-    usage: [''],
+    usage: ['', '--history'],
+    flags: { '--history': 'Print the record of which server was handed which secrets, by name' },
+    notes: [
+      'Each protected server is shown with its program: pinned, changed since it',
+      'was pinned, unpinned, or not pinnable with the reason. The record is',
+      '~/.secretless-ai/mcp-history.jsonl, on this machine only.',
+    ],
+  },
+  inventory: {
+    summary: 'List the skills and instruction files assistants load here, with their hashes.',
+    usage: ['[--json]'],
+    flags: { '--json': 'The same listing as JSON' },
+    notes: [
+      'Covers the current directory and the home directory. Each file is shown as',
+      'new, changed, unchanged or removed since the last listing. Files are read',
+      'and hashed; nothing of them is sent.',
+      'Exit 0 when every file was hashed and compared, 1 when one was not.',
+    ],
   },
   feedback: {
     summary: 'Star, file an issue, or join the discussion.',
@@ -522,6 +539,15 @@ const DOCS: Readonly<Record<string, VerbDoc>> = {
     summary: 'Encrypt MCP server secrets.',
     usage: ['[--backend <type>]'],
     flags: { '--backend': ['<type>', `Backend for the MCP secrets (${BACKENDS})`] },
+  },
+  'mcp-pin': {
+    summary: 'Pin a protected MCP server to its program as it is now.',
+    usage: ['<server>', '<client>/<server>', '--all'],
+    flags: { '--all': 'Every protected server' },
+    notes: [
+      'A server whose program is not the pinned one does not start. Look at what',
+      'changed (mcp-status prints it), then run this to accept it.',
+    ],
   },
   'mcp-unprotect': {
     summary: 'Restore original MCP configs.',

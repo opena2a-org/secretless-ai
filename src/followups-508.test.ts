@@ -134,6 +134,7 @@ describe('mcp-status classifies the env of a server that runs through the wrappe
       '    ! exposed: EXPOSED (1 plaintext secret(s))',
       '    ? wrapped: protected, not bound, so the wrapper does not start it',
       `      \`${builtCommand('protect-mcp')}\` binds it.`,
+      '        program cannot be pinned: npx is given some-mcp with no version, so each start can run another release',
       '    ? partial: env value API_TOKEN not checked: not a string',
       '',
     ].join('\n'));

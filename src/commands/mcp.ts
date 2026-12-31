@@ -3,6 +3,8 @@ import * as os from 'os';
 import * as path from 'path';
 import {
   bindingState,
+  pinnedCommand,
+  pinnedEntry,
   planMcpBindings,
   protectMcp,
   repointsToThisBuild,
@@ -16,6 +18,7 @@ import type {
   McpBindingFix,
   McpBindingState,
   CopiedBindingMcpServer,
+  PinnedMcpServer,
   ProtectResult,
   ReboundMcpServer,
   RefusedNameMcpServer,
@@ -34,6 +37,8 @@ import { BindingWriteRefusedError, McpVault, boundEntryName, isPerMachineStore, 
 import { bindingHomeId, readBindingHomeId } from '../mcp/binding-home-id';
 import type { BindingHomeIdError } from '../mcp/binding-home-id';
 import type { McpBinding } from '../mcp/vault';
+import { PinsFileError, checkPin, pinEntry, pinIsIn, programLines, removePins, secretlessHome } from '../mcp/pins';
+import { HISTORY_FILE, readHistory } from '../mcp/history';
 import { checkStart } from '../mcp/start-check';
 import type { McpStartVerdict } from '../mcp/start-check';
 import { isVersion, packageVersionAbove } from '../mcp/wrapper-version';
@@ -333,7 +338,38 @@ function printBindingLists(result: ProtectResult): void {
   if (result.unbound.length > 0) printUnboundServers(result.unbound);
   if (result.copies.length > 0) printCopiedBindings(result.copies);
   if (result.copyFiles.length > 0) printBindingCopyFiles(result.copyFiles);
+  printPins(result);
 }
+
+/** What a protect-mcp run did about the pins (see PinnedMcpServer), each list only when it has a server. */
+function printPins(result: ProtectResult): void {
+  const list = (pin: PinnedMcpServer['pin']) => result.pins.filter((entry) => entry.pin === pin);
+  const print = (entries: PinnedMcpServer[], mark: string) => {
+    for (const entry of entries) {
+      console.log(`    ${mark} ${entry.client}/${listedName(entry.server)}${projectSuffix(entry)}`);
+      for (const line of entry.lines) console.log(`        ${line}`);
+    }
+    console.log();
+  };
+  const [pinned, unpinnable, changed] = [list('pinned'), list('unpinnable'), list('changed')];
+  if (pinned.length > 0) {
+    console.log(`  ${pinned.length} server(s) pinned to the program they start:`);
+    print(pinned, '+');
+  }
+  if (unpinnable.length > 0) {
+    console.log(`  ${unpinnable.length} server(s) cannot be pinned, and start without a check of their program:`);
+    print(unpinnable, '*');
+  }
+  if (changed.length > 0) {
+    console.log(`  ${changed.length} server(s) do not start: their program is not the one they are pinned to:`);
+    print(changed, '!');
+    console.log(`  Look at each change. If you expect it, run ${MCP_PIN('<client>/<server>')}.\n`);
+  }
+  if (result.pinError !== undefined) console.log(`  No server was pinned: ${result.pinError}.\n`);
+}
+
+/** The command that pins a server again, as a line cites it. */
+const MCP_PIN = (target: string): string => `\`${cliCommand(`mcp-pin ${target}`)}\``;
 
 /**
  * The line under a project-level config protect-mcp leaves as it is, where
@@ -524,9 +560,11 @@ export async function runProtectMcp(args: string[], deps: ProtectMcpDeps = {}): 
 
     // Only while every server that runs through the wrapper is bound: the
     // wrapper starts no other. A replaced binding, or one neither replaced
-    // nor stored back, changes which entries start.
+    // nor stored back, changes which entries start, and so does a program
+    // that is not the pinned one.
     const startsChanged = result.copies.some((copy) => copy.replaced || copy.storeBackFailed !== undefined)
-      || result.copyFiles.some((found) => found.replaced || found.storeBackFailed !== undefined);
+      || result.copyFiles.some((found) => found.replaced || found.storeBackFailed !== undefined)
+      || result.pins.some((entry) => entry.pin === 'changed') || result.pinError !== undefined;
     if (result.unbound.length === 0 && !startsChanged) {
       console.log('  Protected servers start as before.');
     }
@@ -611,6 +649,16 @@ function wrapperRead(entry: McpServerEntry, vaults: Map<string, McpVault>): Wrap
  */
 type WrappedStatus = { error: string } | { unsupported: UnsupportedBackend } | { state: McpBindingState; start?: McpStartVerdict; owned: boolean; backend?: string };
 
+/**
+ * Where a relative path of an entry's command is read from, for an entry a
+ * home config keeps for one project: that project, where a client starts it
+ * and where protect-mcp and mcp-pin pinned it from (pinnedCommand), not the
+ * directory mcp-status runs in.
+ */
+function projectOfEntry(config: McpConfigFile): { programDir?: string } {
+  return config.projectKey !== undefined && path.isAbsolute(config.projectKey) ? { programDir: config.projectKey } : {};
+}
+
 async function wrappedStatus(
   config: McpConfigFile,
   entry: McpServerEntry,
@@ -637,7 +685,7 @@ async function wrappedStatus(
         command: reads.read.child.command,
         args: reads.read.child.args,
       },
-      { startDir: process.cwd() },
+      { startDir: process.cwd(), env: { ...process.env, ...entry.env }, ...projectOfEntry(config) },
     );
     return { state: bindingState(record, config, entry), start, owned, backend: reads.vault.backendName };
   } catch (err) {
@@ -876,6 +924,127 @@ function serverKey(projectKey: string | undefined, server: string): string {
   return JSON.stringify([projectKey ?? null, server]);
 }
 
+/**
+ * The lines on a wrapped entry's program: `pinned`, `changed`, `unpinned` or
+ * `cannot be pinned`, with what it is pinned to, what changed, or why not.
+ */
+function pinLines(config: McpConfigFile, server: McpServerEntry): string[] {
+  const command = pinnedCommand(config, server);
+  if (command === undefined) return [];
+  try {
+    const check = checkPin(secretlessHome(), pinnedEntry(config, server), command);
+    switch (check.pin) {
+      case 'pinned': {
+        const { notCompared } = check.program;
+        return [
+          ...programLines(check.program).map((line) => `program pinned: ${line}`),
+          ...(notCompared.length > 0 ? [`not compared: ${notCompared.join('; ')}`] : []),
+        ];
+      }
+      case 'changed':
+        return ['program changed since it was pinned:', ...check.differences.map((line) => `  ${line}`)];
+      case 'unpinned':
+        return [`program unpinned: ${PROTECT_MCP()} pins it`];
+      case 'unpinnable':
+        return [`program cannot be pinned: ${check.why}`];
+    }
+  } catch (err) {
+    if (err instanceof PinsFileError) return [`program not compared: ${err.message}`];
+    // Whatever else stops one entry's program being worked out is said on its
+    // line, so the entries after it are still reported. The error is named by
+    // its kind only: its message could quote an argument of the server.
+    return [`program not compared: what its command starts could not be worked out (${escapeForDisplay(err instanceof Error ? err.name : 'unknown error')})`];
+  }
+}
+
+/**
+ * `mcp-status --history`: each start the wrapper recorded, oldest first. Exit
+ * 1 when a part of the record could not be read, so a short list is never
+ * taken for the whole one.
+ */
+export function runMcpHistory(): number {
+  const dataDir = secretlessHome();
+  const { records, unreadLines, unreadFiles } = readHistory(dataDir);
+  console.log('\n  Secretless MCP History\n');
+  for (const record of records) {
+    const project = record.project === undefined ? '' : `, project ${listedName(record.project)}`;
+    console.log(`  ${listedName(record.time)}  ${listedName(`${record.client}/${record.server}`)}`);
+    console.log(`      config:  ${listedName(record.config)}${project}`);
+    console.log(`      secrets: ${record.secrets.map(listedName).join(', ')}`);
+    for (const file of record.program) console.log(`      program: ${listedName(file.path)} ${listedName(file.sha256)}`);
+    for (const pkg of record.packages) console.log(`      package: ${listedName(`${pkg.name}@${pkg.version}`)}`);
+    const why = typeof record.unpinnable === 'string' ? `: ${listedName(record.unpinnable)}` : '';
+    console.log(`      pin:     ${listedName(record.pin)}${why}`);
+  }
+  if (records.length > 0) console.log();
+  console.log(records.length === 0 && unreadLines === 0 && unreadFiles.length === 0
+    ? '  No start is recorded.'
+    : `  ${records.length} start(s) recorded.`);
+  console.log(`  The record is ${listedName(path.join(dataDir, HISTORY_FILE))}. It holds names, never a value.\n`);
+  if (unreadLines > 0) console.log(`  ? ${unreadLines} line(s) of the record are not a start and were not shown.\n`);
+  for (const { file, why } of unreadFiles) console.log(`  ? ${listedName(file)} was not shown: ${why}.\n`);
+  return unreadLines > 0 || unreadFiles.length > 0 ? 1 : 0;
+}
+
+/**
+ * `mcp-pin <server>`, `mcp-pin <client>/<server>` or `mcp-pin --all`: pin the
+ * servers named to the program each one's command names now, whatever they
+ * were pinned to. Exit 1 when none has the name, or one could not be pinned.
+ */
+export function runMcpPin(args: string[]): number {
+  const all = args.includes('--all');
+  const targets = args.filter((arg) => arg !== '--all');
+  if (all ? targets.length > 0 : targets.length !== 1) {
+    console.error('\n  mcp-pin takes one server, or --all. Nothing was pinned.');
+    console.error(`  Usage: ${cliCommand('mcp-pin <client>/<server>')}\n`);
+    return EXIT_USAGE;
+  }
+  console.log('\n  Secretless MCP Pin\n');
+  const { configs, unparsed } = discoverMcpConfigsDetailed();
+  const entries = configs
+    .filter(rewrittenByProtectMcp)
+    .flatMap((config) => config.servers.map((server) => ({ config, server, command: pinnedCommand(config, server) })))
+    .filter(({ config, server }) => all || targets[0] === server.name || targets[0] === `${config.client}/${server.name}`);
+  let failed = 0;
+  let pinned = 0;
+  try {
+    for (const { config, server, command } of entries) {
+      const label = `${listedName(`${config.client}/${server.name}`)} (${listedName(config.filePath)})${projectSuffix(config)}`;
+      if (command === undefined) {
+        // With --all, a server that was never protected is not one to pin.
+        if (all) continue;
+        console.log(`  ? ${label}: not protected, so there is no start to check. Run ${PROTECT_MCP()} first.`);
+        failed++;
+        continue;
+      }
+      const check = pinEntry(secretlessHome(), pinnedEntry(config, server), command, 'always');
+      if (check.program.unpinnable !== undefined) {
+        console.log(`  ? ${label}: not pinned: ${check.program.unpinnable}`);
+        failed++;
+        continue;
+      }
+      pinned++;
+      if (check.pin === 'changed') {
+        console.log(`  + ${label}: pinned again`);
+        for (const line of check.differences) console.log(`      ${line}`);
+      } else {
+        console.log(`  + ${label}: ${check.written ? 'pinned' : 'pinned already'}`);
+        for (const line of programLines(check.program)) console.log(`      ${line}`);
+      }
+    }
+  } catch (err) {
+    console.error(`\n  Error: ${err instanceof PinsFileError ? err.message : `the pinned programs could not be written: ${escapeForDisplay(err instanceof Error ? err.message : String(err))}`}\n`);
+    return 1;
+  }
+  if (pinned + failed === 0) {
+    console.log(all ? '  No protected server was found.' : `  No server is named ${listedName(targets[0])} in the configs protect-mcp rewrites.`);
+    failed++;
+  }
+  console.log();
+  if (unparsed.length > 0) printUnparsedConfigs(unparsed, 'not read');
+  return failed > 0 || unparsed.length > 0 ? 1 : 0;
+}
+
 export async function runMcpStatus(): Promise<number> {
   console.log('\n  Secretless MCP Status\n');
 
@@ -915,6 +1084,8 @@ export async function runMcpStatus(): Promise<number> {
   let notBoundCount = 0;
   let otherEntryCount = 0;
   let projectLevelCount = 0;
+  // Entries the wrapper does not start because their program changed since it was pinned.
+  let changedCount = 0;
   const projectLevelFiles = new Set<string>();
   // Bound entries the wrapper does not start from this directory (see
   // checkLaunchPlace), by the scope of their binding; not one whose project
@@ -984,6 +1155,8 @@ export async function runMcpStatus(): Promise<number> {
           projectLevelCount++;
           projectLevelFiles.add(config.projectPath ?? config.filePath);
         };
+        // Read only for a wrapper that compares it (see checkStart).
+        let program: string[] = [];
         const theirs = wrapperBuild(server.command, wrapperPath);
         if (!wrapperChecksBinding(theirs, version)) {
           // The wrapper this entry runs makes none of the checks checkStart
@@ -1030,6 +1203,9 @@ export async function runMcpStatus(): Promise<number> {
                 // home stored, so the footer that says it does counts no other.
                 if (owned && start.binding.scope === 'home' && start.place.refused === 'copy-found') homeCopies++;
               }
+            } else if (start !== undefined && 'changed' in start) {
+              console.log(`    ! ${name}: ${words}, but its program is not the one it is pinned to, so the wrapper does not start it`);
+              changedCount++;
             } else if (state.state === 'not-rewritten') {
               console.log(`    ? ${name}: ${words} and the wrapper does not start it`);
               notStartedHere();
@@ -1046,11 +1222,13 @@ export async function runMcpStatus(): Promise<number> {
               notStartedHere();
             }
           }
+          if (rewritten) program = pinLines(config, server);
         }
         // What protect-mcp does for its binding, in a config it rewrites.
         const fix = rewritten ? fixes.get(server) : undefined;
         const fixText = fix === undefined ? undefined : fixLine(fix);
         if (fixText !== undefined) console.log(fixText);
+        for (const line of program) console.log(`        ${line}`);
       } else {
         console.log(`    * ${name}: clean (no secrets in env)`);
       }
@@ -1079,6 +1257,10 @@ export async function runMcpStatus(): Promise<number> {
     console.log(
       `  Run \`${cliCommand('protect-mcp')}\` to bind the entries it protected; it names each entry it cannot bind, and why.\n`,
     );
+  }
+  if (changedCount > 0) {
+    console.log(`  ${changedCount} server(s) do not start because their program changed since it was pinned.`);
+    console.log(`  Look at each change above. If you expect it, run ${MCP_PIN('<client>/<server>')}.\n`);
   }
   if (otherEntryCount > 0) {
     console.log(
@@ -1333,6 +1515,13 @@ export async function runMcpUnprotect(): Promise<number> {
   // The secretless home's id is read once and never created here: a pair
   // whose binding another home stored is left (see clearRestoredPairs).
   await clearRestoredPairs(cleared, restoredFiles, bindingHomeId(path.join(home, '.secretless-ai')));
+  // A restored server no longer runs through the wrapper, so its pin would
+  // only meet a later protect-mcp as a program that changed.
+  try {
+    removePins(secretlessHome(home), (pin) => restoredFiles.some((file) => pinIsIn(pin, file)));
+  } catch (err) {
+    console.log(`  ? The pins of the restored servers were left: ${err instanceof PinsFileError ? err.message : escapeForDisplay(String(err))}`);
+  }
   const restored = restoredFiles.length;
 
   // A config that could not be parsed was not looked at, so "no backups"

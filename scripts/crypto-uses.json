@@ -303,6 +303,12 @@
       "namedIn": "the `sha256` member of the record"
     }
   },
+  "src/file-hash.ts": {
+    "hashFile/createHash": {
+      "protects": "the record of which program a protected MCP server is pinned to and was started with, and of which skills and instruction files were listed",
+      "namedIn": "the `sha256:` prefix of the value"
+    }
+  },
   "src/mcp/binding-home-id.ts": {
     "ensureBindingHomeId/randomBytes": {
       "protects": "the identifier of this home directory in MCP bindings"

@@ -462,6 +462,7 @@ With no `.secretless` file, the two forms end on different codes: `setup` prints
 |---|---|---|---|
 | `secretless-ai mcp-status` | `0` | No MCP configuration was found. | `Looked in:` |
 | `secretless-ai mcp-status` | `0` | `~/.cursor/mcp.json` holds a server with a credential in plain text. | `! demo: EXPOSED (1 plaintext secret(s))` |
+| `secretless-ai mcp-status --history` | `0` | No start of a protected server is recorded. | `No start is recorded.` |
 | `secretless-ai mcp-status` | `0` | A flag it does not have, here `--jsno`. It is passed over with a warning. | `Warning: ignoring unknown flag --jsno.` |
 | `secretless-ai mcp-status` | `1` | The configuration names a backend this version does not implement. | `Backend: nosuch (unsupported by 0.23.1)` |
 
@@ -473,6 +474,27 @@ With no `.secretless` file, the two forms end on different codes: `setup` prints
 | `secretless-ai mcp-unprotect` | `0` | There is nothing to restore. | `No backups found to restore.` |
 | `secretless-ai mcp-unprotect` | `1` | `protect-mcp` changed a configuration before, and the configuration of the tool now names a backend this version does not implement. Nothing was restored. | `Error: Backend "nosuch" is not supported by secretless-ai 0.23.1.` |
 | `secretless-ai mcp-unprotect` | `2` | A flag it does not have, here `--jsno`. | `Unknown option: --jsno` |
+
+### `secretless-ai mcp-pin`
+
+| Command line | Exit code | Condition | A line of the output |
+|---|---|---|---|
+| `secretless-ai mcp-pin --all` | `0` | `protect-mcp` protected a server that starts a package at one exact version, and pinned it. | `pinned already` |
+| `secretless-ai mcp-pin --all` | `1` | No MCP configuration was found. | `No protected server was found.` |
+| `secretless-ai mcp-pin --all` | `1` | `protect-mcp` protected a server of `~/.cursor/mcp.json` that names its script by a relative path, which cannot be pinned. | `not pinned: the script is a relative path, which names another file in each directory the client starts it from` |
+| `secretless-ai mcp-pin nosuch` | `1` | No server has the name. | `No server is named nosuch in the configs protect-mcp rewrites.` |
+| `secretless-ai mcp-pin` | `2` | No server and no `--all`. | `mcp-pin takes one server, or --all. Nothing was pinned.` |
+| `secretless-ai mcp-pin` | `2` | A flag it does not have, here `--jsno`. | `Unknown option: --jsno` |
+
+### `secretless-ai inventory`
+
+| Command line | Exit code | Condition | A line of the output |
+|---|---|---|---|
+| `secretless-ai inventory` | `0` | The project and the home directory hold no skill and no instruction file. | `0 file(s): 0 new, 0 changed, 0 unchanged, 0 removed.` |
+| `secretless-ai inventory --json` | `0` | The same, as JSON. | `"files": []` |
+| `secretless-ai inventory` | `1` | An instruction file could not be read. | not run by the test: [src/inventory.test.ts](../src/inventory.test.ts) runs it with a file whose permissions refuse reading, and holds the code. |
+| `secretless-ai inventory .` | `2` | A path. It lists the current directory and takes none. | `` `inventory` was not run. Nothing was changed. `` |
+| `secretless-ai inventory` | `2` | A flag it does not have, here `--jsno`. | `Unknown option: --jsno` |
 
 ### `secretless-ai backend`
 

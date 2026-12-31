@@ -1,6 +1,6 @@
 # Commands
 
-The scan command, MCP server protection, the flags for triaging findings, exit codes, what a command started by `run --only` finds in its environment, the flags of the other commands, and running Secretless through `opena2a-cli`. Commands for stored secrets are in [Store and use secrets](managing-secrets.md).
+The scan command, MCP server protection, the listing of skills and instruction files, the flags for triaging findings, exit codes, what a command started by `run --only` finds in its environment, the flags of the other commands, and running Secretless through `opena2a-cli`. Commands for stored secrets are in [Store and use secrets](managing-secrets.md).
 
 ## Scan for hardcoded credentials
 
@@ -39,6 +39,14 @@ npx secretless-ai protect-mcp
 
   3 secret(s) encrypted across 3 server(s).
 
+  3 server(s) cannot be pinned, and start without a check of their program:
+    * claude-desktop/browserbase
+        npx is given @browserbasehq/mcp-server with no version, so each start can run another release
+    * claude-desktop/github
+        npx is given @modelcontextprotocol/server-github with no version, so each start can run another release
+    * claude-desktop/stripe
+        npx is given @stripe/mcp with no version, so each start can run another release
+
   Protected servers start as before.
   Run `npx secretless-ai mcp-status` to check status anytime.
   Run `npx secretless-ai mcp-unprotect` to restore originals.
@@ -50,11 +58,136 @@ Of the project-level configs, `protect-mcp` rewrites `.mcp.json` only. It writes
 
 ```bash
 npx secretless-ai protect-mcp --backend 1password   # store MCP secrets in 1Password
-npx secretless-ai mcp-status                        # show which servers are protected
+npx secretless-ai mcp-status                        # show which servers are protected, and each one's pin
+npx secretless-ai mcp-status --history              # show which server was handed which secrets, and when
+npx secretless-ai mcp-pin cursor/weather            # accept a server's program as it is now
 npx secretless-ai mcp-unprotect                     # restore original configs from backup
 ```
 
 `protect-mcp` exits 1 when it cannot reach the backend it is to store the secrets in: it names the reason and leaves every config as it was. With `--backend 1password` it exits 1 while the 1Password CLI (`op`) is not installed or not signed in.
+
+### The record of each start
+
+Each time the wrapper hands secrets to a server, it first appends one line to `~/.secretless-ai/mcp-history.jsonl`. `mcp-status --history` prints the lines, oldest first:
+
+```
+  Secretless MCP History
+
+  2026-12-26T23:33:04.946Z  cursor/weather
+      config:  <HOME>/.cursor/mcp.json
+      secrets: WEATHER_API_KEY
+      program: /opt/homebrew/bin/node sha256:08bfa72a56edb0dc8e04460f79bc5b51bd7948e6d26a4a55370a31d347a0e97b
+      program: <HOME>/server.js sha256:96e60059ec0b53c61dd753163696036d2f512249b3aaca62be336f62b68df331
+      pin:     pinned
+
+  1 start(s) recorded.
+  The record is <HOME>/.secretless-ai/mcp-history.jsonl. It holds names, never a value.
+```
+
+| Field | What it holds |
+|---|---|
+| `schema` | `1` |
+| `time` | when, in UTC |
+| `config` | the config file the server was started from |
+| `project` | for a server kept for one project in `~/.claude.json`, that project's path |
+| `client`, `server` | the client and the server's name in that config |
+| `secrets` | the names of the secrets handed over |
+| `program` | path and SHA-256 of the executable started, then of each other program file the command names |
+| `packages` | name and version of each package the command gives an exact version |
+| `pin` | `pinned`, `unpinned` or `unpinnable` |
+| `unpinnable` | why the program cannot be pinned |
+
+No line holds a value, its length or a hash of it: every hash is of a program file. The line is written before the server starts, and a server whose line cannot be written is not started, so a line can stand for a start that then failed. A start the wrapper refuses hands nothing over and is not recorded. The file is readable by your user only. At 1 MiB it is moved to `mcp-history.1.jsonl`, over the one there, so the two files hold the most recent starts. A server that runs through a wrapper from an earlier version writes no line.
+
+### The program a server is pinned to
+
+`protect-mcp` pins each server it protects to the program its command names, in `~/.secretless-ai/mcp-pins.json`. Before each start the wrapper works the program out again. When it is not the pinned one, the wrapper reads no secret, starts nothing, prints what changed and exits 1:
+
+```
+secretless-mcp: The program of client "cursor", server "weather" is not the one it is pinned to, so no secret was read. The server was not started.
+secretless-mcp:   pinned: <HOME>/server.js sha256:96e60059ec0b53c61dd753163696036d2f512249b3aaca62be336f62b68df331
+secretless-mcp:   now: <HOME>/server.js sha256:a89488c5bf4f86e83d388530aa26b98dc6950e0394573c69c5264a3d88b53707
+```
+
+Look at the change. If you expect it, such as after an update, `npx secretless-ai mcp-pin cursor/weather` pins the program as it is now; a server name alone works too, and `mcp-pin --all` pins every protected server. `mcp-pin` exits 1 when no server in the configs `protect-mcp` rewrites has the name. Running `protect-mcp` again does not accept a changed file. When you change the command in a home config, `protect-mcp` binds the entry again and moves its pin to what the new command names.
+
+`mcp-status` shows each protected server's program as `pinned`, `changed`, `unpinned` or `cannot be pinned`. An unpinned server, such as one an earlier version protected, starts as before; `protect-mcp` pins it.
+
+| Command | Pinned to |
+|---|---|
+| a program by path, or by name on `PATH`, with no arguments | the file's path and SHA-256 |
+| `node`, `tsx`, `python`, `bash`, `ruby`, `perl`, `php`, `java -jar`, `bun`, `deno run`, `uv run` with a script file | the script's path and SHA-256 |
+| `npx`, `npm exec`, `pnpm dlx`, `yarn dlx`, `bunx`, `uvx`, `uv tool run`, `pipx run` with an exact version, as `pkg@1.2.3` or `pkg==1.2.3` | the package name and version |
+| `docker run`, `podman run` with `image@sha256:...` | the image name and digest |
+
+`program pinned` is said only when every word of the command was read, and each program the words name is a hashed file, or a package or image at one exact version. What was not read is not taken as harmless: the server is shown as `cannot be pinned`, with the reason.
+
+The words after a script, a package, a jar or an image are read too:
+
+- The word after `--`, or after `NAME=value` words, is a command, whatever it is: `npx -y cross-env@7.0.3 MODE=x npx -y pkg` is not pinned, and with `pkg@1.2.3` both packages are.
+- Elsewhere a word that is the name of a runtime or runner in the table, or `env` or `cmd`, or a path to an executable file, is a command: `node /abs/wrapper.js npx -y pkg` is not pinned. A word that directly follows an option is that option's value, so `npx -y pkg@1.2.3 --runtime node` is pinned. An option written as `--name=value` holds its value, and the word after it is read.
+- A script named `npx`, `npm`, `pnpm`, `yarn` or `pipx`, with or without an extension or a `-cli` ending, as `node /abs/npx-cli.js -y pkg`, and a package with the name of a runtime or runner in the table, as `npx -y pnpm@9.0.0 dlx pkg`, are read as that runner.
+- After `-p`, `--package`, `--from` or `--spec` the first plain word is the command that runs. The name of a runtime or runner, or a path, is read as a command; another name is a program of the packages named and is pinned by them. A `NAME=value` word or a `--` in that place is not the program: the word after it is a command, as in the first line, so `npx -p a@1.0.0 MODE=x dnx Pkg` is not pinned.
+- For `docker run` and `podman run` the words after the image and the value of `--entrypoint` are the container's command, read the same way: `docker run -i image@sha256:... npx -y pkg` is not pinned. A file they name is inside the image and is not hashed.
+
+These cannot be pinned, and `mcp-status` says why for each:
+
+- a package with no version, a tag such as `latest` or a range; an image without its digest; a git reference or URL
+- a module name (`python -m`); a package script (`npm start`); a relative path in a home config
+- a shell line (`bash -c`), and code in the arguments (`node -e`, `python -c`, `php -r`, `--eval`), also when the runtime is named by its full path
+- `uv run` or `uvx` with `--with` and no exact version, or with `--with-editable` or `--with-requirements`
+- a program that is not in the table and is given an argument, as `my-server --port 1`, `go run pkg@latest`, `dnx Pkg --yes` or `op run -- npx -y pkg`: it may be a runner, and its arguments are not read. This holds too for such a command found among the words of another
+- an argument that holds a space and begins with the name of a runtime, a runner, or a path to an executable file, as `--stdio "npx -y pkg"`. This holds wherever the argument stands: after `--` or `NAME=value` words, among the words of a command found, and in the command of a container, as `docker run -i image@sha256:... -- "npx -y pkg"`
+- `-p`, `--package`, `--from` or `--spec` with no command after it
+- a command with an option this version does not know
+- a command started through more than eight `env` or `cmd /c` commands, one inside the other, or one that names more than eight commands, one inside the other
+
+Such a server starts without a check of its program. To pin a package, write its exact version in the config and run `protect-mcp` again. A local program that takes arguments is not pinned in this version.
+
+What a pin does not see:
+
+- Files the program loads, such as its `node_modules`, and the dependencies of a pinned package. The content a registry serves for a pinned version is not hashed either.
+- A runtime or runner found through `PATH`, such as `node`. A client can have another `PATH` than your shell. One the config names by its full path is hashed, so an update of it needs `mcp-pin`.
+- What a pinned program fetches or starts by itself when it runs.
+- What a word of its own arguments means to a program beyond the rules above, an option's value included: `npx -y pkg@1.2.3 --exec other-tool` is pinned to `pkg@1.2.3`.
+- What the server's environment makes a runtime load, such as `NODE_OPTIONS` or `PYTHONPATH`.
+- A directory or file of this machine that `docker run` mounts with `-v` or `--mount`: `mcp-status` says on a `not compared` line that the container is given one.
+- A process that runs as your user, which can write the pins file as well as the program.
+- A file replaced between the check and the start.
+
+## Skills and instruction files
+
+```bash
+npx secretless-ai inventory          # list what assistants load here, with hashes
+npx secretless-ai inventory --json   # the same as JSON
+```
+
+`inventory` lists the skills and instruction files that Claude Code, Cursor, VS Code (GitHub Copilot), Windsurf and Cline look for in the current project and in your home directory, each with its path, its SHA-256 and whether it changed since the last listing:
+
+```
+    = <HOME>/app/.claude/skills/deploy/SKILL.md: unchanged
+        skill, Cursor, Claude Code, VS Code (GitHub Copilot), Cline
+        sha256:c6f1676734b35a3c26274cdcdedc4a34ead3d0b815ab6d06afd4a58a55baf13c
+    ! <HOME>/app/CLAUDE.md: changed
+        instructions, Claude Code, VS Code (GitHub Copilot)
+        sha256:5e0951b9c31b3594431defe32a4b6664b0d7f375ca06f2bdb2e579a11ffbb921
+```
+
+Each file is `new`, `changed`, `unchanged` or `removed`. Every file of a skill's directory is listed, those of a `.git` directory in it too, since a skill can run the files beside its `SKILL.md`. The locations are one table, [`src/assistants.ts`](https://github.com/opena2a-org/secretless-ai/blob/main/src/assistants.ts), which also names the MCP configs `protect-mcp` reads.
+
+The command reads files to hash them and writes the hashes to `~/.secretless-ai/instruction-files.json`, which the next listing is compared with. It sends no path, name or hash. Not listed: files another file imports, instruction files in the project's subdirectories, skills an installed plugin or an app's own settings add, and Aider's files, which its config names one by one.
+
+## Exit codes of the MCP and inventory commands
+
+| Command | 0 | 1 | 2 |
+|---|---|---|---|
+| `mcp-status` | the status was printed, whatever it shows | the config names a backend this version does not support | |
+| `mcp-status --history` | the record was printed, or there is none | a part of the record could not be read | |
+| `mcp-pin` | every server named is pinned | no server has the name, one cannot be pinned, or a config or the pins file could not be read | no server was named |
+| `inventory` | every file found was hashed and the listing recorded, whether or not one changed | a file or directory could not be read, or the last listing could not be read or replaced | an argument it does not take |
+| `secretless-mcp` | the server's own exit code | the server was not started | its arguments name no server or command |
+
+To gate on a changed instruction file, read `summary.changed` in `inventory --json`.
 
 ## Triage helpers
 

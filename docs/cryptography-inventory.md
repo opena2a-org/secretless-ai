@@ -31,9 +31,9 @@ Protects and Replaceable are recorded by hand in `scripts/crypto-uses.json`, one
 function that holds a call, because they are facts about the data and not about the call. A call
 with no record shows `not recorded`, and `npm test` fails on it.
 
-## The 102 uses
+## The 103 uses
 
-99 classical only, 2 post-quantum, 1 hybrid. 69 replaceable, 33 not.
+100 classical only, 2 post-quantum, 1 hybrid. 70 replaceable, 33 not.
 
 | Where | Operation | Algorithm and parameters | Protects | Kind | Replaceable |
 | --- | --- | --- | --- | --- | --- |
@@ -105,6 +105,7 @@ with no record shows `not recorded`, and `npm test` fails on it.
 | `src/bundle.ts:124` in `sealBundle` | random | platform random generator (bytes=12); called as `randomBytes` | the salt and the initialisation vector of an export bundle | classical only | yes: random bytes read the same whichever generator made them |
 | `src/bundle.ts:138` in `sealBundle` | encrypt | AES-256-GCM (keyBits=256, mode=GCM, authTagLength=16); called as `createCipheriv` | the secrets in an export bundle | classical only | yes: named in the `cipher` member of the bundle header |
 | `src/bundle.ts:208` in `openBundle` | decrypt | AES-256-GCM (keyBits=256, mode=GCM, authTagLength=16); called as `createDecipheriv` | the secrets in an export bundle | classical only | yes: named in the `cipher` member of the bundle header |
+| `src/file-hash.ts:33` in `hashFile` | hash | SHA-256 (digestBits=256); called as `createHash` | the record of which program a protected MCP server is pinned to and was started with, and of which skills and instruction files were listed | classical only | yes: named in the `sha256:` prefix of the value |
 | `src/init.ts:369` in `keepReplacedHook` | hash | SHA-256 (digestBits=256); called as `createHash` | the record of a hook file that init replaced, so the copy kept can be matched to it | classical only | yes: named in the `sha256` member of the record |
 | `src/mcp/binding-home-id.ts:134` in `ensureBindingHomeId` | random | platform random generator (bytes=16); called as `randomBytes` | the identifier of this home directory in MCP bindings | classical only | yes: random bytes read the same whichever generator made them |
 | `src/mcp/rewrite.ts:93` in `loadOrCreateBackupSalt` | random | platform random generator (bytes=16); called as `randomBytes` | the salt of the key of MCP configuration backups | classical only | yes: random bytes read the same whichever generator made them |

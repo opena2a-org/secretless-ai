@@ -66,6 +66,14 @@ Expected output:
 
   3 secret(s) encrypted across 3 server(s).
 
+  3 server(s) cannot be pinned, and start without a check of their program:
+    * claude-desktop/browserbase
+        npx is given @browserbasehq/mcp-server with no version, so each start can run another release
+    * claude-desktop/github
+        npx is given @modelcontextprotocol/server-github with no version, so each start can run another release
+    * claude-desktop/stripe
+        npx is given @stripe/mcp with no version, so each start can run another release
+
   Protected servers start as before.
   Run `npx secretless-ai mcp-status` to check status anytime.
   Run `npx secretless-ai mcp-unprotect` to restore originals.
@@ -100,13 +108,18 @@ Expected output:
 
   claude-desktop (/Users/you/Library/Application Support/Claude/claude_desktop_config.json)
     + browserbase: protected and bound
+        program cannot be pinned: npx is given @browserbasehq/mcp-server with no version, so each start can run another release
     + github: protected and bound
+        program cannot be pinned: npx is given @modelcontextprotocol/server-github with no version, so each start can run another release
     + stripe: protected and bound
+        program cannot be pinned: npx is given @stripe/mcp with no version, so each start can run another release
 
   All protected servers use the keychain-macos backend for secret storage.
 ```
 
 `Backend:` names where the secrets are stored. A server that still has a plaintext secret is listed as `! <name>: EXPOSED (1 plaintext secret(s))`, and a server with no secret in its `env` as `* <name>: clean (no secrets in env)`.
+
+The line under each server is on the program it starts. These three name a package with no version, so there is no one program to pin. With an exact version, such as `@stripe/mcp@1.2.3`, the server is pinned and does not start once its program is another one: see [The program a server is pinned to](../commands.md#the-program-a-server-is-pinned-to).
 
 A secret counts when its value is written in the file under a name `mcp-status` treats as a secret, such as `GITHUB_TOKEN` or a name ending in `_KEY`, `_TOKEN` or `_SECRET`, and each value of a name written twice counts. An empty value, a whole-value expansion the client fills in when it starts the server (`${NAME}`, `${NAME:-default}`, `${env:NAME}` or `${input:ID}`) and a value that looks like a placeholder, such as one holding `your_`, do not count; a bare `$NAME` does. `protect-mcp` moves the values that count and leaves the others in the `env`, so it leaves a server listed as clean as it is and stores nothing for it. `scan`, `scan-staged`, the pre-commit hook, `status` and `verify` read the project-level configs by the same rule, and a server listed as exposed there is a finding in `scan`: a value with a credential format is reported under its pattern's name, such as `GitHub Token`, and any other value as `MCP Server Env Secret`. A config in your home directory is read by `mcp-status` alone.
 

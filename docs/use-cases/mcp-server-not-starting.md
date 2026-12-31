@@ -274,6 +274,27 @@ If you did not make the change, find out what did before you run this: the bindi
 
 **Confirm.** `try_entry` prints `WEATHER_API_KEY is set (35 characters)` and `exit code: 0`.
 
+## The program is not the one it is pinned to
+
+```
+secretless-mcp: The program of client "cursor", server "weather" is not the one it is pinned to, so no secret was read. The server was not started.
+secretless-mcp:   pinned: <HOME>/server.js sha256:96e60059ec0b53c61dd753163696036d2f512249b3aaca62be336f62b68df331
+secretless-mcp:   now: <HOME>/server.js sha256:a89488c5bf4f86e83d388530aa26b98dc6950e0394573c69c5264a3d88b53707
+secretless-mcp: Look at what changed. If you expect it, run ''<node>' '<repo>/dist/cli.js' mcp-pin cursor/weather' to pin the program as it is now.
+```
+
+**What it means.** `protect-mcp` recorded the path and hash of `server.js`, and the file has other content now. An update does that, and so does someone else's change. The wrapper exits 1.
+
+**Fix.** Look at the file first: the pin is what stops a changed program from receiving your key. If the change is yours or an update you made, accept it:
+
+```bash
+sl mcp-pin cursor/weather
+```
+
+When both lines name the same program at two paths, the client found it through another `PATH` than your shell. Name the program by its full path in the config instead.
+
+**Confirm.** `sl mcp-status` lists `program pinned:` under `+ weather: protected and bound`.
+
 ## Failed to start: the server's own command was not found
 
 ```

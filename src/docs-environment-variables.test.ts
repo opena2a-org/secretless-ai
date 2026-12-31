@@ -394,6 +394,11 @@ const WHOLE_USES: readonly WholeUse[] = [
     use: 'Object.keys(copy)',
     reason: 'Compares the names with those of stored secrets, which the user chose; the page says so for `run --only`.',
   },
+  {
+    in: 'src/mcp/program.ts readEnv',
+    use: "env: { ...read.context.env, PATH: given.slice('PATH='.length) }",
+    reason: 'A copy with the `PATH` an `env` command in a server\'s config gives the command after it: where that command is looked for. No other variable of it is read.',
+  },
 ];
 
 /** One line for each variable the page lacks and each use the lists do not hold, or hold and the source does not. */

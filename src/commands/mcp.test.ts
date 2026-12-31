@@ -43,6 +43,7 @@ describe('protect-mcp prints MCP env key names escaped (#229)', () => {
       copyFiles: [],
       repointed: [],
       projectLevel: [],
+      pins: [],
     });
 
     const output = await protectOutput();
@@ -72,6 +73,7 @@ describe('protect-mcp prints MCP env key names escaped (#229)', () => {
       copyFiles: [],
       repointed: [],
       projectLevel: [],
+      pins: [],
     });
 
     expect(await protectOutput()).toContain('\n      GITHUB_TOKEN (encrypted)');
@@ -97,6 +99,7 @@ describe('protect-mcp prints MCP env key names escaped (#229)', () => {
       copyFiles: [],
       repointed: [],
       projectLevel: [],
+      pins: [],
     });
 
     expect(await protectOutput()).toContain('      "\\"X\\\\u001b[2J_TOKEN\\"" (encrypted)');
@@ -122,6 +125,7 @@ describe('protect-mcp prints MCP env key names escaped (#229)', () => {
       copyFiles: [],
       repointed: [],
       projectLevel: [],
+      pins: [],
     });
 
     const output = await protectOutput();
@@ -150,6 +154,7 @@ describe('protect-mcp prints MCP env key names escaped (#229)', () => {
       copyFiles: [],
       repointed: [],
       projectLevel: [],
+      pins: [],
     });
 
     const output = await protectOutput();
@@ -186,6 +191,7 @@ describe('protect-mcp prints MCP env key names escaped (#229)', () => {
       copyFiles: [],
       repointed: [],
       projectLevel: [],
+      pins: [],
     });
 
     const output = await protectOutput();
@@ -229,6 +235,7 @@ describe('protect-mcp prints MCP env key names escaped (#229)', () => {
       copyFiles: [],
       repointed: [],
       projectLevel: [],
+      pins: [],
     });
 
     const output = await protectOutput();
@@ -283,6 +290,7 @@ describe('protect-mcp names where it looked, and each project-level config it le
     copyFiles: [],
     repointed: [],
     projectLevel: [],
+    pins: [],
   };
 
   it('lists every path in the discovery list, home paths with ~, then says no config was found', async () => {
@@ -315,6 +323,7 @@ describe('protect-mcp names where it looked, and each project-level config it le
         { client: 'cursor', filePath: '/home/u/proj/.cursor/mcp.json', projectPath: '.cursor/mcp.json' },
         { client: 'unknown', filePath: '/home/u/proj/mcp.json', projectPath: 'mcp.json' },
       ],
+      pins: [],
     });
 
     const output = await protectOutput();
@@ -339,6 +348,7 @@ describe('protect-mcp names where it looked, and each project-level config it le
       copyFiles: [],
       repointed: [],
       projectLevel: [{ client: 'vscode', filePath: '/home/u/proj/.vscode/mcp.json', projectPath: '.vscode/mcp.json' }],
+      pins: [],
     });
 
     const output = await protectOutput();
@@ -363,6 +373,7 @@ describe('protect-mcp names where it looked, and each project-level config it le
       copyFiles: [],
       repointed: [],
       projectLevel: [{ client: 'cursor', filePath: '/home/u/proj/.cursor/mcp.json', projectPath: '.cursor/mcp.json' }],
+      pins: [],
     });
 
     const output = await protectOutput();
@@ -395,6 +406,7 @@ describe('protect-mcp over the server maps of ~/.claude.json (#470)', () => {
     copyFiles: [],
     repointed: [],
     projectLevel: [],
+    pins: [],
   };
   const claudeJson = '/home/u/.claude.json';
 
@@ -484,6 +496,7 @@ describe('protect-mcp names each server that runs through the wrapper with secre
     copyFiles: [],
     repointed: [],
     projectLevel: [],
+    pins: [],
   };
   const cursorJson = '/home/u/.cursor/mcp.json';
 

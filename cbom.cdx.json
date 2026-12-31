@@ -3926,6 +3926,64 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "crypto:src/file-hash.ts:33:18",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/file-hash.ts",
+            "line": 33,
+            "offset": 18,
+            "symbol": "hashFile",
+            "additionalContext": "createHash"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "secretless:operation",
+          "value": "hash"
+        },
+        {
+          "name": "secretless:source",
+          "value": "platform crypto module"
+        },
+        {
+          "name": "secretless:parameters",
+          "value": "digestBits=256"
+        },
+        {
+          "name": "secretless:protects",
+          "value": "the record of which program a protected MCP server is pinned to and was started with, and of which skills and instruction files were listed"
+        },
+        {
+          "name": "secretless:kind",
+          "value": "classical only"
+        },
+        {
+          "name": "secretless:algorithm-named-in",
+          "value": "named in the `sha256:` prefix of the value"
+        },
+        {
+          "name": "secretless:replaceable",
+          "value": "yes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "crypto:src/init.ts:369:54",
       "name": "SHA-256",
       "cryptoProperties": {
@@ -5956,6 +6014,7 @@
         "crypto:src/bundle.ts:124:14",
         "crypto:src/bundle.ts:138:20",
         "crypto:src/bundle.ts:208:22",
+        "crypto:src/file-hash.ts:33:18",
         "crypto:src/init.ts:369:54",
         "crypto:src/mcp/binding-home-id.ts:134:14",
         "crypto:src/mcp/rewrite.ts:93:16",

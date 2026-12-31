@@ -415,6 +415,26 @@ describeIfBuilt.each(OPT_OUTS)('telemetry off with %s: the same scans send nothi
   });
 });
 
+const LOCAL_COMMANDS: Array<[title: string, args: string[], status: number]> = [
+  ['inventory --json', ['inventory', '--json'], 0],
+  ['mcp-status --history', ['mcp-status', '--history'], 0],
+  ['mcp-pin --all', ['mcp-pin', '--all'], 1],
+];
+
+describeIfBuilt('the commands on MCP history, pins and instruction files send the usage event every command sends, and no more', () => {
+  it.each(LOCAL_COMMANDS)('`%s`', async (_title, args, status) => {
+    const res = await run(args, { [tree.variable.name]: tree.variable.value });
+
+    expect(res.status).toBe(status);
+    expect(res.requests.map((r) => `${r.method} ${r.url}`)).toEqual(['POST /event']);
+    expect(Object.keys(body(res)).sort()).toEqual(README_KEYS);
+    expect(body(res)).toMatchObject({ name: args[0], event: 'command' });
+    expect(leaks(tree, res)).toEqual([]);
+    expect(outsideHosts(res.egress)).toEqual([]);
+    expect(connections(res.egress)).toEqual([`127.0.0.1:${res.port}`]);
+  });
+});
+
 describeIfBuilt('the tree is what the first assertion reads', () => {
   it('CONTROL: the same folders and files with no value in them report nothing, and the planted values are then listed as not reported', async () => {
     const empty = makeTree(false);

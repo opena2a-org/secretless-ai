@@ -119,12 +119,16 @@ sl protect-mcp
 
   1 secret(s) encrypted across 1 server(s).
 
+  1 server(s) cannot be pinned, and start without a check of their program:
+    * cursor/weather
+        npx is given weather-mcp-server with no version, so each start can run another release
+
   Protected servers start as before.
   Run `'<node>' '<repo>/dist/cli.js' mcp-status` to check status anytime.
   Run `'<node>' '<repo>/dist/cli.js' mcp-unprotect` to restore originals.
 ```
 
-`WEATHER_API_KEY` was moved. `WEATHER_REGION` is not a secret, so it stays in the file.
+`WEATHER_API_KEY` was moved. `WEATHER_REGION` is not a secret, so it stays in the file. The config names `weather-mcp-server` with no version, so there is no one program to pin the server to: [The program a server is pinned to](../commands.md#the-program-a-server-is-pinned-to) says what can be pinned.
 
 ## 4. Check the config file
 
@@ -182,6 +186,7 @@ sl mcp-status
 
   cursor (<HOME>/.cursor/mcp.json)
     + weather: protected and bound
+        program cannot be pinned: npx is given weather-mcp-server with no version, so each start can run another release
 
   All protected servers use the local backend for secret storage.
 ```
