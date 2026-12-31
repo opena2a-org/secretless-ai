@@ -374,11 +374,15 @@ afterAll(() => {
 
 interface Ran { status: number | null; out: string; err: string }
 
+interface Entry { command: string; args: string[]; env?: Record<string, string> }
+
 /**
  * A home of its own and a project whose `.mcp.json` has one server with one secret, protected by
  * the built CLI. The secret's value is made here, and is in no file of this repository.
+ * `scope`: `home` puts the server in the home's `.cursor/mcp.json` instead, a config of the home
+ * directory. `command`: the server's command, where it is not `node`.
  */
-function protectedProject() {
+function protectedProject(options: { scope?: 'project' | 'home'; command?: string } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'secretless-mcp-refusals-')));
   made.push(root);
   const [home, project] = ['home', 'project'].map((name) => path.join(root, name));
@@ -393,8 +397,9 @@ function protectedProject() {
   // The server says that it started, and nothing of what it was given.
   fs.writeFileSync(program, `require('fs').writeFileSync(${JSON.stringify(startedFile)}, 'started');\n`);
   const value = ['planted', crypto.randomBytes(20).toString('hex')].join('');
-  const config = path.join(project, '.mcp.json');
-  fs.writeFileSync(config, JSON.stringify({ mcpServers: { [SERVER]: { command: 'node', args: [program], env: { [SECRET_NAME]: value } } } }));
+  const config = options.scope === 'home' ? path.join(home, '.cursor', 'mcp.json') : path.join(project, '.mcp.json');
+  fs.mkdirSync(path.dirname(config), { recursive: true });
+  fs.writeFileSync(config, JSON.stringify({ mcpServers: { [SERVER]: { command: options.command ?? 'node', args: [program], env: { [SECRET_NAME]: value } } } }));
 
   let printed = '';
   const run = (file: string, args: string[]): Ran => {
@@ -411,7 +416,8 @@ function protectedProject() {
 
   const protect = cli('protect-mcp');
   expect(protect.status, protect.out + protect.err).toBe(0);
-  const entry = JSON.parse(fs.readFileSync(config, 'utf-8')).mcpServers[SERVER] as { command: string; args: string[] };
+  const read = (): Entry => JSON.parse(fs.readFileSync(config, 'utf-8')).mcpServers[SERVER] as Entry;
+  const entry = read();
   expect(entry.command, 'the protected entry starts the built wrapper').toBe(WRAPPER);
   const client = entry.args[entry.args.indexOf('--client') + 1];
 
@@ -420,8 +426,22 @@ function protectedProject() {
     backendConfig,
     client,
     cli,
-    /** Start the entry as a client does: the wrapper, with the args the config holds. */
-    start: (): Ran => run(WRAPPER, entry.args),
+    /** Start the entry as a client does: the wrapper, with the args the config holds now. */
+    start: (): Ran => {
+      const now = read();
+      expect(now.command, 'the entry starts the built wrapper').toBe(WRAPPER);
+      return run(WRAPPER, now.args);
+    },
+    /** The entry as the config holds it now. */
+    entry: read,
+    /** Change the entry in its config, as an edit by hand does. */
+    edit: (change: (entry: Entry) => void): void => {
+      const file = JSON.parse(fs.readFileSync(config, 'utf-8'));
+      change(file.mcpServers[SERVER]);
+      fs.writeFileSync(config, JSON.stringify(file, null, 2));
+    },
+    /** The encrypted file the `local` backend stores in. */
+    storeFile: path.join(dataDir, 'mcp-vault', 'secrets.enc'),
     /** Whether the server ran since this was last asked. */
     started: (): boolean => {
       const ran = fs.existsSync(startedFile);
@@ -587,4 +607,168 @@ describe(`${PAGE} explains every case in which the MCP wrapper does not start a 
     expect(spansOf(rows[0].cells[2])).toContain(`npx secretless-ai ${fix[0][1]}`);
     expect(box.valuePrinted()).toBe(false);
   });
+
+  // -------------------------------------------------------------------------
+  // What a row says resolves a refusal, held to a run of the built CLI
+  // -------------------------------------------------------------------------
+
+  /** A printed line as the first cell of its row writes it. */
+  const asRow = (line: string): string => shown(line).replace(PREFIX, '')
+    .replace(/ in the \S+ backend([,.])/, ' in the <backend> backend$1')
+    .replace(/, which belongs to .*, so no secret was read\./, ', which belongs to <entry>, so no secret was read.')
+    .replace(/^Failed to start .*$/, 'Failed to start <program>: <reason>');
+
+  /** The one row of the page for a line the built wrapper printed, which the source makes. */
+  const rowHolding = (line: string): Row => {
+    const bare = line.replace(PREFIX, '');
+    expect(REFUSALS.some((refusal) => refusal.lines.map(patternOf).some((pattern) => pattern?.test(bare))), `a refusal of the source: ${bare}`).toBe(true);
+    const rows = rowsOf(PAGE_TEXT).filter((row) => row.spans.includes(asRow(line)));
+    expect(rows.map((row) => row.line), `the row under "${SECTION}" for: ${asRow(line)}`).toHaveLength(1);
+    return rows[0];
+  };
+
+  const UNPROTECT = 'npx secretless-ai mcp-unprotect';
+  const PROTECT = 'npx secretless-ai protect-mcp';
+  const PROJECT_CONFIG = '.mcp.json';
+  const HOME_CONFIG = 'a config in your home directory';
+
+  /** A refused start: nothing ran, and the first line printed. */
+  const refusedLine = (box: ReturnType<typeof protectedProject>): string => {
+    const refused = box.start();
+    expect(refused.status, refused.err).toBe(1);
+    expect(box.started(), 'the server was not started').toBe(false);
+    return linesOf(refused.err)[0];
+  };
+
+  /**
+   * A row whose refusal comes of an edit to a protected entry says what \`protect-mcp\` does about
+   * it in each kind of config, and the built CLI does that: in a config of the home directory it
+   * binds the entry again, and in a project's \`.mcp.json\` it leaves the entry not bound, where
+   * \`mcp-unprotect\`, the change made again when \`again\` is set, and \`protect-mcp\` start the server.
+   */
+  const heldToARun = (change: (entry: Entry) => void, stable: string, again: boolean): void => {
+    const inHome = protectedProject({ scope: 'home' });
+    inHome.edit(change);
+    const row = rowHolding(refusedLine(inHome));
+    expect(row.spans[0]).toContain(stable);
+    expect(inHome.cli('protect-mcp').status).toBe(0);
+    expect(inHome.start().status, 'protect-mcp binds an entry of a home config again').toBe(0);
+    expect(inHome.started()).toBe(true);
+    expect(row.cells[2], `${PAGE}:${row.line} says where protect-mcp binds the entry again`).toContain(HOME_CONFIG);
+
+    const inProject = protectedProject();
+    inProject.edit(change);
+    const line = refusedLine(inProject);
+    expect(rowHolding(line).line).toBe(row.line);
+    const left = inProject.cli('protect-mcp');
+    expect(left.status).toBe(0);
+    expect(left.out, 'protect-mcp names the entry of a .mcp.json as one it leaves').toContain(`? ${SERVER}: not bound: `);
+    expect(refusedLine(inProject), 'protect-mcp alone does not resolve it in a .mcp.json').toBe(line);
+
+    // What the row gives for a project: its values back in env, then protected again.
+    const spans = spansOf(row.cells[2]);
+    for (const span of [PROTECT, UNPROTECT, PROJECT_CONFIG, 'env']) expect(spans, `${PAGE}:${row.line}, what resolves it`).toContain(span);
+    expect(row.cells[2].indexOf(UNPROTECT), 'mcp-unprotect is named for the project entry, after the home one').toBeGreaterThan(row.cells[2].indexOf(PROJECT_CONFIG));
+    expect(inProject.cli('mcp-unprotect').status).toBe(0);
+    expect(Object.keys(inProject.entry().env ?? {}), 'mcp-unprotect puts the values back in env').toEqual([SECRET_NAME]);
+    if (again) inProject.edit(change);
+    expect(inProject.cli('protect-mcp').status).toBe(0);
+    expect(inProject.start().status).toBe(0);
+    expect(inProject.started(), 'the server starts once it is protected again').toBe(true);
+    expect(inHome.valuePrinted() || inProject.valuePrinted()).toBe(false);
+  };
+
+  /** The entry's args after the \`--\` that ends the wrapper's own. */
+  const afterDashes = (entry: Entry): number => entry.args.indexOf('--') + 1;
+
+  it('a changed command: protect-mcp binds it again in a home config and not in a .mcp.json, where the row gives mcp-unprotect first', () => {
+    heldToARun((entry) => {
+      // Protected: after the wrapper's own args. Restored: the entry's own args.
+      entry.args.push('--verbose');
+    }, 'The command or arguments in the config entry for', true);
+  }, 120_000);
+
+  it('an entry whose binding id was taken out, or is another: the rows say the same of a home config and a .mcp.json', () => {
+    heldToARun((entry) => {
+      entry.args.splice(entry.args.indexOf('--binding'), 2);
+    }, 'is not bound to its stored secrets', false);
+    heldToARun((entry) => {
+      const at = entry.args.indexOf('--binding') + 1;
+      entry.args[at] = [...entry.args[at]].reverse().join('');
+    }, 'does not match the one stored for its secrets', false);
+  }, 240_000);
+
+  it('a command that cannot be started: the row gives PATH and mcp-unprotect, and limits protect-mcp on an edited entry to a home config', () => {
+    const missing = ['no-such-server', crypto.randomBytes(4).toString('hex')].join('-');
+    const byFullPath = (entry: Entry): void => {
+      if (entry.command === WRAPPER) entry.args[afterDashes(entry)] = process.execPath;
+      else entry.command = process.execPath;
+    };
+
+    const inHome = protectedProject({ scope: 'home', command: missing });
+    const line = refusedLine(inHome);
+    expect(line).toContain(`Failed to start ${missing}: `);
+    const row = rowHolding(line);
+    const spans = spansOf(row.cells[2]);
+    for (const span of [PROTECT, UNPROTECT, PROJECT_CONFIG, 'PATH']) expect(spans, `${PAGE}:${row.line}, what resolves it`).toContain(span);
+    expect(row.cells[2], `${PAGE}:${row.line} says where protect-mcp binds an edited entry again`).toContain(HOME_CONFIG);
+    expect(row.cells[2].indexOf(UNPROTECT), 'mcp-unprotect comes before protect-mcp').toBeLessThan(row.cells[2].indexOf(PROTECT));
+
+    // The full path written in the protected entry: a changed command, bound again in a home config.
+    inHome.edit(byFullPath);
+    const changed = rowHolding(refusedLine(inHome));
+    expect(changed.spans[0]).toContain('The command or arguments in the config entry for');
+    expect(spans, 'the row names the row of a changed command').toContain('The command or arguments');
+    expect(inHome.cli('protect-mcp').status).toBe(0);
+    expect(inHome.start().status).toBe(0);
+    expect(inHome.started()).toBe(true);
+
+    // In a .mcp.json protect-mcp leaves that entry, and the row's own steps start the server.
+    const inProject = protectedProject({ command: missing });
+    expect(rowHolding(refusedLine(inProject)).line).toBe(row.line);
+    inProject.edit(byFullPath);
+    expect(inProject.cli('protect-mcp').out).toContain(`? ${SERVER}: not bound: `);
+    expect(rowHolding(refusedLine(inProject)).line).toBe(changed.line);
+    expect(inProject.cli('mcp-unprotect').status).toBe(0);
+    expect(inProject.entry().command, 'mcp-unprotect restores the original command').toBe(missing);
+    inProject.edit(byFullPath);
+    expect(inProject.cli('protect-mcp').status).toBe(0);
+    expect(inProject.start().status).toBe(0);
+    expect(inProject.started()).toBe(true);
+    expect(inHome.valuePrinted() || inProject.valuePrinted()).toBe(false);
+  }, 120_000);
+
+  it('no binding in the store read: the row gives backend set, and mcp-unprotect before protect-mcp, which alone does not bring the secrets back', () => {
+    const box = protectedProject({ scope: 'home' });
+    fs.rmSync(box.storeFile);
+    const line = refusedLine(box);
+    expect(line).toContain('is stored in the local backend');
+    const row = rowHolding(line);
+    const spans = spansOf(row.cells[2]);
+    const backendSet = 'npx secretless-ai backend set <name>';
+    for (const span of ['npx secretless-ai mcp-status', 'Backend:', backendSet, UNPROTECT, PROTECT]) {
+      expect(spans, `${PAGE}:${row.line}, what resolves it`).toContain(span);
+    }
+    expect(row.cells[2].indexOf(UNPROTECT), 'mcp-unprotect comes before protect-mcp').toBeLessThan(row.cells[2].indexOf(PROTECT));
+    expect(row.cells[2]).toContain('`protect-mcp` alone does not bring the secrets back');
+
+    // The backend the wrapper read is on the line of mcp-status the row names, and backend set selects one.
+    expect(box.cli('mcp-status').out).toContain('Backend: local');
+    const set = box.cli('backend', 'set', 'local');
+    expect(set.status, set.out + set.err).toBe(0);
+    expect(JSON.parse(fs.readFileSync(box.backendConfig, 'utf-8')).backend).toBe('local');
+
+    // protect-mcp alone: the server still does not start, and the line is another row of the page.
+    expect(box.cli('protect-mcp').status).toBe(0);
+    const still = rowHolding(refusedLine(box));
+    expect(still.spans[0]).toContain('No secrets are stored for');
+    expect(spansOf(still.cells[2])).toEqual(expect.arrayContaining([UNPROTECT, PROTECT]));
+
+    // The row's two commands, in its order.
+    expect(box.cli('mcp-unprotect').status).toBe(0);
+    expect(box.cli('protect-mcp').status).toBe(0);
+    expect(box.start().status).toBe(0);
+    expect(box.started(), 'the server starts once its config is restored and protected again').toBe(true);
+    expect(box.valuePrinted()).toBe(false);
+  }, 120_000);
 });
