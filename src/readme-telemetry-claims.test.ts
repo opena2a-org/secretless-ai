@@ -6,6 +6,7 @@ import * as http from 'http';
 import * as os from 'os';
 import * as path from 'path';
 import type { AddressInfo } from 'net';
+import { startListening } from './broker/start-listening.test-support';
 
 /**
  * The README's Telemetry section, held against the built CLI.
@@ -294,7 +295,7 @@ async function run(args: string[], set: Record<string, string> = {}): Promise<Ru
       res.writeHead(204).end();
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await startListening(server);
   const port = (server.address() as AddressInfo).port;
 
   const scratch = tmp('readme-telemetry-');

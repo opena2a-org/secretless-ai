@@ -37,6 +37,7 @@ import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
 import { VERBS } from './argv';
+import { startListening } from './broker/start-listening.test-support';
 
 const ROOT = path.resolve(__dirname, '..');
 const CLI_PATH = path.join(ROOT, 'dist', 'cli.js');
@@ -389,7 +390,7 @@ const NOT_COVERED: Record<string, string> = {
 
 beforeAll(async () => {
   vaultStandIn = net.createServer(answerAsVault);
-  await new Promise<void>((resolve) => { vaultStandIn.listen(0, '127.0.0.1', resolve); });
+  await startListening(vaultStandIn);
   vaultEnv = {
     VAULT_ADDR: `http://127.0.0.1:${(vaultStandIn.address() as net.AddressInfo).port}`,
     VAULT_TOKEN: ['stand', 'in'].join('-'),

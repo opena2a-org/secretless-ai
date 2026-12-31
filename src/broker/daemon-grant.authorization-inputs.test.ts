@@ -49,6 +49,7 @@ import * as path from 'path';
 import { startDaemon, type DaemonOptions } from './daemon';
 import type { BrokerServer } from './server';
 import type { Atx } from '@opena2a/atx-verify' with { 'resolution-mode': 'import' };
+import { startListening } from './start-listening.test-support';
 
 /**
  * daemon.ts, server.ts, audit.ts and policy.ts fix their default paths under
@@ -173,7 +174,7 @@ async function listen(handler: Handler): Promise<{ server: http.Server; origin: 
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => handler(req, Buffer.concat(chunks).toString('utf-8'), res));
   });
-  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  await startListening(server);
   const { port } = server.address() as { port: number };
   return { server, origin: `http://127.0.0.1:${port}`, port };
 }

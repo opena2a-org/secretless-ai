@@ -10,6 +10,7 @@ import type { CredentialResolver } from './resolver';
 import type { GrantResolver } from './grant-resolver';
 import type { AuditEntry, PolicyConstraints, PolicyRule } from './types';
 import { armChannelSpies, type ChannelSpies } from './audit-record.test-support';
+import { startListening } from './start-listening.test-support';
 
 /**
  * Every record the broker server writes carries a code from AUDIT_REASONS. No AIM URL or status
@@ -140,7 +141,7 @@ async function startAim(answer: (url: string) => { status: number; body?: unknow
     res.writeHead(status, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(body ?? {}));
   });
-  await new Promise<void>((resolve) => aim.listen(0, '127.0.0.1', resolve));
+  await startListening(aim);
   closers.push(() => new Promise<void>((resolve) => aim.close(() => resolve())));
   return `http://127.0.0.1:${(aim.address() as net.AddressInfo).port}`;
 }
@@ -148,7 +149,7 @@ async function startAim(answer: (url: string) => { status: number; body?: unknow
 /** A loopback port nothing listens on. */
 async function closedPort(): Promise<number> {
   const probe = net.createServer();
-  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+  await startListening(probe);
   const { port } = probe.address() as net.AddressInfo;
   await new Promise<void>((resolve) => probe.close(() => resolve()));
   return port;

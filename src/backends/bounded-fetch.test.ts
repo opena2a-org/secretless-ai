@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as http from 'http';
 import type { AddressInfo } from 'net';
 import { boundedFetch, describeRequest } from './bounded-fetch';
+import { startListening } from '../broker/start-listening.test-support';
 
 /**
  * A real HTTP server on loopback, so the bound is measured against Node's own
@@ -28,7 +29,7 @@ beforeEach(async () => {
     }
     // silent: never answers
   });
-  await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+  await startListening(server);
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 

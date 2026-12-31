@@ -7,6 +7,7 @@ import * as path from 'path';
 import { CHECK_AGENT_DID, runCheck } from './check';
 import { closeServer, listen, sendJson, type LocalServer } from './try';
 import { EXIT_USAGE } from '../argv';
+import { startListening } from './start-listening.test-support';
 
 /**
  * `broker check` against stand-ins on loopback: a token endpoint that answers as each case
@@ -51,15 +52,11 @@ afterEach(async () => {
 });
 
 /** A port on 127.0.0.1 that nothing listens on. */
-function closedPort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = net.createServer();
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', () => {
-      const { port } = probe.address() as net.AddressInfo;
-      probe.close(() => resolve(port));
-    });
-  });
+async function closedPort(): Promise<number> {
+  const probe = net.createServer();
+  const { port } = await startListening(probe);
+  await new Promise<void>((resolve) => { probe.close(() => resolve()); });
+  return port;
 }
 
 /** The claims of a compact JWS. */

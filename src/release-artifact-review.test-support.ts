@@ -5,6 +5,7 @@ import * as net from "net";
 import * as path from "path";
 import { pathToFileURL } from "url";
 import * as zlib from "zlib";
+import { startListening } from "./broker/start-listening.test-support";
 
 /**
  * Fixtures and runners shared by the tests of
@@ -223,15 +224,11 @@ export function notMeasuredReason(
 }
 
 /** A local port nothing listens on: bound, read and closed again. */
-export function closedPort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const { port } = server.address() as net.AddressInfo;
-      server.close(() => resolve(port));
-    });
-  });
+export async function closedPort(): Promise<number> {
+  const server = net.createServer();
+  const { port } = await startListening(server);
+  await new Promise<void>((resolve) => { server.close(() => resolve()); });
+  return port;
 }
 
 /**

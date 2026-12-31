@@ -2,9 +2,9 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { execFileSync, spawn, spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as net from 'net';
-import type { AddressInfo } from 'net';
 import * as path from 'path';
 import * as os from 'os';
+import { startListening } from './broker/start-listening.test-support';
 
 /**
  * Integration tests for the CLI dispatcher. Spawns the built entry point
@@ -43,7 +43,7 @@ function runCli(args: string[], opts: { cwd?: string; env?: NodeJS.ProcessEnv } 
  */
 interface EmptyVaultStub { addr: string; requests: () => number; close: () => Promise<void> }
 
-function startEmptyVaultStub(): Promise<EmptyVaultStub> {
+async function startEmptyVaultStub(): Promise<EmptyVaultStub> {
   let count = 0;
   const body = '{"errors":[]}';
   const server = net.createServer((socket) => {
@@ -65,16 +65,12 @@ function startEmptyVaultStub(): Promise<EmptyVaultStub> {
       );
     });
   });
-  return new Promise((resolve) => {
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address() as AddressInfo;
-      resolve({
-        addr: `http://127.0.0.1:${port}`,
-        requests: () => count,
-        close: () => new Promise((done) => server.close(() => done())),
-      });
-    });
-  });
+  const { port } = await startListening(server);
+  return {
+    addr: `http://127.0.0.1:${port}`,
+    requests: () => count,
+    close: () => new Promise((done) => server.close(() => done())),
+  };
 }
 
 /** A name the keychain controls record in the key index, so a read needs the OS CLI. */

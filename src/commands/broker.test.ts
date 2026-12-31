@@ -8,6 +8,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { AIM_UNREACHABLE_NOTE, formatAimStatus, proxyRow, routeRows, runBroker } from './broker';
 import { socketPathMaxBytes } from '../broker/daemon';
+import { startListening } from '../broker/start-listening.test-support';
 
 describe('formatAimStatus', () => {
   it('reports "not configured" when aimConfigured is false', () => {
@@ -35,15 +36,11 @@ describe('broker start --grant-file (built CLI)', () => {
   let home: string;
 
   /** A port nothing is listening on, for the broker's HTTP listener. */
-  function freePort(): Promise<number> {
-    return new Promise((resolve, reject) => {
-      const probe = net.createServer();
-      probe.once('error', reject);
-      probe.listen(0, '127.0.0.1', () => {
-        const { port } = probe.address() as net.AddressInfo;
-        probe.close(() => resolve(port));
-      });
-    });
+  async function freePort(): Promise<number> {
+    const probe = net.createServer();
+    const { port } = await startListening(probe);
+    await new Promise<void>((resolve) => { probe.close(() => resolve()); });
+    return port;
   }
 
   function post(
@@ -443,15 +440,11 @@ describe('broker start serves POST /resolve only when it loads a policy file (bu
     return { ...process.env, HOME: home, OPENA2A_TELEMETRY: 'off', NO_COLOR: '1', ...extra };
   }
 
-  function freePort(): Promise<number> {
-    return new Promise((resolve, reject) => {
-      const probe = net.createServer();
-      probe.once('error', reject);
-      probe.listen(0, '127.0.0.1', () => {
-        const { port } = probe.address() as net.AddressInfo;
-        probe.close(() => resolve(port));
-      });
-    });
+  async function freePort(): Promise<number> {
+    const probe = net.createServer();
+    const { port } = await startListening(probe);
+    await new Promise<void>((resolve) => { probe.close(() => resolve()); });
+    return port;
   }
 
   async function stop(child: ReturnType<typeof spawn>): Promise<void> {

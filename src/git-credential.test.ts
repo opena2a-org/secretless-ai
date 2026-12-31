@@ -26,6 +26,7 @@ import {
   type GitRunner,
 } from './git-credential';
 import { runGitCredential, type GitCredentialDeps } from './commands/git-credential';
+import { startListening } from './broker/start-listening.test-support';
 
 const TOKEN = 'ghp_FAKEhelperTokenValue0123456789abcdefAB';
 const CLI_PATH = path.resolve(__dirname, '..', 'dist', 'cli.js');
@@ -368,7 +369,7 @@ describe('git reads the stored token through the installed helper', () => {
       res.statusCode = 404;
       res.end('{"errors":[]}');
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    await startListening(server);
     vaultAddr = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
   afterEach(async () => {

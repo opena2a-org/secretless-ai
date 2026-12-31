@@ -40,6 +40,7 @@ import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
 import { VERBS } from './argv';
+import { startListening } from './broker/start-listening.test-support';
 
 const ROOT = path.resolve(__dirname, '..');
 const CLI_PATH = path.join(ROOT, 'dist', 'cli.js');
@@ -183,15 +184,11 @@ async function until(done: () => boolean, describeState: () => string): Promise<
   }
 }
 
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address() as net.AddressInfo;
-      server.close(() => resolve(port));
-    });
-  });
+async function freePort(): Promise<number> {
+  const server = net.createServer();
+  const { port } = await startListening(server);
+  await new Promise<void>((resolve) => { server.close(() => resolve()); });
+  return port;
 }
 
 let box: Sandbox;
@@ -373,7 +370,7 @@ beforeAll(async () => {
     res.writeHead(req.url === '/v1/sys/health' ? 200 : 404, { 'content-type': 'application/json' });
     res.end('{}');
   });
-  await new Promise<void>((resolve) => { vaultStandIn.listen(0, '127.0.0.1', resolve); });
+  await startListening(vaultStandIn);
   vaultEnv = {
     VAULT_ADDR: `http://127.0.0.1:${(vaultStandIn.address() as net.AddressInfo).port}`,
     VAULT_TOKEN: ['stand', 'in'].join('-'),

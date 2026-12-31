@@ -117,6 +117,7 @@ function typeAtHiddenPrompts(): () => void {
 import { runMcpStatus, runProtectMcp } from './commands/mcp';
 import { runImport, runSetupCommand } from './commands/env-run';
 import { CREDENTIAL_PATTERNS } from './patterns';
+import { startListening } from './broker/start-listening.test-support';
 
 fixture.wrapperPath = path.join(REPO_ROOT, 'dist', 'mcp-wrapper.js');
 
@@ -303,15 +304,11 @@ function writeClaudeDesktopConfig(home: string): void {
   fs.writeFileSync(path.join(dir, 'claude_desktop_config.json'), JSON.stringify(config, null, 2));
 }
 
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.once('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address() as net.AddressInfo;
-      srv.close(() => resolve(port));
-    });
-  });
+async function freePort(): Promise<number> {
+  const srv = net.createServer();
+  const { port } = await startListening(srv);
+  await new Promise<void>((resolve) => { srv.close(() => resolve()); });
+  return port;
 }
 
 /** Start the built CLI and resolve with what it printed once `marker` is on stdout. */

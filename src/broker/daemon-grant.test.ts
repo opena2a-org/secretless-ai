@@ -20,6 +20,7 @@ import { startDaemon, type DaemonOptions } from './daemon';
 import type { BrokerServer } from './server';
 import { HttpsTokenExchangeTransport, TokenExchangeRefusedError } from './cpi/http-transport';
 import type { Atx } from '@opena2a/atx-verify' with { 'resolution-mode': 'import' };
+import { startListening } from './start-listening.test-support';
 
 // @opena2a/atx-verify is ESM-only and this file compiles as CommonJS, so its values load
 // through require(esm), as in aap-conformance.test.ts.
@@ -85,7 +86,7 @@ async function listen(handler: Handler): Promise<{ server: http.Server; origin: 
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => handler(req, Buffer.concat(chunks).toString('utf-8'), res));
   });
-  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  await startListening(server);
   const { port } = server.address() as { port: number };
   return { server, origin: `http://127.0.0.1:${port}` };
 }
@@ -138,7 +139,7 @@ function brokerRequest(
 /** A loopback port nothing listens on. */
 async function closedPort(): Promise<number> {
   const probe = net.createServer();
-  await new Promise<void>((resolve) => { probe.listen(0, '127.0.0.1', resolve); });
+  await startListening(probe);
   const { port } = probe.address() as net.AddressInfo;
   await new Promise<void>((resolve) => { probe.close(() => resolve()); });
   return port;
