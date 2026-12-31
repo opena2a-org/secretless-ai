@@ -552,7 +552,7 @@ secretless-ai status
   Advisory only: instructions for Claude Code, which nothing enforces (4 observations need attention)
 ```
 
-Without the hook, Claude Code is only asked not to read credential files. Put it back:
+Only the guard script is gone: the `PreToolUse` entry in `.claude/settings.json` still names it, and there is no file for it to run. The deny patterns were not touched. All 147 were still in `.claude/settings.json`, where Claude Code applies them itself, and `status --json` gave `"denyRuleCount": 147`. The verdict's `which nothing enforces` is about the instruction file: `status` does not count deny patterns that have no guard script beside them. Put the script back:
 
 ```bash
 secretless-ai init
