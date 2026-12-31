@@ -1,6 +1,6 @@
 # Commands
 
-The scan command, MCP server protection, the listing of skills and instruction files, the flags for triaging findings, exit codes, what a command started by `run --only` finds in its environment, the flags of the other commands, and running Secretless through `opena2a-cli`. Commands for stored secrets are in [Store and use secrets](managing-secrets.md).
+The scan command, MCP server protection, what `status` prints for a project, the listing of skills and instruction files, the flags for triaging findings, exit codes, what a command started by `run --only` finds in its environment, the flags of the other commands, and running Secretless through `opena2a-cli`. Commands for stored secrets are in [Store and use secrets](managing-secrets.md).
 
 ## Scan for hardcoded credentials
 
@@ -266,6 +266,146 @@ In the table, `<client>` and `<server>` are the names in the entry's args and `<
 | `Failed to start <program>: <reason>` | Every check passed and the secrets were read, and the server's own command could not be started, as with `ENOENT` when the program is not on the client's `PATH`. | Install the program, or put its directory on the `PATH` the client starts with. To name it by its full path instead, run `npx secretless-ai mcp-unprotect`, which restores the original config, change the command there, and run `npx secretless-ai protect-mcp`. A change made in the protected entry is a changed command, as in the row for `The command or arguments`: `protect-mcp` binds it again in a config in your home directory, and not in a project's `.mcp.json`. |
 
 Two things are not a refusal. `secretless-mcp --help` and `secretless-mcp --version` print the usage and the wrapper's version, start no server and exit 0. A flag the wrapper does not know is ignored with `Warning: ignoring unknown flag --bogus.`, and the server starts.
+
+## Project protection status
+
+`npx secretless-ai status` says what stands between an AI tool and the credential files of the current project. It prints observations, each marked `✓` or `⚠`, and then one line with the verdict. A `⚠` row names the command to run after `→`. `status` exits 0 whatever the verdict: a script reads `summary.verdict` in `npx secretless-ai status --json`. It exits 1 when the project directory is missing or cannot be opened, and when the config names a backend this version does not support.
+
+In a project holding a `.claude/` directory, after `npx secretless-ai init`, with the backend set to `local`:
+
+```
+  ── Observations ────────────────────────────────────────────
+  ✓ Claude Code hook installed (.claude/settings.json — 147 deny patterns)
+  ✓ Output check hook installed (PostToolUse)
+  ✓ Stop hook installed (transcript redaction)
+  ✓ Prompt check installed (a credential in a prompt is refused before it is sent)
+  ✓ Tool instructions: Claude Code (advisory, not enforced)
+  ✓ No credentials detected in scanned files
+  ⚠ Transcript watcher not running                                                  → secretless-ai watch install
+  ⚠ Broker daemon not installed                                                     → secretless-ai install
+
+  ── Verdict ─────────────────────────────────────────────────
+  Protected (2 observations need attention)
+```
+
+In a project holding a `.cursor/` directory, after the same command, the last line is:
+
+```
+  Advisory only: instructions for Cursor, which nothing enforces (6 observations need attention)
+```
+
+In the tables below, `<n>` is a count. When it is 1 the noun after it is singular, as in `1 exposed secret not yet rotated`.
+
+### The verdict
+
+| Verdict | What it means, and what to run |
+|---|---|
+| `Protected` | Claude Code applies a guard hook or deny patterns in this project. A settings file runs the guard script, or the script is on disk and `.claude/settings.json` holds deny patterns, or `~/.claude/settings.json` holds a Secretless setup that reaches the project. It covers Claude Code only. A guard script that was edited still counts and has a `⚠` row of its own, so read those too. Nothing to run for the verdict itself. |
+| `Protected by user-level settings in ~/.claude/settings.json` | The same, and the project has no setup of its own: the protection comes from the settings file in your home directory, so it does not reach a teammate who clones the project. `npx secretless-ai init` in the project gives it its own setup. |
+| `Advisory only: instructions for <tools>, which nothing enforces` | Only instruction files were found. The tools named are asked not to read credential files, and nothing stops one that does. For a tool other than Claude Code this is as far as `init` goes. If you use Claude Code here, `mkdir -p .claude` and then `npx secretless-ai init` adds the hook and deny patterns, and the verdict becomes `Protected`. |
+| `Ignore file only: .aiderignore for <tools>, which no hook enforces` | Aider is given a list of paths to leave out. Aider reads the list itself, no hook enforces it, and Secretless does not check that Aider applies it. If you use Claude Code here too, `mkdir -p .claude` and then `npx secretless-ai init` makes the verdict `Protected`. |
+| ``Not enforced: the guard script is on disk and no settings file runs it. Run `secretless-ai init` to wire it`` | `.claude/hooks/secretless-guard.sh` is there, but Claude Code never runs it, `.claude/settings.json` holds no deny pattern, and no instruction or ignore file was found. Nothing guards the credential files. `npx secretless-ai init` adds the settings that run the script. |
+| ``Not protected. Run `secretless-ai init` to install hooks.`` | Nothing Secretless sets up was found: no guard script, instruction file or ignore file, and no user-level settings that cover the project. Deny patterns in `.claude/settings.json` without the guard script are not counted. `npx secretless-ai init` sets up Claude Code, and any other tool it finds. |
+| ``Not protected. Run `secretless-ai init` to configure <tools>. Hooks are installed for Claude Code only.`` | The same, in a project where the tools named were found and Claude Code was not. `npx secretless-ai init` writes the instruction or ignore file for each, and the verdict becomes `Advisory only` or `Ignore file only`. |
+| ``Not protected. Fix the JSON in .claude/settings.json, then run `secretless-ai init`.`` | The project's settings file is not a JSON object, so what it applies is not known, and nothing else found is counted. Correct the file first, because `init` does not change one it cannot read, and then run `npx secretless-ai init`. |
+
+What can follow the verdict on the same line:
+
+| Ending | What it means, and what to run |
+|---|---|
+| `— Clean` | After `Protected`: no observation is marked `⚠`. Nothing to run. |
+| `(<n> observations need attention)` | That many rows are marked `⚠`. They do not change the verdict before them. Run the command each row names, then `npx secretless-ai status` again. |
+| `(<n> unblocked credentials need review)` | The project's files hold that many credentials. This takes the place of the count of `⚠` rows, so there can be more rows to read. `npx secretless-ai scan` names each file and line. |
+
+`npx secretless-ai status --json` has the same answer in two fields:
+
+| Field | What it means, and what to run |
+|---|---|
+| `"verdict": "protected-clean"` | In `summary`: the text output reads `Protected — Clean`, with no row marked `⚠`. Nothing to run. |
+| `"verdict": "protected-warnings"` | In `summary`: something is set up, and at least one row is marked `⚠`. The text output reads `Protected`, `Ignore file only` or `Not enforced`, so read `enforcement` with it. `npx secretless-ai status` lists the rows. |
+| `"verdict": "not-protected"` | In `summary`: the text output reads `Not protected` or `Advisory only`. `npx secretless-ai init` sets the project up; one set up through instruction files alone stays here. |
+| `"enforcement": "hook"` | Claude Code applies the guard hook or deny patterns: the text output reads `Protected`. Nothing to run. |
+| `"enforcement": "ignore-file"` | An ignore file is the strongest thing in place: the text output reads `Ignore file only`. Nothing to run for Aider, which has no hook. |
+| `"enforcement": "advisory"` | Instruction files are the strongest thing in place: the text output reads `Advisory only`. Nothing to run for a tool other than Claude Code. |
+| `"enforcement": "none"` | Nothing is enforced: the text output reads `Not protected` or `Not enforced`. Run `npx secretless-ai init`. |
+
+### The Claude Code rows
+
+These rows say what Claude Code runs in this project. In a project set up for another tool only, they describe what is not there for Claude Code, not a fault in that tool's setup, and the command after `→` then starts with `mkdir -p .claude`. Where a script lives in your home directory, the command is `npx secretless-ai init ~`.
+
+| Row | What it means, and what to run |
+|---|---|
+| `✓ Claude Code hook installed (.claude/settings.json)`, `✓ Claude Code hook installed (.claude/settings.json — <n> deny patterns)` | The project's settings run the guard script, and the script is the one this version writes. The count is of the deny patterns in that file. Nothing to run. |
+| `✓ Claude Code hook installed at user level (~/.claude/settings.json)`, `✓ Claude Code hook installed at user level (~/.claude/settings.json — <n> deny patterns)` | The settings in your home directory run a guard script that exists when Claude Code runs in this project, and it is the one this version writes. Nothing to run. |
+| `✓ User-level deny patterns apply (~/.claude/settings.json — <n> deny patterns)` | The deny patterns in your home directory's settings apply in every project, this one included. The guard script those settings name does not run here. Nothing to run. |
+| `⚠ Claude Code hook not installed` | No settings file runs the guard script here, and the script is not in the project. Run `npx secretless-ai init`. |
+| `⚠ Claude Code hook not installed in this project (~/.claude/settings.json expects it here)` | The settings in your home directory run a guard script from each project's own `.claude/hooks/`, and this project has none. Run `npx secretless-ai init` in the project. |
+| `⚠ Claude Code guard script not run: .claude/settings.json does not run it`, `⚠ Claude Code guard script not run: .claude/settings.json does not run it; <n> deny patterns apply` | The script is on disk and Claude Code never calls it. Deny patterns, where the row counts them, still apply. `npx secretless-ai init` adds the entry that runs it. |
+| `⚠ Claude Code guard script differs from the one secretless-ai <version> writes: <file>` | The script Claude Code runs was edited, or another version wrote it, so it may allow what this version refuses. `npx secretless-ai init` writes it again and keeps a copy of the old one; for a script in your home directory it is `npx secretless-ai init ~`. |
+| `⚠ Claude Code guard script could not be compared: <reason>` | Whether the script is the one this version writes is not known, for the reason given, such as a `.secretless-rules.yaml` that cannot be loaded. Resolve what the reason names, then run `npx secretless-ai init`, or `npx secretless-ai init ~` for a script in your home directory. |
+| `⚠ .claude/settings.json does not parse — deny patterns and hook wiring cannot be read` | The project's settings file is not a JSON object, so the verdict is `Not protected`. The command in the row prints where the JSON breaks. Correct it, then run `npx secretless-ai init`. |
+| `⚠ .claude/settings.json repeats "<key>", so only the last copy is in effect — the deny patterns cannot be read as configured` | A key is in the file twice, and Claude Code keeps the last one, so deny patterns in the first are lost. Merge the two by hand, then run `npx secretless-ai status` again. |
+| `⚠ .claude/settings.json keys could not be checked for collisions: <reason> — the deny patterns cannot be read as configured` | The check for a repeated key did not run, for the reason given, so the deny patterns are not counted. Resolve what the reason names, then run `npx secretless-ai status` again. |
+| `⚠ ~/.claude/settings.json does not parse — user-level deny patterns and hooks cannot be read` | The settings file in your home directory is not a JSON object, so nothing in it counts for this project. The command in the row prints where the JSON breaks. Correct it, then run `npx secretless-ai status` again. |
+| `⚠ ~/.claude/settings.json repeats "<key>", so only the last copy is in effect — the user-level deny patterns cannot be read as configured` | A key is in your home directory's settings twice, and only the last one is in effect. Merge the two by hand, then run `npx secretless-ai status` again. |
+| `⚠ ~/.claude/settings.json keys could not be checked for collisions: <reason> — the user-level deny patterns cannot be read as configured` | The check for a repeated key did not run on your home directory's settings, for the reason given. Resolve what the reason names, then run `npx secretless-ai status` again. |
+| `✓ Output check hook installed (PostToolUse)`, `✓ Output check hook installed at user level (~/.claude/settings.json, PostToolUse)` | After each command Claude Code runs, a script looks for credentials in what it printed and warns about them. It is the one this version writes. Nothing to run. |
+| `⚠ Output check hook not installed` | No settings file runs that script here, so a credential a command prints is not pointed out. Run `npx secretless-ai init`. |
+| `⚠ Output check hook differs from the one secretless-ai <version> writes (its credential patterns may be out of date): <file>` | The script was edited, or another version wrote it, and it may miss credentials this version knows. `npx secretless-ai init` writes it again; for a script in your home directory it is `npx secretless-ai init ~`. |
+| `⚠ Output check hook could not be compared: <reason>` | Whether the script is the one this version writes is not known, for the reason given. Resolve what the reason names, then run `npx secretless-ai init`, or `npx secretless-ai init ~` for a script in your home directory. |
+| `✓ Stop hook installed (transcript redaction)`, `✓ Stop hook installed at user level (~/.claude/settings.json, transcript redaction)` | When Claude Code finishes a response, credentials in the latest saved transcripts are redacted. Nothing to run. |
+| `⚠ Stop hook not installed (transcripts unredacted)` | No settings file runs that redaction, so a credential stays in a saved transcript until you run `clean` or the watcher redacts it. Run `npx secretless-ai init`. |
+| `⚠ Stop hook installed, target missing (transcripts unredacted)` | The hook names a copy of Secretless, or of Node.js, that is gone, so it redacts nothing. The path is on the line under the row. `npx secretless-ai init` writes the hook for the copy that runs then. |
+| `⚠ Stop hook installed at user level (~/.claude/settings.json), target missing (transcripts unredacted)` | The same, for the hook in your home directory's settings. Run `npx secretless-ai init ~`. |
+| `✓ Prompt check installed (a credential in a prompt is refused before it is sent)`, `✓ Prompt check installed at user level (~/.claude/settings.json, a credential in a prompt is refused before it is sent)` | Claude Code runs each prompt through a check, and one that holds a credential is not sent. Nothing to run. |
+| `⚠ Prompt check not installed (a credential in a prompt is sent, then redacted)`, `⚠ Prompt check not installed (a credential in a prompt is sent and is not redacted)` | No settings file runs that check, so a credential typed in a prompt is sent. The words in brackets say what happens to the saved transcript: the Stop hook or the watcher redacts it, or nothing does. Run `npx secretless-ai init`. |
+| `⚠ Prompt check installed, target missing (a credential in a prompt is sent, then redacted)`, `⚠ Prompt check installed, target missing (a credential in a prompt is sent and is not redacted)` | The check names a copy of Secretless, or of Node.js, that is gone, so it refuses nothing. The path is on the line under the row. `npx secretless-ai init` writes the check for the copy that runs then. |
+| `⚠ Prompt check installed at user level (~/.claude/settings.json), target missing (a credential in a prompt is sent, then redacted)`, `⚠ Prompt check installed at user level (~/.claude/settings.json), target missing (a credential in a prompt is sent and is not redacted)` | The same, for the check in your home directory's settings. Run `npx secretless-ai init ~`. |
+
+### The rows for other tools and the project's files
+
+| Row | What it means, and what to run |
+|---|---|
+| `✓ Tool instructions: <tools> (advisory, not enforced)` | The instruction file of each tool named carries the Secretless block. It is a request to the tool, and nothing checks that it is followed. Claude Code is listed here too, beside its hook. Nothing to run. |
+| `✓ Ignore file: <tools> (.aiderignore, no hook enforces it)` | `.aiderignore` carries the Secretless block, and Aider reads it to leave those paths out. Nothing to run. |
+| `✓ No credentials detected in scanned files` | The scan of the project found none in the files it reads. It does not read every file: [What a directory scan opens](scanning.md#what-a-directory-scan-opens) names them. Nothing to run. |
+| `⚠ <n> credentials detected in project files` | The project's files hold credentials an AI tool could read. `npx secretless-ai scan` names each file and line. |
+
+### The rows for the secret store
+
+| Row | What it means, and what to run |
+|---|---|
+| `⚠ backend: <name> (unsupported by <version>)`, `secret store not read: backend <name> is not supported by this version; every secret command refuses it` | `~/.secretless-ai/config.json` names a backend this version does not have. The second text is on the line under the row, and `status` exits 1. Install a version that has the backend, or run `npx secretless-ai backend set local` to use the encrypted file on this machine. |
+| `✓ GCP project <project> (named by <source>)`, `✓ GCP project <project> (from <source>)` | With the `gcp-sm` backend: the Google Cloud project secrets are read from, and what named it. `named by` is a `.secretless` file of the repository; `from` is a setting of this machine. Nothing to run. |
+| `⚠ GCP project not set — gcp-sm cannot resolve any name` | With the `gcp-sm` backend: no project is named anywhere, so no secret can be read. Add `gcp.projectId: <project-id>` to `.secretless`, then run `npx secretless-ai status` again. |
+| `⚠ <file> line <n>: <reason>` | With the `gcp-sm` backend: the `gcp.projectId` line of that `.secretless` file cannot be used, for the reason given, and no other project is used in its place. Correct the line, then run `npx secretless-ai status` again. |
+| `⚠ <file> could not be read, so the GCP project it may name is unknown (<reason>)` | With the `gcp-sm` backend: that `.secretless` file is there and could not be opened. Make it readable by your user, then run `npx secretless-ai status` again. |
+| `✓ Biometric session warm (expires <time>)` | With the OS keychain or 1Password: you confirmed it is you a short time ago, and the row says how long that lasts. Nothing to run. |
+| `⚠ Biometric session expired (last auth <time>)` | That time ran out, so the next command that reads a secret can ask you again. `npx secretless-ai warm` asks now. |
+| `⚠ Biometric session not initialized` | No such confirmation is on record. `npx secretless-ai warm` asks for one. |
+| `⚠ Exposed-secret records could not be read` | The file that records exposed secrets cannot be used, so whether one still needs a new value is not known. `npx secretless-ai secret list --needs-rotation` names the file and the reason. |
+| `⚠ <n> exposed secrets not yet rotated` | That many stored secrets were recorded as exposed and have not been given a new value since. `npx secretless-ai secret list --needs-rotation` names them. |
+
+### The rows for this machine
+
+These rows are the same in every project. The transcripts are the ones Claude Code saves in your home directory. `status` reads the three most recent only.
+
+| Row | What it means, and what to run |
+|---|---|
+| `✓ Transcript watcher running`, `✓ Transcript watcher running (watching <dirs>)` | A background process redacts credentials in saved transcripts as they are written, in the directories named. Nothing to run. |
+| `⚠ Transcript watcher not running` | No such process runs. The Stop hook, where it is installed, still redacts after each response. `npx secretless-ai watch install` starts the watcher. |
+| `✓ Transcripts clean (<n> files scanned)` | Every saved transcript was read, and none holds a credential. Nothing to run. |
+| `✓ No credentials in the <n> most recent transcripts (<n> found; the rest were not read)`, `✓ No credentials in the <n> recent transcripts that were read (<n> found; the rest were not read)` | The transcripts read hold no credential, and there are more that were not read. `npx secretless-ai clean --dry-run` reads them all and changes none. |
+| `✓ No credentials in the <n> recent transcripts that were read` | The transcripts read hold no credential, and another path could not be read, which has a row of its own. Nothing to run for this row. |
+| `⚠ <n> credentials in the <n> most recent transcripts`, `⚠ <n> credentials in the <n> recent transcripts that were read` | The transcripts read hold that many credentials. `npx secretless-ai clean` redacts them in every transcript. A redacted key was still exposed, so replace it at its provider. |
+| `⚠ <n> transcript paths were not read, so not known to be clean` | That many transcript files or directories could not be opened, or are symbolic links, which are not followed. `npx secretless-ai clean --dry-run` names each one and why. |
+| `⚠ <file>: <n> plaintext credential lines (lines <lines>)`, `⚠ <file>: <n> plaintext credential lines (lines <lines> and <n> more)` | A git credentials file in your home directory holds hosting tokens in plain text, on the lines given. `npx secretless-ai doctor` prints how to check it and how to move each token. |
+| `⚠ <file>: <n> plaintext passwords (lines <lines>)`, `⚠ <file>: <n> plaintext passwords (lines <lines> and <n> more)` | The same for a `.netrc` file, which holds a password on each line given. `npx secretless-ai doctor` prints the steps. |
+| `⚠ <file>: not read (<reason>)` | One of those files is there and could not be read, so whether it holds a credential is not known. `npx secretless-ai doctor` prints how to look at it. |
+| `⚠ <setting>=store: git saves credentials in plaintext`, `⚠ <setting>=store in <file>: git saves credentials in plaintext` | A git setting makes git write each credential it uses to a plain text file. `npx secretless-ai doctor` prints how to remove the setting. |
+| `✓ Broker running (PID <pid>, <time>)` | The broker, which hands secrets to programs by policy, is running, and the row says for how long. Nothing to run. |
+| `⚠ Broker daemon not running` | The broker is installed to start at login on this Mac and is not running now. Run `npx secretless-ai broker start`. |
+| `⚠ Broker daemon not installed` | The broker is not running and is not set to start at login. It is optional, and the verdict before the count does not depend on it. `npx secretless-ai install` sets it up on macOS; on another system `npx secretless-ai broker start` starts it. |
 
 ## Skills and instruction files
 
