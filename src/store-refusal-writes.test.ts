@@ -20,10 +20,11 @@
 // (AES-256-GCM), so every read of it is refused, and a write reads it first.
 //
 // Each command is run twice from the same state, first over the store as it
-// is. That run has to exit 0, change the store and, where the command says
-// what it did, be recognised by `successClaims`. Without it, a command line
-// that never reached the store, or a wording the patterns do not know, would
-// pass every case.
+// is. That run has to exit 0, change the store and say so in a line
+// `successClaims` recognises. Without it, a command line that never reached
+// the store, or a wording the patterns do not know, would pass every case.
+// CLAIM_LINES holds the patterns to every such line of these commands, the
+// ones a run here does not reach as well.
 //
 // An expected failure (`it.fails`) is a command that exits 0 over a store that
 // refused it. Its comment names the line that decides the code. When the
@@ -68,15 +69,28 @@ const SAYS_REFUSED = /store could not be (?:decrypted|read)/i;
 
 const DONE = 'stored|set|imported|replaced|created|updated|copied|migrated|encrypted|removed|deleted|purged|rotated';
 const NAMED = NAMES.join('|');
+/** `client/server`: what `protect-mcp` and `mcp-unprotect` name where they say what they stored or deleted. */
+const PAIRS = ['cursor/demo', 'cursor/added'];
+const NAMED_OR_PAIR = [...NAMES, ...PAIRS].join('|');
 const SAYS_DONE = [
-  // `Stored: NAME`, `created  NAME`, `NAME (encrypted)`.
-  new RegExp(`\\b(?:${DONE})\\b.*\\b(?:${NAMED})\\b`, 'i'),
+  // `Stored: NAME`, `created  NAME`, `Deleted from the store: client/server`.
+  new RegExp(`\\b(?:${DONE})\\b.*\\b(?:${NAMED_OR_PAIR})\\b`, 'i'),
+  // `NAME (encrypted)`. Not a pair: the line that says a pair was left in the
+  // store begins with the pair, and may quote the store's own message, which
+  // cites `backend set`.
   new RegExp(`\\b(?:${NAMED})\\b.*\\b(?:${DONE})\\b`, 'i'),
-  // `+ NAME`, a row of a list of what was stored.
-  new RegExp(`^\\s*\\+\\s+(?:${NAMED})\\b`),
-  // A count above 0: `Imported 2 secret(s)`, `Migrated: 1`, `.env: 2 imported`.
+  // `+ NAME`, `+ client/server`: a row of a list of what was stored.
+  new RegExp(`^\\s*\\+\\s+(?:${NAMED_OR_PAIR})\\b`),
+  // A count above 0: `Imported 2 secret(s)`, `Migrated: 1`, `.env: 2 imported`,
+  // `Deleted from the store: client/server (1 name(s); …)`.
   new RegExp(`\\b(?:${DONE}|total)\\b:?\\s+[1-9]`, 'i'),
   new RegExp(`\\b[1-9]\\d*\\b.*\\b(?:${DONE})\\b`, 'i'),
+  new RegExp(`\\b(?:${DONE})\\b.*\\b[1-9]\\d*\\b`, 'i'),
+  // Neither a name nor a count: `the imported values`, `the stored secrets`,
+  // `now that it is imported`, `All 1 resolve from this machine's store`.
+  new RegExp(`\\bthe (?:other )?(?:${DONE}) (?:values?|secrets?|lines?|entries|names?)\\b`, 'i'),
+  new RegExp(`\\b(?:is|are|was|were) (?:${DONE})\\b`, 'i'),
+  /\b(?:all|[1-9]\d*)\b.*\bresolves? from\b/i,
 ];
 /** `Not stored: NAME`, `Nothing was imported`: taken out of a line before it is read, and only these words. */
 const SAYS_NOT_DONE = new RegExp(`\\b(?:not|nothing)(?: (?:was|were|been))? (?:${DONE})\\b`, 'gi');
@@ -87,6 +101,62 @@ const successClaims = (output: string): string[] =>
     // (`secret set NAME`) is not a claim, so both are left out first.
     .map((line) => line.split(home).join('<home>').replace(/`[^`]*`/g, '<command>').replace(SAYS_NOT_DONE, '<not done>'))
     .filter((line) => SAYS_DONE.some((pattern) => pattern.test(line)));
+
+/**
+ * Every line by which a command covered here says that a secret is in the
+ * store or out of it, as the command prints it for this test's names. `words`
+ * are the part of the line the source file holds as written, so a line whose
+ * wording changes fails here, and is then written again in its new words.
+ * Without a row here, a line no pattern knows passes the case of its command
+ * unseen: after a refusal it would not be counted as a claim.
+ */
+const CLAIM_LINES: Array<{ file: string; words: string; line: string }> = [
+  // secret set, and with --from-clipboard.
+  { file: 'src/commands/secrets.ts', words: '  Stored: ', line: `  Stored: ${NEW_NAME} (33 chars, printable ASCII)` },
+  { file: 'src/commands/secrets.ts', words: ', from the clipboard)', line: `  Stored: ${NEW_NAME} (33 chars, printable ASCII, from the clipboard)` },
+  // secret rm.
+  { file: 'src/commands/secrets.ts', words: '  Removed: ', line: `  Removed: ${STORED_NAME}` },
+  // secret sync: a row for each name, then the counts.
+  { file: 'src/commands/secrets.ts', words: "create: ['created', ", line: `    created  ${NEW_NAME}` },
+  { file: 'src/commands/secrets.ts', words: "update: ['updated', ", line: `    updated  ${STORED_NAME}` },
+  { file: 'src/commands/secrets.ts', words: ' name(s): ', line: '  1 name(s): 1 created' },
+  // import <.env file>, and what it says of the entries before one that failed.
+  { file: 'src/commands/env-run.ts', words: ' secret(s) from ', line: '  Imported 2 secret(s) from .env:' },
+  { file: 'src/commands/env-run.ts', words: '    + ', line: `    + ${ENV_NAMES[0]}` },
+  { file: 'src/commands/env-run.ts', words: ' before the error: ', line: `  Stored from .env before the error: ${ENV_NAMES[0]}` },
+  // import --detect.
+  { file: 'src/commands/env-run.ts', words: ' imported`', line: '  .env: 2 imported' },
+  { file: 'src/commands/env-run.ts', words: ' imported before the error', line: '  .env: 1 imported before the error' },
+  { file: 'src/commands/env-run.ts', words: ' secret(s) imported.', line: '  Total: 2 secret(s) imported.' },
+  { file: 'src/commands/env-run.ts', words: ' the imported values in plain text.', line: '  Next step: .env still holds the imported values in plain text.' },
+  {
+    file: 'src/commands/env-run.ts',
+    words: '  Start the app with the stored secrets, and once it runs, delete the ',
+    line: '  Start the app with the stored secrets, and once it runs, delete the imported lines from .env:',
+  },
+  // import <bundle>.
+  { file: 'src/commands/bundle.ts', words: ' secret(s) from ', line: '  Imported 1 secret(s) from moved.secretless-bundle into local:' },
+  { file: 'src/commands/bundle.ts', words: '    + ', line: `    + ${BUNDLED_NAME}   (replaced)` },
+  { file: 'src/commands/bundle.ts', words: " resolve from this machine's store with the exported values.", line: "  All 1 resolve from this machine's store with the exported values." },
+  { file: 'src/commands/bundle.ts', words: ' now that it is imported.', line: '  Delete moved.secretless-bundle now that it is imported.' },
+  // setup.
+  { file: 'src/commands/env-run.ts', words: '  Set:      ', line: '  Set:      1 secret(s)' },
+  // migrate.
+  { file: 'src/commands/backend.ts', words: '  Migrated: ', line: '  Migrated: 1 secret(s)' },
+  // backend purge, and with --prefix.
+  { file: 'src/commands/backend.ts', words: '  Deleted ', line: '  Deleted 1 entry from local.' },
+  { file: 'src/commands/backend.ts', words: '  Deleted ', line: '  Deleted 2 mcp/ entries from local.' },
+  // protect-mcp: a row for each server, one for each of its names, then the counts.
+  { file: 'src/commands/mcp.ts', words: '  + ${server.client}/${server.server}', line: `  + ${PAIRS[1]}` },
+  { file: 'src/commands/mcp.ts', words: ' (encrypted)', line: `      ${UNWRAPPED_MCP_NAME} (encrypted)` },
+  { file: 'src/commands/mcp.ts', words: ' secret(s) encrypted across ', line: '  1 secret(s) encrypted across 1 server(s).' },
+  // mcp-unprotect.
+  {
+    file: 'src/commands/mcp.ts',
+    words: '  - Deleted from the store: ',
+    line: `  - Deleted from the store: ${PAIRS[0]} (1 name(s); the restored file holds the same values)`,
+  },
+];
 
 interface Finished { code: number | null; signal: NodeJS.Signals | null; stdout: string; stderr: string }
 const outputOf = (r: Finished): string => `${r.stdout}\n${r.stderr}`;
@@ -218,8 +288,6 @@ interface Case {
   notZero?: typeof it.fails;
   /** The person's own copy, as a file in the home and the values it holds after a refusal. */
   copy?: { file: string[]; values: string[] };
-  /** Set where the command, when it works, does not say what it did to the store. */
-  silent?: true;
   /** Set where the command cannot run on this platform. */
   skip?: boolean;
 }
@@ -282,7 +350,6 @@ const CASES: Case[] = [
     // back. The page gives no code for this state.
     notZero: it.fails,
     copy: { file: MCP_CONFIG, values: [MCP_VALUE] },
-    silent: true,
   },
 ];
 
@@ -375,6 +442,11 @@ it('every command of the CLI has a case here, or a reason it has none', () => {
   expect(Object.keys(NOT_COVERED).filter((verb) => covered.has(verb) || !(verb in VERBS))).toEqual([]);
 });
 
+it.each(CLAIM_LINES)('a line that says a secret was stored or removed is read as one: $line', ({ file, words, line }) => {
+  expect(fs.readFileSync(path.join(ROOT, file), 'utf-8')).toContain(words);
+  expect(successClaims(line)).toEqual([line]);
+});
+
 describe.each(CASES.filter((c) => !c.skip))('$command, over a store that refuses', (c) => {
   let worked: Finished;
   let changedWhenWorking: boolean;
@@ -399,7 +471,7 @@ describe.each(CASES.filter((c) => !c.skip))('$command, over a store that refuses
     expect(worked.code, report(worked)).toBe(0);
     expect(changedWhenWorking, report(worked)).toBe(true);
     expect(outputOf(worked)).not.toMatch(SAYS_REFUSED);
-    if (!c.silent) expect(successClaims(outputOf(worked)), report(worked)).not.toEqual([]);
+    expect(successClaims(outputOf(worked)), report(worked)).not.toEqual([]);
   });
 
   (c.notZero ?? it)('does not exit 0', () => {
