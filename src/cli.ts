@@ -20,7 +20,8 @@ import { runExport } from './commands/bundle';
 import { runRules } from './commands/rules';
 import { runHook, runScanStaged } from './commands/git';
 import { runPromptCheck, CHECK_PROMPT_FLAG } from './prompt-check';
-import { runProtectMcp, runMcpStatus, runMcpUnprotect } from './commands/mcp';
+import { runProtectMcp, runMcpHistory, runMcpPin, runMcpStatus, runMcpUnprotect } from './commands/mcp';
+import { runInventory } from './commands/inventory';
 import { runBackend, runMigrate, runCache } from './commands/backend';
 import { runBroker } from './commands/broker';
 import { runVault } from './commands/vault';
@@ -720,7 +721,16 @@ async function dispatch(args: string[], command: string | undefined, prepared: P
     case 'protect-mcp':
       return runProtectMcp(args.slice(1));
     case 'mcp-status':
-      return runMcpStatus();
+      return args.includes('--history') ? runMcpHistory() : runMcpStatus();
+    case 'mcp-pin':
+      return runMcpPin(args.slice(1));
+    case 'inventory':
+      if (prepared.positionals.length > 0) {
+        const refusal = '`inventory` lists the current directory and the home directory, and takes no path; run it in the project';
+        for (const line of formatArgvErrors('inventory', [refusal])) console.error(line);
+        return EXIT_USAGE;
+      }
+      return runInventory({ json: args.includes('--json') });
     case 'mcp-unprotect':
       return runMcpUnprotect();
     case 'backend':

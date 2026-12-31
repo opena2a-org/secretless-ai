@@ -2,6 +2,35 @@
 
 ## [Unreleased]
 
+**A local record of each MCP server start, a pin on each server's program, and
+a listing of skills and instruction files.** The `secretless-mcp` wrapper
+appends a line to `~/.secretless-ai/mcp-history.jsonl` before it hands secrets
+to a server: the time, the config, the client and server, the names of the
+secrets, and the path and SHA-256 of the program. It holds no value, and no
+length or hash of one. `mcp-status --history` prints it; the file is moved
+aside at 1 MiB and one older file is kept. A server whose line cannot be
+written is not started. `protect-mcp` pins each server to the program its
+command names: the path and SHA-256 of a local file, the name and exact
+version of a package, or the digest of a container image. When the program is
+another one, the wrapper hands nothing over, prints what changed and exits 1,
+until `mcp-pin` accepts it. `mcp-status` shows each protected server as
+pinned, changed, unpinned or not pinnable with the reason, such as a package
+with no exact version. A server is shown as pinned only when every word of its
+command was read and each program the words name is a hashed file, or a
+package or image at one exact version: a runner named among the arguments, as
+in `npx -y cross-env@7.0.3 MODE=x npx -y pkg` or `docker run image@sha256:...
+npx -y pkg`, is read as the command it is, and a program this version has no
+reader for is pinned to its own file only when it is given no argument. So a
+local program started with an argument, as `my-server --port 1`, cannot be
+pinned and starts without a check of its file. A server protected by an earlier version starts as
+before and is pinned by the next `protect-mcp`. `inventory` lists the skills
+and instruction files assistants load for the current project and the home
+directory, with each file's SHA-256 and whether it changed since the last
+listing; `--json` gives the same. All of it stays on the machine: the usage
+event of these commands has the fields it has for every command. The
+assistants' MCP configs, skills and instruction files are one table,
+`src/assistants.ts`.
+
 **Secrets stored at the same moment by separate processes are all kept in the
 encrypted file store.** The `local` backend read `secrets.enc`, added one
 entry and wrote the file back, with nothing to keep two writers apart. Where

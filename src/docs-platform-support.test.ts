@@ -242,6 +242,11 @@ const READERS: Record<string, Account> = {
       'It reads a path as Windows spells one (`\\` as a separator, `..` collapsed before the lookup) to word what ' +
       '`init` says of a path that is not a directory. The same thing is refused with the same exit on every system.',
   },
+  'src/mcp/program.ts': {
+    unmentioned:
+      'It chooses the file endings tried when the command of a protected MCP server is looked for on `PATH`: `.exe`, ' +
+      '`.com`, `.cmd` and `.bat` on Windows, none elsewhere. What a pin compares is the same on every system.',
+  },
 };
 
 // ── Reading the page ─────────────────────────────────────────────────────────

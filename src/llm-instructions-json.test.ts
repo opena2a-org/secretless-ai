@@ -247,7 +247,7 @@ describe('llm-instructions.md shows each command that takes --json with --json',
       'npx secretless-ai secret --profile work list --json   # and `secret get --json`', // 4
       'npx secretless-ai run --only NAME -- node app.js --json',                         // 5
       '```',                                                                             // 6
-      'Run `secretless-ai status [--json]`, `secretless-ai secret show NAME --json`,',   // 7
+      'Run `secretless-ai status [--json]`, `secretless-ai inventory --json`, `secretless-ai secret show NAME --json`,', // 7
       '`secretless-ai secret get NAME --json` or `secretless-ai secret --json`.',        // 8
       'Outside code, secretless-ai doctor --json is a sentence.',                        // 9
     ].join('\n');

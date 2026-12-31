@@ -211,7 +211,8 @@ export const VERBS: Readonly<Record<string, VerbSpec>> = {
   // belongs on `reject`, but its sibling defect (clean-over-unparsed) is
   // assigned to the next release and reclassifying it here would widen this one.
   // It is swept with that fix, and the unit names it so it is not lost.
-  'mcp-status': { flags: {}, unknownFlags: 'warn' },
+  'mcp-status': { flags: { '--history': false }, unknownFlags: 'warn' },
+  inventory: { flags: { '--json': false }, unknownFlags: 'reject', honorsJson: true },
   // EXCEPTION: reports no verdict. A typo costs a wasted run, nothing more.
   feedback: { flags: {}, unknownFlags: 'warn' },
   // No flags of its own: `diff` reads one positional ref (commands/diff.ts:292).
@@ -297,6 +298,7 @@ export const VERBS: Readonly<Record<string, VerbSpec>> = {
   install: { flags: {}, unknownFlags: 'reject' },
   'protect-mcp': { flags: { '--backend': true }, unknownFlags: 'reject' },
   'mcp-unprotect': { flags: {}, unknownFlags: 'reject' },
+  'mcp-pin': { flags: { '--all': false }, unknownFlags: 'reject' },
   ignore: { flags: { '--pattern': true }, unknownFlags: 'reject' },
   telemetry: { flags: {}, unknownFlags: 'reject' },
   rules: { flags: { '--env': false, '--file': false, '--bash': false }, unknownFlags: 'reject' },

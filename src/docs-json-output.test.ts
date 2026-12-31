@@ -76,6 +76,7 @@ const RUNS: Record<string, string[]> = {
   'secret list --needs-rotation': ['secret', 'list', '--needs-rotation', '--json'],
   'secret list --all-profiles': ['secret', 'list', '--all-profiles', '--json'],
   'secret show': ['secret', 'show', STORED_NAME, '--json'],
+  inventory: ['inventory', '--json'],
 };
 
 /** A command a usage line gives `--json` to, and the flags that line writes in brackets beside it. */

@@ -13,6 +13,7 @@ For a script or a coding assistant that reads what the tool prints: which comman
 | [`secretless-ai secret list --needs-rotation --json`](#secret-list---needs-rotation) | Exposed secrets not yet rotated | 1 while any is open, otherwise 0 |
 | [`secretless-ai secret list --all-profiles --json`](#secret-list---all-profiles) | The names in every profile | 1 when a profile or an entry could not be read, otherwise 0 |
 | [`secretless-ai secret show NAME --json`](#secret-show) | What is recorded for one name | 0 when the name is stored, 1 when it is not |
+| [`secretless-ai inventory --json`](#inventory) | The skills and instruction files assistants load, with their hashes | 1 when a file could not be hashed and compared, otherwise 0 |
 
 The flag comes after the command, before or after its other arguments: `secretless-ai scan --json ./src` and `secretless-ai scan ./src --json` are the same command. `scan --format json` is `scan --json`. The SARIF form, `scan --format sarif`, is described in [Scan coverage and exit codes](scanning.md#scan-in-ci).
 
@@ -494,6 +495,7 @@ Each row was run in an empty project, with a home directory whose `~/.secretless
 | `secretless-ai secret list --all-profiles extra --json` | This command takes no name | 2 | **Text, not JSON** | `but "extra" was given.` |
 | `secretless-ai secret show NO_SUCH_NAME --json` | The name is not stored | 1 | JSON, with `name`, `description`, `meta`, `recordedAt`, `updatedAt`, `stored` and `backend` | Empty |
 | `secretless-ai secret show 'bad name' --json` | The name has a character that names cannot have | 1 | Empty | `Error: Invalid secret name: "bad name". Only alphanumeric, dash, and underscore allowed.` |
+| `secretless-ai inventory nope --json` | This command takes no path | 2 | Empty | `lists the current directory and the home directory, and takes no path` |
 
 A document printed by a failing command has the same top-level fields as the sample in that command's section. There is no top-level `error` field. In `status` the failure is in `unsupportedBackend`, which is `null` otherwise; in `secret list --all-profiles` it is in the `error` of the profile; and in `secret show` it is `stored`:
 
@@ -532,12 +534,62 @@ The reason is on standard error:
   It lists every stored name, and it was NOT filtered by that token.
 ```
 
+## `inventory`
+
+```bash
+secretless-ai inventory --json
+```
+
+| Field | What it holds | Held by a test |
+| --- | --- | --- |
+| `schema` | The version of this document, `1` | No |
+| `project`, `home` | The two directories that were listed: the current directory and the home directory | No |
+| `lastListed` | When this project was listed before, or `null` when it was not | No |
+| `files` | One object for each file: `path`, `kind` (`skill` or `instructions`), `scope` (`project` or `home`), `assistants` that load it, `sha256` (`null` for a file that is gone or could not be read), `change` (`new`, `changed`, `unchanged`, `removed`, `not-compared` or `unreadable`) and, for a file that could not be read, `reason` | `path` |
+| `problems` | What was not listed or not recorded, and why; empty for a whole listing | No |
+| `summary` | The counts `files`, `new`, `changed`, `unchanged`, `removed` and `unreadable` | Yes |
+
+The document holds paths and hashes, and nothing of a file's content.
+
+A project with one instruction file, listed for the first time, exit 0. The temporary folder is written as `/tmp/demo` here:
+
+```json
+{
+  "schema": 1,
+  "project": "/tmp/demo/project",
+  "home": "/tmp/demo/home",
+  "lastListed": null,
+  "files": [
+    {
+      "path": "/tmp/demo/project/CLAUDE.md",
+      "kind": "instructions",
+      "scope": "project",
+      "assistants": [
+        "claude-code",
+        "vscode"
+      ],
+      "sha256": "sha256:6d16986bef555209a0cfda5b4834a5471dceb95daab0700d6cbb6a6d4af17a4d",
+      "change": "new"
+    }
+  ],
+  "problems": [],
+  "summary": {
+    "files": 1,
+    "new": 1,
+    "changed": 0,
+    "unchanged": 0,
+    "removed": 0,
+    "unreadable": 0
+  }
+}
+```
+
 ## Commands that do not take it
 
 Any other command given `--json` exits 2 and does not run. Nothing is written to standard output, and standard error says why. For `verify`:
 
 ```
-  --json is not implemented by this command, so it would have printed human text and exited as though it had answered. Only `scan`, `secret` and `status` produce JSON.
+  --json is not implemented by this command, so it would have printed human text and exited as though it had answered. Only `inventory`, `scan`, `secret` and `status` produce JSON.
   `verify` was not run. Nothing was changed.
   Supported: --all, --help
   Run `secretless-ai verify --help` for usage.

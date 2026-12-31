@@ -249,6 +249,9 @@ Everything else Secretless writes for your user account is in `~/.secretless-ai/
 | `store/` | the `local` backend's encrypted file, or the keychain backends' name index |
 | `cache/` | the value cache of the keychain and 1Password backends |
 | `mcp-backups/`, `mcp-vault/` | `protect-mcp` |
+| `mcp-pins.json` | `protect-mcp` and `mcp-pin`: the program each protected server is pinned to |
+| `mcp-history.jsonl`, `mcp-history.1.jsonl` | the MCP wrapper: which server was handed which secrets, by name |
+| `instruction-files.json` | `inventory`: the hashes of the last listing |
 | `replaced/` | `init`, when it replaced a hook script that had been changed by hand |
 | `session.json`, `bin/` | `warm` (the Touch ID session and its helper) |
 | `watch.pid`, `watch.log` | the transcript watcher |

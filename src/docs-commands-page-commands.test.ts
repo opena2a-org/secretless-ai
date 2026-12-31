@@ -56,7 +56,16 @@ const PAGE_EXITS: PageExit[] = [
     stated: 'With `--backend 1password` it exits 1 while the 1Password CLI (`op`) is not installed or not signed in.',
   },
   { command: 'npx secretless-ai mcp-status', exit: 0 },
+  { command: 'npx secretless-ai mcp-status --history', exit: 0 },
+  {
+    // The fresh home holds no config, so no server has the name.
+    command: 'npx secretless-ai mcp-pin cursor/weather',
+    exit: 1,
+    stated: '`mcp-pin` exits 1 when no server in the configs `protect-mcp` rewrites has the name.',
+  },
   { command: 'npx secretless-ai mcp-unprotect', exit: 0 },
+  { command: 'npx secretless-ai inventory', exit: 0 },
+  { command: 'npx secretless-ai inventory --json', exit: 0 },
   { command: 'npx secretless-ai scan --min-confidence 0.85', exit: 0 },
   { command: 'npx secretless-ai scan --max-files 20000', exit: 0 },
   { command: 'npx secretless-ai ignore scripts/seed.js', exit: 0 },
