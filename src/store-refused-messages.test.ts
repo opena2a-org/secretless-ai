@@ -361,6 +361,8 @@ const NOT_COVERED: Record<string, string> = {
   ignore: 'opens no store',
   trust: 'opens no store',
   cache: 'opens no store: reads and removes the cache file',
+  'mcp-pin': 'opens no store: reads the MCP configs and writes the file of pinned programs',
+  inventory: 'opens no store: reads and hashes the skills and instruction files an assistant loads',
   install: 'opens no store: registers the broker to start at login',
   telemetry: 'opens no store',
   feedback: 'opens no store',
