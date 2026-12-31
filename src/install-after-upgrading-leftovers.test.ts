@@ -18,8 +18,10 @@ import { fencedBlocks } from './docs-pages.test-support';
  * something, that command is run too.
  *
  * An older copy of Secretless is a copy of the build under another folder
- * whose package.json gives a lower version. No older release is started: 0.22.1
- * does not read SECRETLESS_OS_KEYCHAIN and could reach a real keychain.
+ * whose package.json gives a lower version: 0.22.1, and the last release
+ * without the changes the entries speak of, which CHANGELOG.md gives. No older
+ * release is started: neither 0.22.1 nor 0.23.0 reads SECRETLESS_OS_KEYCHAIN,
+ * and either could reach a real keychain.
  *
  * Every run gets a temporary HOME, project and PATH, with the OS keychain and
  * telemetry off and the encrypted file as the store.
@@ -29,6 +31,7 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const CLI_PATH = path.join(REPO_ROOT, 'dist', 'cli.js');
 const WRAPPER = path.join(REPO_ROOT, 'dist', 'mcp-wrapper.js');
 const PAGE = path.join(REPO_ROOT, 'docs', 'install.md');
+const CHANGELOG = path.join(REPO_ROOT, 'CHANGELOG.md');
 const describeIfBuilt = fs.existsSync(CLI_PATH) && process.platform !== 'win32' ? describe : describe.skip;
 
 const TOOL = 'secretless-ai';
@@ -38,7 +41,7 @@ const HOOK_MARKER = '# secretless-ai: auto-load secrets from vault';
 const BARE_HOOK = 'eval "$(secretless-ai env 2>/dev/null)"';
 /** The question `secret set` asks about a hook whose command is gone. */
 const POINT_QUESTION = 'Point the hook in ~/.zshenv at this copy of secretless-ai? [y/N]';
-/** The rule 0.22.1 wrote that this version neither writes nor removes, and the one written in its place. */
+/** The rule 0.23.0 and earlier versions wrote that this version neither writes nor removes, and the one written in its place. */
 const OLDER_RULE = 'Grep(credentials*)';
 const CURRENT_RULE = 'Grep(credentials/*)';
 /** The commands the section says report nothing about a broken hook or MCP entry. */
@@ -104,6 +107,56 @@ function entriesOf(page: string): Record<Thing, string> {
   return { deny: entry(THINGS.deny), block: entry(THINGS.block), hook: entry(THINGS.hook), mcp: entry(THINGS.mcp) };
 }
 
+/** The paragraph under the heading of the four entries, which says where an older version's writing was read. */
+function introOf(page: string): string {
+  const lines = page.split('\n');
+  const from = lines.indexOf('### What else an older version leaves');
+  if (from === -1) throw new Error('docs/install.md has no "### What else an older version leaves" heading');
+  const length = lines.slice(from + 1).findIndex(line => line.startsWith('- **'));
+  return lines.slice(from + 1, length === -1 ? lines.length : from + 1 + length).join('\n');
+}
+
+/**
+ * One line of the note in CHANGELOG.md for each change the entries speak of:
+ * the block no longer says credentials are redacted, the block names the
+ * version that wrote it and no credential variable, and the narrower rule.
+ */
+const CHANGES = {
+  redacted: '**The instruction block no longer says that credentials in the conversation are',
+  versionLine: '**The files `init` generates name the version that wrote them, its',
+  rule: 'narrowed the same way: `Grep(credentials*)`, a prefix glob that denied a',
+};
+
+/**
+ * The newest release whose heading stands below a line of CHANGELOG.md. The
+ * notes run from newest to oldest, so that release is the last one without
+ * the change the line belongs to, and it stays so when the change ships.
+ */
+function lastReleaseWithout(line: string, log = fs.readFileSync(CHANGELOG, 'utf-8')): string {
+  const lines = log.split('\n');
+  const at = lines.indexOf(line);
+  if (at === -1) throw new Error(`CHANGELOG.md has no line "${line}"`);
+  const heading = lines.slice(at).map(l => /^## \[(\d+\.\d+\.\d+)\]/.exec(l)).find(m => m !== null);
+  if (!heading) throw new Error(`CHANGELOG.md has no release below the line "${line}"`);
+  return heading[1];
+}
+
+const isLower = (a: string, b: string): boolean => {
+  const [x, y] = [a, b].map(v => v.split('.').map(Number));
+  const at = x.findIndex((n, i) => n !== y[i]);
+  return at !== -1 && x[at] < y[at];
+};
+
+/**
+ * The versions a text names that are lower than the last release without a
+ * change, when the text does not name that release too: a reader who upgrades
+ * from that release would take the text to be about an older one only.
+ */
+const olderNamedAlone = (text: string, last: string): string[] => {
+  const named = [...new Set(text.match(/\b\d+\.\d+\.\d+\b/g) ?? [])];
+  return named.includes(last) ? [] : named.filter(version => isLower(version, last));
+};
+
 /** The `secretless-ai ...` commands an entry names in code spans, as the arguments the CLI gets. */
 const commandsIn = (text: string): string[][] =>
   [...text.matchAll(/`secretless-ai ([^`]+)`/g)].map(m => m[1].split(' '));
@@ -120,6 +173,7 @@ describeIfBuilt('docs/install.md After upgrading: what else an older version lea
   const entries = entriesOf(fs.readFileSync(PAGE, 'utf-8'));
   let root = '';
   let olderCli = '';
+  let lastReleaseCli = '';
   let places = 0;
 
   /** An empty project and HOME, with the encrypted file as the store. */
@@ -171,16 +225,23 @@ describeIfBuilt('docs/install.md After upgrading: what else an older version lea
   beforeAll(() => {
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'slleftovers-')));
     fs.writeFileSync(path.join(root, 'terminal.cjs'), TERMINAL);
-    // The older copy: the build in another folder, under a lower version.
-    const older = path.join(root, 'older', TOOL);
-    fs.mkdirSync(older, { recursive: true });
-    fs.cpSync(path.join(REPO_ROOT, 'dist'), path.join(older, 'dist'), {
-      recursive: true, filter: src => !/\.(map|d\.ts)$/.test(src),
-    });
+    // An older copy: the build in another folder, under a lower version.
     const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf-8')) as Record<string, unknown>;
-    fs.writeFileSync(path.join(older, 'package.json'), JSON.stringify({ ...pkg, version: '0.22.1' }));
-    fs.symlinkSync(path.join(REPO_ROOT, 'node_modules'), path.join(older, 'node_modules'), 'dir');
-    olderCli = path.join(older, 'dist', 'cli.js');
+    const olderCopy = (folder: string, version: string): string => {
+      const older = path.join(root, folder, TOOL);
+      fs.mkdirSync(older, { recursive: true });
+      fs.cpSync(path.join(REPO_ROOT, 'dist'), path.join(older, 'dist'), {
+        recursive: true, filter: src => !/\.(map|d\.ts)$/.test(src),
+      });
+      fs.writeFileSync(path.join(older, 'package.json'), JSON.stringify({ ...pkg, version }));
+      fs.symlinkSync(path.join(REPO_ROOT, 'node_modules'), path.join(older, 'node_modules'), 'dir');
+      return path.join(older, 'dist', 'cli.js');
+    };
+    olderCli = olderCopy('older', '0.22.1');
+    // The release nearest below this build that the entries speak of as older.
+    const last = lastReleaseWithout(CHANGES.versionLine);
+    expect(isLower(last, String(pkg.version)), `${last} is lower than this build`).toBe(true);
+    lastReleaseCli = olderCopy('last-release', last);
   });
 
   afterAll(() => {
@@ -221,6 +282,38 @@ describeIfBuilt('docs/install.md After upgrading: what else an older version lea
     expect(hasUsage('no-such-command')).toBe(false);
   });
 
+  it('the entries name the last release that wrote the older block and the older rule, not only one before it', () => {
+    // Each change is in the notes above the heading of one release, and that
+    // release is the last to write what the entries call older.
+    const last = Object.values(CHANGES).map(line => lastReleaseWithout(line));
+    expect(new Set(last).size, last.join(', ')).toBe(1);
+    const [release] = last;
+    const version = (JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf-8')) as { version: string }).version;
+    expect(isLower(release, version), `${release} is lower than this build, ${version}`).toBe(true);
+
+    expect(entries.block).toContain(`replace a block from ${release} or earlier.**`);
+    expect(entries.block).toContain(`a block from ${release} or earlier has none`);
+    expect(entries.deny).toContain(`a rule ${release} and earlier versions wrote`);
+    const intro = introOf(fs.readFileSync(PAGE, 'utf-8'));
+    expect(intro).toContain(`of ${release}`);
+
+    // No text of the four names a version below that release without naming
+    // the release: such a text reads as if the release wrote the current form.
+    const texts = { intro, ...entries };
+    for (const [name, text] of Object.entries(texts)) expect(olderNamedAlone(text, release), name).toEqual([]);
+    // The check finds the entry as it stood when it named the version before.
+    const before = '0.22.1';
+    expect(isLower(before, release)).toBe(true);
+    expect(olderNamedAlone(entries.block.split(release).join(before), release)).toEqual([before]);
+    expect(olderNamedAlone(`the ${before} block and the ${release} block`, release)).toEqual([]);
+
+    // The reading of CHANGELOG.md: the first release heading below the line, and a missing line fails by name.
+    const log = ['## [Unreleased]', 'a change', '## [9.8.7] - a day', 'older', '## [9.8.6] - a day'].join('\n');
+    expect(lastReleaseWithout('a change', log)).toBe('9.8.7');
+    expect(lastReleaseWithout('older', log)).toBe('9.8.6');
+    expect(() => lastReleaseWithout('no such line', log)).toThrow('no such line');
+  });
+
   // -------------------------------------------------------------------------
   // Deny patterns
   // -------------------------------------------------------------------------
@@ -247,7 +340,7 @@ describeIfBuilt('docs/install.md After upgrading: what else an older version lea
     expect([...denyOf(p)].sort()).toEqual([...all].sort());
   });
 
-  it('init keeps the broader rule 0.22.1 wrote, which this version does not write', () => {
+  it('init keeps the broader rule 0.23.0 and earlier versions wrote, which this version does not write', () => {
     const p = place();
     cli(['init'], p);
     expect(denyOf(p)).not.toContain(OLDER_RULE);
@@ -269,7 +362,7 @@ describeIfBuilt('docs/install.md After upgrading: what else an older version lea
     const p = place();
     const target = path.join(p.dir, file);
     const own = '# Notes of my own\n';
-    // A block as 0.22.1 wrote one: the marker, and no line with a version.
+    // A block as 0.23.0 or an earlier version wrote one: the marker, and no line with a version.
     const older = `${own}\n${BLOCK_MARKER}\n## Secretless Mode\n\n- A line of the older block\n`;
     fs.writeFileSync(target, older);
 
@@ -379,18 +472,18 @@ describeIfBuilt('docs/install.md After upgrading: what else an older version lea
     return start([command, ...args], p);
   };
   /**
-   * A config the older copy protected, as 0.22.1 left one: that version wrote
-   * no --binding into the entry and stored no binding, so both are taken out.
+   * A config an older copy protected, as 0.22.1 or 0.23.0 left one: neither
+   * wrote a --binding into the entry or stored a binding, so both are taken out.
    */
-  const protectedByOlder = (p: Place, file: string): void => {
+  const protectedByOlder = (p: Place, file: string, copy = olderCli): void => {
     writeEntry(file, {
       command: process.execPath,
       args: ['-e', `process.stdout.write(String(process.env.${MCP_KEY}))`],
       env: { [MCP_KEY]: STORED_VALUE },
     });
-    cli(['protect-mcp'], p, {}, olderCli);
+    cli(['protect-mcp'], p, {}, copy);
     const entry = readEntry(file);
-    expect(entry.command).toBe(path.join(path.dirname(olderCli), 'mcp-wrapper.js'));
+    expect(entry.command).toBe(path.join(path.dirname(copy), 'mcp-wrapper.js'));
     const at = entry.args.indexOf('--binding');
     expect(at, 'the copy wrote a binding, which is taken out here').not.toBe(-1);
     entry.args.splice(at, 2);
@@ -407,11 +500,14 @@ describeIfBuilt('docs/install.md After upgrading: what else an older version lea
     { left: 'the removed copy, in a home config', config: homeConfig, command: () => path.join(root, 'removed', TOOL, 'dist', 'mcp-wrapper.js'), starts: false },
     { left: "the removed copy, in a project's .mcp.json", config: projectConfig, command: () => path.join(root, 'removed', TOOL, 'dist', 'mcp-wrapper.js'), starts: false },
     { left: 'the older copy, still there', config: homeConfig, command: null, starts: null },
+    { left: 'the copy of the last release before this build, still there', config: homeConfig, command: null, starts: null, copy: () => lastReleaseCli },
     { left: 'the path the newer version is at, with no binding', config: homeConfig, command: () => WRAPPER, starts: false },
-  ])('an entry that names $left: mcp-status marks it, and protect-mcp makes it start through this version', ({ config, command, starts }) => {
+  ])('an entry that names $left: mcp-status marks it, and protect-mcp makes it start through this version', ({ config, command, starts, copy }: {
+    config: (p: Place) => string; command: (() => string) | null; starts: boolean | null; copy?: () => string;
+  }) => {
     const p = place();
     const file = config(p);
-    protectedByOlder(p, file);
+    protectedByOlder(p, file, copy?.());
     if (command) writeEntry(file, { ...readEntry(file), command: command() });
     const before = fs.readFileSync(file, 'utf-8');
 
