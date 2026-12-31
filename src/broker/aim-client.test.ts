@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as http from 'http';
 import { AimClient } from './aim-client';
+import { startListening } from './start-listening.test-support';
 
 describe('AimClient', () => {
   let server: http.Server;
@@ -56,9 +57,7 @@ describe('AimClient', () => {
       res.end();
     });
 
-    await new Promise<void>((resolve) => {
-      server.listen(0, '127.0.0.1', () => resolve());
-    });
+    await startListening(server);
 
     const addr = server.address() as { port: number };
     baseUrl = `http://127.0.0.1:${addr.port}`;
@@ -228,9 +227,7 @@ describe('AimClient auth', () => {
       res.end();
     });
 
-    await new Promise<void>((resolve) => {
-      server.listen(0, '127.0.0.1', () => resolve());
-    });
+    await startListening(server);
     const addr = server.address() as { port: number };
     baseUrl = `http://127.0.0.1:${addr.port}`;
   });
@@ -339,7 +336,7 @@ describe('AimClient lookupAgent', () => {
           return send(404, '');
       }
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    await startListening(server);
     baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   });
 

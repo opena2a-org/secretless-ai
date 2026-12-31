@@ -19,6 +19,7 @@ import {
   runReview,
   tmpRoot,
 } from "./release-artifact-review.test-support";
+import { startListening } from "./broker/start-listening.test-support";
 
 /**
  * The environment scripts/release-artifact-review.mjs starts each child with
@@ -224,7 +225,7 @@ describe("each child of the review starts from an allowlist; npm configuration r
       res.setHeader("content-type", "application/json");
       res.end("[]");
     });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    await startListening(server);
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/advisories`;
     const fetchWith = (jobEnv: Record<string, string>) =>
       new Promise<{ status: number | null; stdout: string }>((resolve) => {

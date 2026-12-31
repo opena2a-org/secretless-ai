@@ -8,6 +8,7 @@ import * as os from 'os';
 import * as path from 'path';
 import type { AddressInfo } from 'net';
 import { AUTOMATED_RUN_VARIABLES } from './telemetry-gate';
+import { startListening } from './broker/start-listening.test-support';
 
 /**
  * A scan of a tree that holds secrets, with everything the built CLI sends
@@ -203,7 +204,7 @@ async function run(args: string[], extra: NodeJS.ProcessEnv = {}): Promise<Run> 
       res.writeHead(204).end();
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await startListening(server);
   const port = (server.address() as AddressInfo).port;
 
   const home = tmp('egress-home-');
@@ -471,7 +472,8 @@ describe('the preload records a connection or lookup and refuses one that is not
 
     const res = await child(process.execPath, ['-e', SCRIPT], childEnv(log), tmp('egress-cwd-'));
 
-    expect(res.status).toBe(0);
+    // A listen the system refuses ends the child at once: its stderr holds the system's words.
+    expect(res.status, res.stderr).toBe(0);
     expect(JSON.parse(res.stdout)).toEqual({ connect: 'ECONNREFUSED', lookup: 'ENOTFOUND', fetch: 'failed', local: 'connected' });
     const egress = readEgress(log);
     expect(egress[0].kind).toBe('loaded');

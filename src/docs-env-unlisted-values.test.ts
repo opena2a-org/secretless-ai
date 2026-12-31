@@ -7,6 +7,7 @@ import * as path from 'path';
 import type { AddressInfo } from 'net';
 import { fencedBlocks, normalize } from './docs-pages.test-support';
 import { builtCli } from './readme-walk.test-support';
+import { startListening } from './broker/start-listening.test-support';
 
 /**
  * docs/environment-variables.md says, for each variable that is a switch, what
@@ -327,7 +328,7 @@ async function cli(
     req.resume();
     req.on('end', () => { events += 1; res.writeHead(204).end(); });
   });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  await startListening(server);
   const port = (server.address() as AddressInfo).port;
   const n = ++runs;
   const egressLog = path.join(at.root, `connections-${n}.jsonl`);

@@ -12,6 +12,7 @@ import {
 } from './daemon';
 import type { BrokerServer } from './server';
 import { TOKEN_FILE } from './server';
+import { startListening } from './start-listening.test-support';
 
 /**
  * daemon.ts and server.ts fix their default paths under ~/.secretless-ai when
@@ -378,7 +379,7 @@ describe('getLiveDaemonStatus', () => {
       res.writeHead(404);
       res.end();
     });
-    await new Promise<void>((resolve) => { aim.listen(0, '127.0.0.1', resolve); });
+    await startListening(aim);
     const aimPort = (aim.address() as { port: number }).port;
 
     const port = 21000 + Math.floor(Math.random() * 1000);
@@ -473,7 +474,7 @@ describe('daemon status reads refuse a duplicated member name', () => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(statusBody);
     });
-    await new Promise<void>((resolve) => { statusServer.listen(0, '127.0.0.1', resolve); });
+    await startListening(statusServer);
     const port = (statusServer.address() as { port: number }).port;
     writePidFile(port);
     fs.mkdirSync(path.dirname(TOKEN_FILE), { recursive: true, mode: 0o700 });
@@ -509,7 +510,7 @@ describe('getLiveDaemonStatus copies the route members as a set or not at all', 
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(statusBody);
     });
-    await new Promise<void>((resolve) => { statusServer.listen(0, '127.0.0.1', resolve); });
+    await startListening(statusServer);
     const port = (statusServer.address() as { port: number }).port;
     // The exact shape startDaemon writes.
     fs.writeFileSync(pidFile, JSON.stringify({

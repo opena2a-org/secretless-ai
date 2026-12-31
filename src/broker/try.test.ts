@@ -12,6 +12,7 @@ import * as fs from 'fs';
 import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
+import { startListening } from './start-listening.test-support';
 
 const CLI = path.resolve(__dirname, '..', '..', 'dist', 'cli.js');
 const ANSWERS_FILE = path.join(__dirname, 'stand-in', 'answers', 'exchange.json');
@@ -136,10 +137,15 @@ describe('broker try (built CLI)', () => {
 
   it('(f) passes with the broker\'s usual port held by another listener', async () => {
     const holder = net.createServer();
-    const held = await new Promise<boolean>((resolve) => {
-      holder.once('error', () => resolve(false));
-      holder.listen(USUAL_PORT, '127.0.0.1', () => resolve(true));
-    });
+    // Held already by something else on this machine is one of the two ways the port is
+    // taken. Any other refusal of the listen fails the test with the system's words.
+    const held = await startListening(holder, USUAL_PORT).then(
+      () => true,
+      (err: NodeJS.ErrnoException) => {
+        if (err.code === 'EADDRINUSE') return false;
+        throw err;
+      },
+    );
     try {
       // Held by this test, or already held by something else on this machine: either way the
       // usual port is taken while the command runs.

@@ -56,6 +56,7 @@ import { CREDENTIAL_PATTERNS, KNOWN_EXAMPLE_KEYS } from './patterns';
 import { scoreFinding } from './confidence';
 import { VERBS, prepareArgv } from './argv';
 import { printCommandHelp } from './command-help';
+import { startListening } from './broker/start-listening.test-support';
 
 /** Not a credential: `probeCredential` takes any string, and this one is never scanned. */
 const VALUE = 'not-a-real-token';
@@ -1374,7 +1375,7 @@ describe('summarizeValidity and stateLabel', () => {
 describe('over HTTP on the loopback interface', () => {
   async function loopback(handler: http.RequestListener): Promise<{ toLoopback: ProbeFetch; close: () => Promise<void> }> {
     const server = http.createServer(handler);
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    await startListening(server);
     const { port } = server.address() as net.AddressInfo;
     // The probe's URL names the provider host; this stand-in hands the same
     // path, method, headers and signal to the real fetch, aimed at the server.

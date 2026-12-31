@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
+import { startListening } from './broker/start-listening.test-support';
 
 /**
  * `broker start` and `watch start` run their service inside the CLI process
@@ -62,15 +63,11 @@ function runCli(args: string[], home: string) {
   });
 }
 
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.once('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address() as net.AddressInfo;
-      srv.close(() => resolve(port));
-    });
-  });
+async function freePort(): Promise<number> {
+  const srv = net.createServer();
+  const { port } = await startListening(srv);
+  await new Promise<void>((resolve) => { srv.close(() => resolve()); });
+  return port;
 }
 
 /** Start the CLI and resolve once `marker` is on its stdout. */

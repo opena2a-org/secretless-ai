@@ -8,6 +8,7 @@ import * as path from 'path';
 import { CONNECT_USAGE, runConnect, type ConnectOptions } from './connect';
 import { loadGrantConfig } from './grant-config';
 import { EXIT_USAGE } from '../argv';
+import { startListening } from './start-listening.test-support';
 
 /**
  * `broker connect` on a grant file planted in a temporary folder with its key beside it. No
@@ -148,15 +149,11 @@ type Root = {
 const read = (file: string): Root => JSON.parse(fs.readFileSync(file, 'utf-8'));
 
 /** A port on 127.0.0.1 that nothing listens on. */
-function closedPort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = net.createServer();
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', () => {
-      const { port } = probe.address() as net.AddressInfo;
-      probe.close(() => resolve(port));
-    });
-  });
+async function closedPort(): Promise<number> {
+  const probe = net.createServer();
+  const { port } = await startListening(probe);
+  await new Promise<void>((resolve) => { probe.close(() => resolve()); });
+  return port;
 }
 
 describe('broker connect: one provider and one binding, checked by the loader before the file is replaced', () => {
@@ -313,7 +310,7 @@ describe('broker connect: one provider and one binding, checked by the loader be
     const api = http.createServer((_req, res) => res.end());
     api.on('connection', () => { connections++; });
     servers.push(api);
-    await new Promise<void>((done) => api.listen(0, '127.0.0.1', () => done()));
+    await startListening(api);
     const audience = `http://127.0.0.1:${(api.address() as net.AddressInfo).port}`;
     const tokenEndpoint = `http://127.0.0.1:${await closedPort()}/token`;
 

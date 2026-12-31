@@ -9,6 +9,7 @@ import { AuditLogger } from './audit';
 import { CredentialEventEmitter } from './events';
 import type { AuditEntry } from './types';
 import { armChannelSpies, type ChannelSpies } from './audit-record.test-support';
+import { startListening } from './start-listening.test-support';
 
 /**
  * The credential event emitter writes, for each event, the code of its type and never the
@@ -202,7 +203,7 @@ describe('T15: the forward to AIM is the written record', () => {
         arrived?.();
       });
     });
-    await new Promise<void>((resolve) => aim.listen(0, '127.0.0.1', resolve));
+    await startListening(aim);
     try {
       const port = (aim.address() as net.AddressInfo).port;
       const emitter = new CredentialEventEmitter(logger, `http://127.0.0.1:${port}/api/v1/audit`, {

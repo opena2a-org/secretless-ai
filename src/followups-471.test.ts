@@ -21,6 +21,7 @@ import { SecretStore } from './secret-store';
 import { runSetup, HIDDEN_INPUT_NOTE } from './setup';
 import { readCredentialFromStdin } from './vault-core';
 import type { TtyInput } from './hidden-line';
+import { startListening } from './broker/start-listening.test-support';
 
 /**
  * Follow-ups from a walkthrough of the 0.23.1 package (#471), the ones that
@@ -169,7 +170,7 @@ describe('scan --check-validity names why a request got no answer (#471)', () =>
       });
       socket.on('error', () => {});
     });
-    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+    await startListening(proxy);
     const port = (proxy.address() as net.AddressInfo).port;
     const child = [
       'const { probeCredential } = require(process.argv[1]);',
