@@ -8,6 +8,7 @@ Step-by-step guides for common secretless-ai workflows. Each guide takes 2-10 mi
 |-------|----------|------|
 | [Protect My Credentials](use-cases/protect-my-credentials.md) | Keep API keys out of AI tools | 2 min |
 | [init Exited 1](use-cases/init-refused-path.md) | What a refused instruction file path means, the step that clears it, and the command that confirms the setup (source build) | 3 min |
+| [verify Reports a Problem](use-cases/verify-reports-a-problem.md) | What each failing line of `verify` means, the command that fixes it, and the output that confirms the fix (source build) | 5 min |
 | [Claude Code Was Blocked](use-cases/claude-code-blocked.md) | What a guard-hook refusal means, and giving the command the secret by name instead (source build) | 5 min |
 | [A Credential Reached a Transcript](use-cases/transcript-credential.md) | Find a credential in a saved Claude Code transcript, redact it, rotate the key and turn on the watcher (source build) | 5 min |
 | [Secure MCP Configs](use-cases/secure-mcp-configs.md) | Encrypt credentials in MCP server configurations | 3 min |

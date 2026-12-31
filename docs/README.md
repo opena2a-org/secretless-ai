@@ -31,6 +31,7 @@ The guides themselves are in [use-cases/](use-cases/):
 
 - [I want to keep my API keys out of AI tools](use-cases/protect-my-credentials.md): how do I stop AI coding tools from reading the credential files in my project?
 - [init exited 1 and named a path it refused](use-cases/init-refused-path.md): what do the `Not configured:` lines mean when `init` refuses an instruction file path, which steps clear the refusal, and which command confirms the project is set up?
+- [verify reports a problem](use-cases/verify-reports-a-problem.md): what does each failing line of `verify` mean (`WARN`, `FAIL`, `NOT CHECKED`, `Directory not found`), which command fixes it, which output confirms the fix, and which checks does `verify` leave to `status`?
 - [Claude Code was blocked from a file or a command](use-cases/claude-code-blocked.md): what does a `Secretless: blocked` message from the guard hook mean, how do I give the command the secret by name instead, and how do I confirm the project is still protected?
 - [A credential reached a Claude Code transcript](use-cases/transcript-credential.md): how do I check whether a saved transcript holds a credential, redact it with `clean`, turn on the watcher that redacts later ones, and what is left for me to do, such as rotating the key?
 - [I want to protect MCP server credentials](use-cases/secure-mcp-configs.md): how do I protect the API keys that MCP client configs hold in plaintext JSON?
