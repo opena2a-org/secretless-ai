@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -179,6 +180,7 @@ beforeEach(() => {
   standIn.secretTool = path.join(standInDir, 'secret-tool');
   fs.writeFileSync(standIn.security, SECURITY_STAND_IN, { mode: 0o755 });
   fs.writeFileSync(standIn.secretTool, SECRET_TOOL_STAND_IN, { mode: 0o755 });
+  startOnce();
   mcpJson = path.join(project, '.mcp.json');
   original = JSON.stringify({
     mcpServers: {
@@ -188,6 +190,21 @@ beforeEach(() => {
   }, null, 2);
   fs.writeFileSync(mcpJson, original);
 });
+
+/**
+ * The first start of a program file is its slow one: perl comes off the disk,
+ * and the system checks a new file before it runs it. On a busy machine that
+ * start can outlast the bound on the first keychain call, and the stand-in is
+ * then ended before it wrote its line to calls.log. So each stand-in is
+ * started once before the run a cell measures, on a call that answers at once
+ * (nothing is locked yet), and what that start wrote is removed: the run finds
+ * no call logged and no pid, and no first start lies inside its bounded call.
+ */
+function startOnce(): void {
+  execFileSync(standIn.security, ['default-keychain']);
+  execFileSync(standIn.secretTool, ['search']);
+  for (const written of ['calls.log', 'hang.pid']) fs.rmSync(path.join(standInDir, written), { force: true });
+}
 
 afterEach(() => {
   Object.defineProperty(process, 'platform', savedPlatform);
