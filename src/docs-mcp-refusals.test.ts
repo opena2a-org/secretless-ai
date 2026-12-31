@@ -32,6 +32,11 @@ import { fencedBlocks } from './docs-pages.test-support';
  * project, its pinned program is changed, and the built wrapper is run. Each line it prints must
  * be a line of the page, and the commands the page gives must show the change and pin again.
  *
+ * A row that gives `protect-mcp` or `mcp-unprotect` is held to a run as well. One table makes each
+ * such row's refusal in a config of the home directory and in a project's `.mcp.json`, follows what
+ * the row gives there, and the server must start; what the row says does not resolve it must not.
+ * A row that names either command and is not in the table fails.
+ *
  * `--help` and `--version` exit 0 without a server and are no refusal. The exit that hands on
  * the server's own exit code is the one exit that is none either, and it is named below.
  */
@@ -376,6 +381,9 @@ interface Ran { status: number | null; out: string; err: string }
 
 interface Entry { command: string; args: string[]; env?: Record<string, string> }
 
+/** Where a program is started: in `cwd`, or in a directory that is gone by the time it starts. */
+interface StartedIn { cwd?: string; gone?: boolean }
+
 /**
  * A home of its own and a project whose `.mcp.json` has one server with one secret, protected by
  * the built CLI. The secret's value is made here, and is in no file of this repository.
@@ -386,6 +394,8 @@ function protectedProject(options: { scope?: 'project' | 'home'; command?: strin
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'secretless-mcp-refusals-')));
   made.push(root);
   const [home, project] = ['home', 'project'].map((name) => path.join(root, name));
+  // Where the project is, and where a client starts its servers: `move` changes it.
+  let place = project;
   const dataDir = path.join(home, '.secretless-ai');
   for (const dir of [project, dataDir]) fs.mkdirSync(dir, { recursive: true });
   // As `backend set local` leaves it: `local` is the encrypted file.
@@ -397,14 +407,20 @@ function protectedProject(options: { scope?: 'project' | 'home'; command?: strin
   // The server says that it started, and nothing of what it was given.
   fs.writeFileSync(program, `require('fs').writeFileSync(${JSON.stringify(startedFile)}, 'started');\n`);
   const value = ['planted', crypto.randomBytes(20).toString('hex')].join('');
-  const config = options.scope === 'home' ? path.join(home, '.cursor', 'mcp.json') : path.join(project, '.mcp.json');
+  let config = options.scope === 'home' ? path.join(home, '.cursor', 'mcp.json') : path.join(project, '.mcp.json');
   fs.mkdirSync(path.dirname(config), { recursive: true });
   fs.writeFileSync(config, JSON.stringify({ mcpServers: { [SERVER]: { command: options.command ?? 'node', args: [program], env: { [SECRET_NAME]: value } } } }));
 
   let printed = '';
-  const run = (file: string, args: string[]): Ran => {
-    const res = spawnSync(process.execPath, [file, ...args], {
-      cwd: project,
+  const run = (file: string, args: string[], at: StartedIn = {}): Ran => {
+    // `gone`: a directory that is removed after the shell entered it and before the program starts.
+    const gone = path.join(root, 'gone');
+    if (at.gone) fs.mkdirSync(gone);
+    const [program, argv] = at.gone
+      ? ['/bin/sh', ['-c', 'cd "$1" && rmdir "$1" && shift && exec "$@"', 'sh', gone, process.execPath, file, ...args]]
+      : [process.execPath, [file, ...args]];
+    const res = spawnSync(program, argv, {
+      cwd: at.cwd ?? place,
       encoding: 'utf-8',
       timeout: 60_000,
       env: { PATH: process.env.PATH, HOME: home, USER: 'demo', SECRETLESS_OS_KEYCHAIN: 'off', OPENA2A_TELEMETRY: 'off' },
@@ -427,10 +443,30 @@ function protectedProject(options: { scope?: 'project' | 'home'; command?: strin
     client,
     cli,
     /** Start the entry as a client does: the wrapper, with the args the config holds now. */
-    start: (): Ran => {
+    start: (at: StartedIn = {}): Ran => {
       const now = read();
       expect(now.command, 'the entry starts the built wrapper').toBe(WRAPPER);
-      return run(WRAPPER, now.args);
+      return run(WRAPPER, now.args, at);
+    },
+    /** Which kind of config the entry is in. */
+    scope: options.scope ?? 'project',
+    root,
+    dataDir,
+    /** The args `protect-mcp` wrote into the entry. */
+    protectedArgs: [...entry.args],
+    /** The project's directory now, and the entry's config file now. */
+    place: (): string => place,
+    config: (): string => config,
+    /** Run node with the home and environment the CLI is run with. */
+    node: (...args: string[]): Ran => run(args[0], args.slice(1)),
+    /** Move the project's directory. The server's program stays where the entry's args name it. */
+    move: (): void => {
+      const to = path.join(root, 'moved');
+      fs.renameSync(project, to);
+      fs.mkdirSync(project);
+      fs.copyFileSync(path.join(to, path.basename(program)), program);
+      if (config.startsWith(project + path.sep)) config = path.join(to, path.relative(project, config));
+      place = to;
     },
     /** The entry as the config holds it now. */
     entry: read,
@@ -771,4 +807,320 @@ describe(`${PAGE} explains every case in which the MCP wrapper does not start a 
     expect(box.started(), 'the server starts once its config is restored and protected again').toBe(true);
     expect(box.valuePrinted()).toBe(false);
   }, 120_000);
+
+  // -------------------------------------------------------------------------
+  // Every row that names protect-mcp or mcp-unprotect, in each kind of config
+  // -------------------------------------------------------------------------
+
+  type Box = ReturnType<typeof protectedProject>;
+  type Scope = 'home' | 'project';
+  const SCOPES: Scope[] = ['home', 'project'];
+  /** What `make` leaves for the steps: where the refused start is made, and a file it wrote. */
+  interface Made { at?: StartedIn; file?: string }
+  /**
+   * One thing a row tells its reader to do. `run`: a command of the CLI, which the row's third
+   * cell names as `npx secretless-ai <run>`; it exits 0, prints `prints` (a text, or one made of the server's own names), and with `writes: false`
+   * leaves the entry's config as it was. `act`: an edit by hand, which the cell tells in `says`.
+   */
+  interface Step { run?: string; prints?: string | ((box: Box) => string); writes?: false; act?: (box: Box, made: Made) => void; says?: string }
+  /**
+   * What a row says of a refusal in one kind of config. `row`: text of its first cell. `steps`:
+   * what it gives, after which the server starts, or with `ends: 'restored'` the entry is as it
+   * was before it was protected. `not`: what it says does not resolve it there, after which the
+   * server is still not started, or is left unprotected with its values in `env`.
+   */
+  interface Way { row: string; steps: Step[]; not?: Step[]; ends?: 'restored' }
+  /**
+   * A refusal, made the same way in each kind of config. A kind with no way is one the refusal
+   * does not arise in: made there, the server starts.
+   */
+  interface Held { name: string; command?: string; make: (box: Box) => Made | void; home?: Way; project?: Way }
+
+  const both = (way: Way): { home: Way; project: Way } => ({ home: way, project: way });
+  const unprotect: Step = { run: 'mcp-unprotect' };
+  const protect: Step = { run: 'protect-mcp' };
+  const status: Step = { run: 'mcp-status' };
+  const flagValue = (entry: Entry, flag: string, value: string): void => { entry.args[entry.args.indexOf(flag) + 1] = value; };
+  const writtenBack = (says: string): Step => ({ says, act: (box) => box.edit((entry) => { entry.args = [...box.protectedArgs]; }) });
+  const removed = (says: string, file: (box: Box, made: Made) => string): Step => ({ says, act: (box, made) => fs.rmSync(file(box, made)) });
+  const copied = (box: Box): Made => {
+    const file = box.scope === 'home' ? path.join(box.place(), '.mcp.json') : path.join(box.place(), '.cursor', 'mcp.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ mcpServers: { [SERVER]: box.entry() } }));
+    return { file };
+  };
+  const pinsFile = (box: Box): string => path.join(box.dataDir, 'mcp-pins.json');
+  const missingProgram = ['no-such-server', crypto.randomBytes(4).toString('hex')].join('-');
+  const namedByFullPath = (entry: Entry): void => {
+    if (entry.command === WRAPPER) entry.args[afterDashes(entry)] = process.execPath;
+    else entry.command = process.execPath;
+  };
+  /** The names stored for the pair are deleted and its binding is left, as a removal that stopped part way leaves them. */
+  const EMPTIED = [
+    'const { McpVault } = require(process.argv[1]);',
+    'const [client, server, storeDir] = process.argv.slice(2);',
+    '(async () => {',
+    "  const vault = new McpVault({ storeDir, backendType: 'local' });",
+    '  const binding = await vault.getBinding(client, server);',
+    "  if (!binding) throw new Error('no binding is stored');",
+    '  await vault.removeServerSecrets(client, server);',
+    '  await vault.storeBinding(client, server, binding);',
+    '})().catch((err) => { console.error(String(err)); process.exit(1); });',
+  ].join('\n');
+
+  const IN_HOME = 'In a config in your home directory';
+  const IN_PROJECT = "In a project's `.mcp.json`";
+  const TWO_LEAVE = 'leave the entry unprotected, with its values in `env`';
+
+  /** Three ways an edit of the args stops the wrapper before it reads the store, and what the rows give for each. */
+  const argsEdited = (name: string, row: string, says: string, make: (box: Box) => void, first: Step[] = []): Held[] => [
+    { name: `${name}, written back`, make, ...both({ row, steps: [...first, writtenBack(says)] }) },
+    {
+      name: `${name}, restored and protected again`,
+      make,
+      home: { row, steps: [unprotect, protect] },
+      project: { row, not: [unprotect, protect], steps: [writtenBack(says), unprotect, protect] },
+    },
+  ];
+  /** An entry whose binding `protect-mcp` writes again in a home config, and leaves in a `.mcp.json`. */
+  const bindingEdited = (name: string, row: string, make: (box: Box) => void): Held => ({
+    name,
+    make,
+    home: { row, steps: [status, protect] },
+    project: { row, not: [protect], steps: [status, unprotect, protect] },
+  });
+
+  const HELD: Held[] = [
+    ...argsEdited('args with no command after --', 'Usage: secretless-mcp', "Write `--` and the server's command back", (box) => {
+      box.edit((entry) => { entry.args.splice(entry.args.indexOf('--')); });
+    }),
+    ...argsEdited('an empty --server', '--server must be given a non-empty value', 'Write the name back', (box) => {
+      box.edit((entry) => flagValue(entry, '--server', ''));
+    }, [{ ...status, prints: (box) => `  ${box.client} (` }]),
+    ...argsEdited('names that changed', 'No binding for client', 'write them back', (box) => {
+      box.edit((entry) => flagValue(entry, '--server', 'other'));
+    }),
+    {
+      name: 'a store that no longer holds the secrets',
+      make: (box) => fs.rmSync(box.storeFile),
+      ...both({
+        row: 'No binding for client',
+        not: [protect],
+        steps: [{ ...status, prints: 'Backend: local' }, { run: 'backend set local' }, unprotect, protect],
+      }),
+    },
+    {
+      name: 'a store directory that was deleted',
+      make: (box) => fs.rmSync(path.dirname(box.storeFile), { recursive: true }),
+      ...both({ row: 'Vault directory not found', steps: [unprotect, protect] }),
+    },
+    bindingEdited('a binding id taken out', 'is not bound to its stored secrets', (box) => {
+      box.edit((entry) => { entry.args.splice(entry.args.indexOf('--binding'), 2); });
+    }),
+    bindingEdited('a binding id that is another', 'does not match the one stored for its secrets', (box) => {
+      box.edit((entry) => flagValue(entry, '--binding', [...entry.args[entry.args.indexOf('--binding') + 1]].reverse().join('')));
+    }),
+    {
+      name: 'a changed command',
+      make: (box) => box.edit((entry) => { entry.args.push('--verbose'); }),
+      home: { row: 'The command or arguments', steps: [status, protect] },
+      project: {
+        row: 'The command or arguments',
+        not: [protect],
+        steps: [status, unprotect, { says: 'make the change in the restored entry', act: (box) => box.edit((entry) => { entry.args.push('--verbose'); }) }, protect],
+      },
+    },
+    {
+      name: 'a project entry started outside its project',
+      make: (box) => ({ at: { cwd: box.root } }),
+      project: { row: 'and this entry was started in', steps: [{ ...status, prints: 'protected and bound' }, { ...protect, writes: false }] },
+    },
+    {
+      name: 'a project that was moved',
+      make: (box) => box.move(),
+      project: { row: 'and <file> could not be resolved', steps: [{ ...status, prints: 'is not on this machine' }, { ...protect, prints: 'bound again' }] },
+    },
+    {
+      name: 'a start directory that is gone',
+      make: () => ({ at: { gone: true } }),
+      ...both({ row: 'was started in could not be resolved', not: [status, protect], steps: [{ says: 'Restart the client in a directory that exists', act: () => undefined }] }),
+    },
+    {
+      name: 'a copy of the entry in a project-level config',
+      make: copied,
+      home: {
+        row: "Run '<command> protect-mcp' in <dir>",
+        steps: [status, { ...protect, prints: 'the binding was replaced' }, removed('then remove the copied entry', (_, made) => made.file as string)],
+      },
+      project: {
+        row: 'The server was not started. Remove that copy.',
+        not: [status, { ...protect, writes: false }],
+        steps: [removed('Remove the copied entry', (_, made) => made.file as string)],
+      },
+    },
+    {
+      name: 'a project-level config too large to check',
+      make: (box) => {
+        const file = path.join(box.place(), '.cursor', 'mcp.json');
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, JSON.stringify({ mcpServers: {}, filler: 'x'.repeat(1048577) }));
+        return { file };
+      },
+      ...both({ row: 'could not be checked for a copy', not: [status, protect], steps: [removed('or remove it', (_, made) => made.file as string)] }),
+    },
+    {
+      name: 'a pins file that holds no list of pins',
+      make: (box) => fs.writeFileSync(pinsFile(box), 'not a list of pins'),
+      ...both({ row: 'holds the pinned programs', not: [protect], steps: [removed('remove it', pinsFile), protect] }),
+    },
+    {
+      name: 'a store that cannot be decrypted',
+      make: (box) => fs.writeFileSync(box.storeFile, 'not a store'),
+      ...both({ row: 'Failed to load secrets for', steps: [unprotect], ends: 'restored' }),
+    },
+    {
+      name: 'a binding with no secret stored',
+      make: (box) => {
+        const emptied = box.node('-e', EMPTIED, path.join(ROOT, 'dist', 'mcp', 'vault.js'), box.client, SERVER, path.dirname(box.storeFile));
+        expect(emptied.status, emptied.err).toBe(0);
+      },
+      ...both({ row: 'No secrets are stored for', not: [protect], steps: [{ ...status, prints: 'no secret is stored for the pair it reads' }, unprotect, protect] }),
+    },
+    {
+      name: 'a command that cannot be started, named by its full path in the restored config',
+      command: missingProgram,
+      make: () => undefined,
+      ...both({ row: 'Failed to start', steps: [unprotect, { says: 'change the command there', act: (box) => box.edit(namedByFullPath) }, protect] }),
+    },
+    {
+      name: 'a command that cannot be started, named by its full path in the protected entry',
+      command: missingProgram,
+      make: () => undefined,
+      home: { row: 'Failed to start', steps: [{ says: 'A change made in the protected entry', act: (box) => box.edit(namedByFullPath) }, protect] },
+      project: {
+        row: 'Failed to start',
+        not: [{ says: 'A change made in the protected entry', act: (box) => box.edit(namedByFullPath) }, protect],
+        steps: [unprotect, { says: 'change the command there', act: (box) => box.edit(namedByFullPath) }, protect],
+      },
+    },
+  ];
+
+  /** A command of the CLI as a row names it. */
+  const NAMED = /^npx secretless-ai (.+)$/;
+  const namesIt = (span: string): boolean => /\b(?:protect-mcp|mcp-unprotect)\b/.test(span);
+  /** The rows whose third cell names `protect-mcp` or `mcp-unprotect`. */
+  const NAMING = rowsOf(PAGE_TEXT).filter((row) => spansOf(row.cells[2] ?? '').some(namesIt));
+  /** Whether a row's first cell holds `text`. */
+  const holds = (row: Row, text: string): boolean => row.spans.some((span) => span.includes(text));
+  /** A span with a value for each `<...>`, as a pattern of the whole text. */
+  const withValues = (span: string): RegExp =>
+    new RegExp(`^${span.split(/<[a-z]+>/).map((text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+?')}$`);
+  /** The one row whose first cell is a line the built wrapper printed. */
+  const rowPrinted = (line: string): Row => {
+    const bare = line.replace(PREFIX, '');
+    const rows = rowsOf(PAGE_TEXT).filter((row) => row.spans.some((span) => withValues(span).test(bare)));
+    expect(rows.map((row) => row.line), `the one row under "${SECTION}" for: ${bare}`).toHaveLength(1);
+    return rows[0];
+  };
+  const waysOf = (held: Held): Way[] => SCOPES.flatMap((scope) => held[scope] ?? []);
+  const ran = (way: Way): string[] => [...way.steps, ...(way.not ?? [])].flatMap((step) => step.run ?? []);
+  const sequence = (way: Way | undefined): string => JSON.stringify(way ? [way.steps, way.not ?? []].map((steps) => steps.map((step) => step.run ?? step.says)) : null);
+
+  it('every row that names protect-mcp or mcp-unprotect is held to a run in a home config and in a .mcp.json', () => {
+    expect(NAMING.length, `rows under "${SECTION}" that name protect-mcp or mcp-unprotect`).toBeGreaterThan(0);
+    for (const row of NAMING) {
+      const ways = HELD.flatMap(waysOf).filter((way) => holds(row, way.row));
+      expect(ways.length, `${PAGE}:${row.line} names protect-mcp or mcp-unprotect, and nothing here runs what it says`).toBeGreaterThan(0);
+      // Each command the row gives is run: none is taken on trust.
+      const given = spansOf(row.cells[2]).flatMap((span) => span.match(NAMED)?.[1] ?? []);
+      expect(given.some(namesIt), `${PAGE}:${row.line} names the command as \`npx secretless-ai ...\``).toBe(true);
+      for (const command of given) {
+        expect(ways.flatMap(ran).some((run) => withValues(command).test(run)), `${PAGE}:${row.line} gives \`${command}\`, which is not run here`).toBe(true);
+      }
+    }
+    for (const held of HELD) {
+      for (const way of waysOf(held)) {
+        expect(NAMING.filter((row) => holds(row, way.row)).map((row) => row.line), `the one row for "${way.row}"`).toHaveLength(1);
+      }
+      // What differs between the two kinds of config, the row says of each by name.
+      if (sequence(held.home) === sequence(held.project) || !held.home || !held.project) continue;
+      const [row] = NAMING.filter((each) => holds(each, (held.home as Way).row));
+      if (!holds(row, (held.project as Way).row)) continue;
+      expect(row.cells[2], `${PAGE}:${row.line}: ${held.name} is resolved otherwise in a home config than in a .mcp.json`).toContain(HOME_CONFIG);
+      expect(spansOf(row.cells[2]), `${PAGE}:${row.line}: ${held.name}`).toContain(PROJECT_CONFIG);
+    }
+  });
+
+  /** A protected server and the refusal made, with the row of the line the built wrapper printed. */
+  const refusedIn = (held: Held, scope: Scope): { box: Box; made: Made; row: Row; line: string } | { box: Box; made: Made; row?: undefined } => {
+    const box = protectedProject({ scope, ...(held.command ? { command: held.command } : {}) });
+    const made = held.make(box) ?? {};
+    const start = box.start(made.at);
+    if (start.status === 0) return { box, made };
+    expect([1, 2], start.err).toContain(start.status);
+    expect(box.started(), 'the server was not started').toBe(false);
+    const line = linesOf(start.err)[0];
+    return { box, made, row: rowPrinted(line), line };
+  };
+
+  /** The steps, each as the row tells it. */
+  const follow = (steps: Step[], box: Box, made: Made, row: Row): void => {
+    for (const step of steps) {
+      if (step.says !== undefined) expect(row.cells[2], `${PAGE}:${row.line}, what resolves it`).toContain(step.says);
+      step.act?.(box, made);
+      if (step.run === undefined) continue;
+      expect(spansOf(row.cells[2]).some((span) => withValues(span.match(NAMED)?.[1] ?? '').test(step.run as string)), `${PAGE}:${row.line} names \`npx secretless-ai ${step.run}\``).toBe(true);
+      const before = fs.readFileSync(box.config(), 'utf-8');
+      const out = box.cli(...step.run.split(' '));
+      expect(out.status, out.out + out.err).toBe(0);
+      if (step.prints !== undefined) expect(out.out).toContain(typeof step.prints === 'string' ? step.prints : step.prints(box));
+      if (step.writes === false) expect(fs.readFileSync(box.config(), 'utf-8'), `${step.run} leaves the config as it was`).toBe(before);
+    }
+  };
+
+  /** Whether the entry is as it was before it was protected: its own command, and its value in `env`. */
+  const unprotected = (box: Box): boolean => box.entry().command !== WRAPPER && Object.keys(box.entry().env ?? {}).includes(SECRET_NAME);
+
+  it.each(HELD.flatMap((held) => SCOPES.map((scope) => ({ held, scope, name: `${held.name}, in a ${scope === 'home' ? 'home config' : '.mcp.json'}` }))))(
+    'what the row gives resolves it, and what it says does not resolve it does not: $name',
+    ({ held, scope }) => {
+      const way = held[scope];
+      const first = refusedIn(held, scope);
+      if (way === undefined) {
+        expect(first.row, `${held.name} is no refusal in a ${scope} config: the server starts`).toBeUndefined();
+        expect(first.box.started()).toBe(true);
+        return;
+      }
+      if (first.row === undefined) throw new Error(`${held.name}: the server started, and no refusal was made`);
+      const { box, made, row } = first;
+      expect(holds(row, way.row), `${PAGE}:${row.line} is the row for "${way.row}"`).toBe(true);
+      expect(NAMING.map((each) => each.line)).toContain(row.line);
+
+      follow(way.steps, box, made, row);
+      if (way.ends === 'restored') {
+        expect(unprotected(box), 'the entry is as it was before it was protected').toBe(true);
+      } else {
+        const start = box.start();
+        expect(start.status, start.err).toBe(0);
+        expect(box.started(), 'the server starts once the row is followed').toBe(true);
+      }
+      expect(box.valuePrinted()).toBe(false);
+      if (way.not === undefined) return;
+
+      // What the row says does not resolve it here, on a refusal made again.
+      const again = refusedIn(held, scope);
+      if (again.row === undefined) throw new Error(`${held.name}: the server started, and no refusal was made`);
+      follow(way.not, again.box, again.made, row);
+      if (unprotected(again.box)) {
+        expect(row.cells[2], `${PAGE}:${row.line} says what the commands leave in a .mcp.json`).toContain(TWO_LEAVE);
+        expect(row.cells[2]).toContain(IN_PROJECT);
+        expect(row.cells[2]).toContain(IN_HOME);
+      } else {
+        expect(again.box.start(again.made.at).status, 'the server is still not started').not.toBe(0);
+        expect(again.box.started()).toBe(false);
+      }
+      expect(again.box.valuePrinted()).toBe(false);
+    },
+    120_000,
+  );
 });
