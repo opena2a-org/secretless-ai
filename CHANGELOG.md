@@ -40,9 +40,11 @@ hours.` and both end 8 hours later. The line is printed by a run that starts a
 session: on a session that is warm already `--ttl` is read as it was, starts
 none, and the line is not printed. `docs/troubleshooting.md` gains the third
 way out under "Over SSH on macOS", and `docs/commands.md`, `docs/install.md`
-and `docs/exit-codes.md` say the same. The compiled helper was built from the
-new source and not run: no test asks a person for Touch ID, so the tests run a
-stand-in helper and a stand-in `security`.
+and `docs/exit-codes.md` say the same. The tests of `warm` run a stand-in
+helper and a stand-in `security`, and one test builds the real helper and runs
+it only in a session with no screen, where no prompt can appear. The real
+helper was not run for this change: that test was skipped, because the session
+it ran in has a screen.
 
 **With `--aim-url` set, the broker reads the answer an AIM server gives for an
 agent: a verified agent can be served, and an agent AIM has not verified is
