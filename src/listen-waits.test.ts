@@ -43,6 +43,11 @@ const LISTENS_ITSELF: Record<string, Named> = {
     reason: 'a listen on a socket path, not on a loopback port, whose error code is the outcome the test reads: '
       + 'its `error` listener settles the promise with that code',
   },
+  'src/release-artifact-review.test-support.ts': {
+    calls: 1,
+    reason: 'inside the source text of the stand-in registry, a child program the helper starts: it hears `error` '
+      + 'before the listen and exits at once, and the helper rejects with the child\'s stderr',
+  },
   'src/scan-egress.test.ts': {
     calls: 1,
     reason: 'inside the source text of a child program the test starts, which hears no `error`: a refused listen '
