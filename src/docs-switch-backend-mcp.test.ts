@@ -41,6 +41,14 @@
  *   changed since included. A server is moved without it by its keys put
  *   back into its entry's env.
  *
+ * It then said one server can be moved that way and the rest of its file left
+ * as it is. `protect-mcp` handles every wrapped entry of the files it
+ * rewrites (bindWrapped): with no binding stored in the new backend, a home
+ * entry whose keys were not put back is bound anew with no secret, and starts
+ * from neither backend afterwards. A `.mcp.json` entry whose keys were not put
+ * back is left as it is. The page now says to put back the keys of every
+ * protected server in the home configs and run `protect-mcp` once.
+ *
  * Each test below runs the code and then reads the page for the sentence that
  * says what the code did. A sentence here is the page's own, with runs of
  * white space read as one space: change the two together.
@@ -107,6 +115,8 @@ let project: string;
 let held: Map<string, string>;
 /** The key the MCP config gives `weather`, made for this test. */
 let key: string;
+/** The key a config of two servers gives `maps`, made for this test. */
+let mapsKey: string;
 
 /** A Vault KV v2 mount at `secret/` over `held`: it reads, lists, writes and deletes any key. */
 function kvServer() {
@@ -145,10 +155,10 @@ function kvServer() {
 
 type Entry = { command: string; args: string[]; env?: Record<string, string> };
 
-/** The `weather` entry of a config file as it is now. */
-function entryIn(file: string): Entry {
-  const config = JSON.parse(fs.readFileSync(file, 'utf-8')) as { mcpServers: { weather: Entry } };
-  return config.mcpServers.weather;
+/** The entry of `server` in a config file as it is now. */
+function entryIn(file: string, server: string): Entry {
+  const config = JSON.parse(fs.readFileSync(file, 'utf-8')) as { mcpServers: Record<string, Entry> };
+  return config.mcpServers[server];
 }
 
 /** The config under the home directory every test starts with. */
@@ -163,7 +173,7 @@ function projectFile(): string {
 
 /** The `weather` entry of the home config as it is now. */
 function entry(): Entry {
-  return entryIn(homeFile());
+  return entryIn(homeFile(), 'weather');
 }
 
 /** `protect-mcp` as the tests here run it: this HOME, this project directory, the configured backend. */
@@ -196,19 +206,29 @@ function wrapperStore(backendType: 'local' | 'vault'): McpVault {
   return new McpVault({ storeDir: path.join(home, '.secretless-ai', 'mcp-vault'), backendType });
 }
 
-/** Whether the wrapper would start a `weather` entry (the home one unless given) from `store`: the check it runs before it reads a secret. */
-async function starts(store: McpVault, of: Entry = entry()): Promise<boolean> {
+/** The binding id an entry carries in its args. */
+function bindingIn(of: Entry): string {
+  return of.args[of.args.indexOf('--binding') + 1];
+}
+
+/**
+ * Whether the wrapper would start the entry of `server` in `file` (the home
+ * config unless given) from `store`: the check it runs before it reads a
+ * secret.
+ */
+async function starts(store: McpVault, server: string, file: string = homeFile()): Promise<boolean> {
+  const of = entryIn(file, server);
   const args = of.args;
   const at = args.indexOf('--');
   const client = args[args.indexOf('--client') + 1];
   const verdict = await checkLaunch(store, {
     client,
-    server: 'weather',
-    binding: args[args.indexOf('--binding') + 1],
+    server,
+    binding: bindingIn(of),
     command: args[at + 1],
     args: args.slice(at + 2),
   });
-  return verdict.refused === false && Object.keys(await store.getServerSecrets(client, 'weather')).length > 0;
+  return verdict.refused === false && Object.keys(await store.getServerSecrets(client, server)).length > 0;
 }
 
 /** The built wrapper, started with the entry's args under the temporary HOME. */
@@ -234,6 +254,7 @@ beforeEach(() => {
   held = new Map();
   vi.stubGlobal('fetch', kvServer());
   key = ['wx', 'plain', crypto.randomBytes(8).toString('hex')].join('-');
+  mapsKey = ['mp', 'plain', crypto.randomBytes(8).toString('hex')].join('-');
   fs.writeFileSync(path.join(home, '.cursor', 'mcp.json'), unprotectedConfig());
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -258,6 +279,13 @@ function unprotectedConfig(): string {
   }, null, 2);
 }
 
+/** A config of two unprotected servers: `weather` as above, and `maps` with its own key in `env`. */
+function twoServerConfig(): string {
+  const config = JSON.parse(unprotectedConfig()) as { mcpServers: Record<string, Entry> };
+  config.mcpServers.maps = { command: 'node', args: [path.join(root, 'maps.js')], env: { MAPS_API_KEY: mapsKey, MAPS_UNITS: 'metric' } };
+  return JSON.stringify(config, null, 2);
+}
+
 describe(`${PAGE} says what a switch does to a protected MCP server`, () => {
   it('from `local`, `migrate` copies the stored secret and nothing `protect-mcp` stored', async () => {
     writeBackendConfig('local');
@@ -268,7 +296,7 @@ describe(`${PAGE} says what a switch does to a protected MCP server`, () => {
     expect(fs.existsSync(path.join(home, '.secretless-ai', 'mcp-vault', 'secrets.enc'))).toBe(true);
     expect(await wrapperStore('local').getServerSecrets('cursor', 'weather')).toEqual({ WEATHER_API_KEY: key });
     expect(await new LocalBackend().resolve('mcp')).toEqual({});
-    expect(await starts(wrapperStore('local'))).toBe(true);
+    expect(await starts(wrapperStore('local'), 'weather')).toBe(true);
 
     expect(await runMigrate(['--from', 'local', '--to', 'vault'])).toBe(0);
     expect([...held.keys()]).toEqual(['secret/DEMO_SWITCH_NAME']);
@@ -276,11 +304,11 @@ describe(`${PAGE} says what a switch does to a protected MCP server`, () => {
     // The entry names no backend, so its wrapper now reads the new one, which holds nothing for it.
     expect(readBackendConfig()).toBe('vault');
     expect(entry().args).not.toContain('--backend');
-    expect(await starts(wrapperStore('vault'))).toBe(false);
+    expect(await starts(wrapperStore('vault'), 'weather')).toBe(false);
 
     // The old backend selected again, with no protect-mcp in between: the entry starts as before.
     writeBackendConfig('local');
-    expect(await starts(wrapperStore('local'))).toBe(true);
+    expect(await starts(wrapperStore('local'), 'weather')).toBe(true);
 
     expect(copyRow('Copies')[0]).toBe(
       'every stored secret: the names `secret list` prints. It does not bring a protected MCP server across: see [Protected MCP servers are not brought across](#protected-mcp-servers-are-not-brought-across)',
@@ -298,7 +326,7 @@ describe(`${PAGE} says what a switch does to a protected MCP server`, () => {
     writeBackendConfig('vault');
     await protectMcp({ wrapperPath: WRAPPER, projectDir: project });
     expect([...held.keys()].sort()).toEqual(['mcp-binding/cursor/weather', 'mcp/cursor/weather/WEATHER_API_KEY']);
-    expect(await starts(wrapperStore('vault'))).toBe(true);
+    expect(await starts(wrapperStore('vault'), 'weather')).toBe(true);
 
     expect(await runMigrate(['--from', 'vault', '--to', 'local'])).toBe(0);
     expect(await new LocalBackend().resolve('mcp')).toEqual({});
@@ -323,12 +351,12 @@ describe(`${PAGE} says what a switch does to a protected MCP server`, () => {
     // A protected server whose store holds its secrets and no binding is not started.
     held.clear();
     await protectMcp({ wrapperPath: WRAPPER, projectDir: project });
-    expect(await starts(wrapperStore('vault'))).toBe(true);
+    expect(await starts(wrapperStore('vault'), 'weather')).toBe(true);
     held.delete('mcp-binding/cursor/weather');
     // The value cache answered for the binding a moment ago: the store is read again.
     clearCacheFile();
     expect(await wrapperStore('vault').getServerSecrets('cursor', 'weather')).toEqual({ WEATHER_API_KEY: key });
-    expect(await starts(wrapperStore('vault'))).toBe(false);
+    expect(await starts(wrapperStore('vault'), 'weather')).toBe(false);
 
     expect(section()).toContain(
       "For each server it protects, `protect-mcp` stores the server's secrets under `mcp/` and a binding under `mcp-binding/`. Without its binding the wrapper does not start a server.",
@@ -361,7 +389,7 @@ describe(`${PAGE} says what a switch does to a protected MCP server`, () => {
     expect(args.slice(args.indexOf('--backend'), args.indexOf('--backend') + 2)).toEqual(['--backend', 'vault']);
     // It reads Vault whatever is configured.
     expect(readBackendConfig()).toBe('local');
-    expect(await starts(wrapperStore('vault'))).toBe(true);
+    expect(await starts(wrapperStore('vault'), 'weather')).toBe(true);
 
     fs.writeFileSync(path.join(home, '.cursor', 'mcp.json'), unprotectedConfig());
     held.clear();
@@ -400,11 +428,11 @@ describe(`${PAGE} says what a switch does to a protected MCP server`, () => {
 
       // A binding in the new backend, and no secret.
       expect([...held.keys()]).toEqual(['mcp-binding/cursor/weather']);
-      expect(await starts(wrapperStore('vault'))).toBe(false);
+      expect(await starts(wrapperStore('vault'), 'weather')).toBe(false);
 
       // The entry carries the new binding, so the old backend's does not match it.
       writeBackendConfig('local');
-      expect(await starts(wrapperStore('local'))).toBe(false);
+      expect(await starts(wrapperStore('local'), 'weather')).toBe(false);
       const run = startEntry();
       expect(run.status).toBe(1);
       expect(run.stderr).toContain('does not match the one stored for its secrets');
@@ -422,7 +450,7 @@ describe(`${PAGE} says what a switch does to a protected MCP server`, () => {
       await protect();
       const written = fs.readFileSync(projectFile(), 'utf-8');
       expect(written).not.toContain(key);
-      expect(await starts(wrapperStore('local'), entryIn(projectFile()))).toBe(true);
+      expect(await starts(wrapperStore('local'), 'weather', projectFile())).toBe(true);
 
       writeBackendConfig('vault');
       const result = await protect();
@@ -432,12 +460,12 @@ describe(`${PAGE} says what a switch does to a protected MCP server`, () => {
       expect(fs.readFileSync(projectFile(), 'utf-8')).toBe(written);
       expect(result.unbound.map((left) => left.filePath)).toEqual([projectFile()]);
       expect(result.unbound[0].reason).toContain("are not in protect-mcp's backup of this file");
-      expect(await starts(wrapperStore('vault'), entryIn(projectFile()))).toBe(false);
+      expect(await starts(wrapperStore('vault'), 'weather', projectFile())).toBe(false);
 
       // The old backend selected again: it starts as before, and the home entry of the same run does not.
       writeBackendConfig('local');
-      expect(await starts(wrapperStore('local'), entryIn(projectFile()))).toBe(true);
-      expect(await starts(wrapperStore('local'))).toBe(false);
+      expect(await starts(wrapperStore('local'), 'weather', projectFile())).toBe(true);
+      expect(await starts(wrapperStore('local'), 'weather')).toBe(false);
 
       expect(section()).toContain(
         "**An entry in a project's `.mcp.json`** is left not bound: no binding is stored for it, and the one its entry carries is not changed. The server does not start from the new backend, and it starts as before when you select the old one again.",
@@ -457,7 +485,7 @@ describe(`${PAGE} says what a switch does to a protected MCP server`, () => {
       expect([...held.keys()].sort()).toEqual(stored);
       expect(result.unbound.map((left) => left.filePath)).toEqual([homeFile()]);
       expect(result.unbound[0].reason).toContain('its --backend argument is');
-      expect(await starts(wrapperStore('vault'))).toBe(true);
+      expect(await starts(wrapperStore('vault'), 'weather')).toBe(true);
 
       expect(section()).toContain(
         'An entry that carries `--backend` keeps reading the backend it names, and a `protect-mcp` that stores in another backend stores nothing for it and leaves its binding as it is.',
@@ -472,14 +500,14 @@ describe(`${PAGE} says what a switch does to a protected MCP server`, () => {
 
       // Where the wrapper looks, and with no binding there it starts neither server.
       expect(await wrapperStore('vault').getServerSecrets('cursor', 'weather')).toEqual({ WEATHER_API_KEY: key });
-      expect(await starts(wrapperStore('vault'))).toBe(false);
-      expect(await starts(wrapperStore('vault'), entryIn(projectFile()))).toBe(false);
+      expect(await starts(wrapperStore('vault'), 'weather')).toBe(false);
+      expect(await starts(wrapperStore('vault'), 'weather', projectFile())).toBe(false);
 
       const result = await protect();
       expect(result.unbound).toEqual([]);
       expect([...held.keys()].sort()).toEqual([...COPIED, 'mcp-binding/claude-code/weather', 'mcp-binding/cursor/weather'].sort());
-      expect(await starts(wrapperStore('vault'))).toBe(true);
-      expect(await starts(wrapperStore('vault'), entryIn(projectFile()))).toBe(true);
+      expect(await starts(wrapperStore('vault'), 'weather')).toBe(true);
+      expect(await starts(wrapperStore('vault'), 'weather', projectFile())).toBe(true);
 
       expect(section()).toContain(
         '**From `1password` or `gcp-sm`, `migrate` finds the secrets under `mcp/` and copies them without the bindings.** Copied into `local` or `keychain`, they are filed under `~/.secretless-ai/store`, where no wrapper looks. Copied into `vault`, `1password` or `gcp-sm`, they are filed where the wrapper looks, and with no binding there it still does not start the server.',
@@ -501,7 +529,7 @@ describe(`${PAGE} says what a switch does to a protected MCP server`, () => {
       writeBackendConfig('vault');
       await protect();
       expect([...held.keys()].sort()).toEqual(['mcp-binding/cursor/weather', 'mcp/cursor/weather/WEATHER_API_KEY']);
-      return starts(wrapperStore('vault'));
+      return starts(wrapperStore('vault'), 'weather');
     }
 
     it('before the switch', async () => {
@@ -533,7 +561,7 @@ describe(`${PAGE} says what a switch does to a protected MCP server`, () => {
       await protect();
       writeBackendConfig('vault');
       await protect();
-      expect(await starts(wrapperStore('vault'))).toBe(false);
+      expect(await starts(wrapperStore('vault'), 'weather')).toBe(false);
       expect(await moved()).toBe(true);
     });
 
@@ -549,7 +577,7 @@ describe(`${PAGE} says what a switch does to a protected MCP server`, () => {
       const result = await protect();
       expect(result.unmoved).toEqual([]);
       expect(fs.readFileSync(projectFile(), 'utf-8')).not.toContain(key);
-      expect(await starts(wrapperStore('vault'), entryIn(projectFile()))).toBe(true);
+      expect(await starts(wrapperStore('vault'), 'weather', projectFile())).toBe(true);
     });
 
     it('`mcp-unprotect` writes back the whole file as it was before the first `protect-mcp`', async () => {
@@ -576,7 +604,7 @@ describe(`${PAGE} says what a switch does to a protected MCP server`, () => {
       expect(fs.readFileSync(claudeFile, 'utf-8')).toBe(claudeBefore);
 
       expect(section()).toContain(
-        "**`mcp-unprotect` writes back the whole of each file as it was before `protect-mcp` first changed it.** Every change made to the file since then is undone: a server added later is gone, and a later edit to an entry is lost. `~/.claude.json` also holds Claude Code's own settings and state, and they go back to what they were as well. For a file that has changed since it was first protected, move its servers one at a time.",
+        "**`mcp-unprotect` writes back the whole of each file as it was before `protect-mcp` first changed it.** Every change made to the file since then is undone: a server added later is gone, and a later edit to an entry is lost. `~/.claude.json` also holds Claude Code's own settings and state, and they go back to what they were as well. For a file that has changed since it was first protected, put the keys back and run `protect-mcp` once, as described above.",
       );
     });
 
@@ -592,7 +620,7 @@ describe(`${PAGE} says what a switch does to a protected MCP server`, () => {
 
       const result = await protect();
       // The home server's key is stored again, and the project's is left in its file.
-      expect(await starts(wrapperStore('vault'))).toBe(true);
+      expect(await starts(wrapperStore('vault'), 'weather')).toBe(true);
       expect(fs.readFileSync(homeFile(), 'utf-8')).not.toContain(key);
       expect(result.unmoved.map((left) => left.filePath)).toEqual([projectFile()]);
       expect(result.unmoved[0].reason).toContain('a value from a project-level config is stored only under a name that holds no stored secret');
@@ -604,41 +632,121 @@ describe(`${PAGE} says what a switch does to a protected MCP server`, () => {
     });
   });
 
-  it("a server's keys put back into its entry's env, `protect-mcp` under the new backend moves it and changes nothing else in the file", async () => {
-    fs.writeFileSync(projectFile(), unprotectedConfig());
-    writeBackendConfig('local');
-    await protect();
-    // Since the first `protect-mcp`: a server added to each file.
-    for (const file of [homeFile(), projectFile()]) {
+  describe('keys put back into the `env` of protected entries, and `protect-mcp` run once with the new backend selected', () => {
+    const SENTENCE =
+      "**To move servers and leave the rest of each file as it is,** select the new backend, put the keys of every protected server in the configs under your home directory back into the `env` of its entry, and run `protect-mcp` once. It stores the keys in the backend in use, binds each entry to them and takes them out of the file again. A protected entry in a home config whose keys you did not put back is handled as \"`protect-mcp` run alone after the switch\" says: where the new backend holds nothing for its server it gets a new binding with no secret, and it starts from neither backend. A `.mcp.json` entry is moved this way too, and one whose keys you did not put back is left as it is. Where the new backend already holds a secret under the server's name, `protect-mcp` leaves the keys of a `.mcp.json` entry in the file, and prints a `secrets not moved:` line with the reason.";
+    const LATER: Entry = { command: 'node', args: ['later.js'] };
+    const files = () => [homeFile(), projectFile()];
+
+    /**
+     * `weather` and `maps` protected under `local` in the home config and in
+     * the project's `.mcp.json`, a server added to each file since, and
+     * `vault` selected.
+     */
+    async function twoProtectedInEachFile(): Promise<void> {
+      for (const file of files()) fs.writeFileSync(file, twoServerConfig());
+      writeBackendConfig('local');
+      await protect();
+      for (const file of files()) {
+        for (const server of ['weather', 'maps']) expect(await starts(wrapperStore('local'), server, file)).toBe(true);
+        edit(file, (config) => {
+          config.mcpServers.later = { ...LATER };
+        });
+      }
+      writeBackendConfig('vault');
+    }
+
+    /** A server's key written back into the `env` of its entry, as a person does it by hand. */
+    function putBack(file: string, server: string, name: string, value: string): void {
       edit(file, (config) => {
-        config.mcpServers.later = { command: 'node', args: ['later.js'] };
+        config.mcpServers[server].env = { ...config.mcpServers[server].env, [name]: value };
       });
     }
 
-    writeBackendConfig('vault');
-    for (const file of [homeFile(), projectFile()]) {
-      edit(file, (config) => {
-        config.mcpServers.weather.env = { ...config.mcpServers.weather.env, WEATHER_API_KEY: key };
-      });
+    /** What is left of each file beside its protected entries: the server added later is as it was, and no key is in the file. */
+    function restOfEachFileIsAsItWas(): void {
+      for (const file of files()) {
+        const text = fs.readFileSync(file, 'utf-8');
+        expect(text).not.toContain(key);
+        expect(text).not.toContain(mapsKey);
+        expect(entryIn(file, 'later')).toEqual(LATER);
+      }
     }
-    const result = await protect();
 
-    expect(result.unbound).toEqual([]);
-    expect(result.unmoved).toEqual([]);
-    expect([...held.keys()].sort()).toEqual([...COPIED, 'mcp-binding/claude-code/weather', 'mcp-binding/cursor/weather'].sort());
-    for (const file of [homeFile(), projectFile()]) {
-      const text = fs.readFileSync(file, 'utf-8');
-      expect(text).not.toContain(key);
-      expect((JSON.parse(text) as { mcpServers: Record<string, Entry> }).mcpServers.later).toEqual({ command: 'node', args: ['later.js'] });
-      expect(entryIn(file).env).toEqual({ WEATHER_REGION: 'eu-west' });
-      expect(await starts(wrapperStore('vault'), entryIn(file))).toBe(true);
-    }
-    // The old backend keeps what it held.
-    expect(await wrapperStore('local').getServerSecrets('cursor', 'weather')).toEqual({ WEATHER_API_KEY: key });
+    it('moves the entries whose keys were put back; a home entry without them gets a new binding and no secret, and a `.mcp.json` one is left as it is', async () => {
+      await twoProtectedInEachFile();
+      for (const file of files()) putBack(file, 'weather', 'WEATHER_API_KEY', key);
+      const homeMapsBefore = entryIn(homeFile(), 'maps');
+      const projectMapsBefore = entryIn(projectFile(), 'maps');
 
-    expect(section()).toContain(
-      "**To move one server and leave the rest of its file as it is,** select the new backend, put the server's keys back into the `env` of its entry in the client's config, and run `protect-mcp`. It stores the keys in the backend in use, binds the entry to them and takes them out of the file again. A `.mcp.json` entry is moved this way too. Where the new backend already holds a secret under the server's name, `protect-mcp` leaves the keys of a `.mcp.json` entry in the file, and prints a `secrets not moved:` line with the reason.",
-    );
+      const result = await protect();
+
+      // `weather` is moved in both files.
+      expect(result.unmoved).toEqual([]);
+      restOfEachFileIsAsItWas();
+      for (const file of files()) {
+        expect(entryIn(file, 'weather').env).toEqual({ WEATHER_REGION: 'eu-west' });
+        expect(await starts(wrapperStore('vault'), 'weather', file)).toBe(true);
+      }
+
+      // The home `maps`, keys not put back: a new binding in the new backend and in the entry, and no secret.
+      expect([...held.keys()].sort()).toEqual(
+        [...COPIED, 'mcp-binding/claude-code/weather', 'mcp-binding/cursor/weather', 'mcp-binding/cursor/maps'].sort(),
+      );
+      const homeMaps = entryIn(homeFile(), 'maps');
+      expect(bindingIn(homeMaps)).not.toBe(bindingIn(homeMapsBefore));
+      expect((await wrapperStore('vault').getBinding('cursor', 'maps'))?.id).toBe(bindingIn(homeMaps));
+      expect(await wrapperStore('vault').getServerSecrets('cursor', 'maps')).toEqual({});
+      expect(await starts(wrapperStore('vault'), 'maps')).toBe(false);
+
+      // The `.mcp.json` `maps`, keys not put back: its entry is what it was, and it is named as left not bound.
+      expect(entryIn(projectFile(), 'maps')).toEqual(projectMapsBefore);
+      expect(result.unbound.map((left) => [left.filePath, left.server])).toEqual([[projectFile(), 'maps']]);
+      expect(result.unbound[0].reason).toContain("are not in protect-mcp's backup of this file");
+      expect(await starts(wrapperStore('vault'), 'maps', projectFile())).toBe(false);
+
+      // The old backend selected again: it keeps what it held, starts the `.mcp.json` `maps` as before and the home one no longer.
+      writeBackendConfig('local');
+      expect(await wrapperStore('local').getServerSecrets('cursor', 'weather')).toEqual({ WEATHER_API_KEY: key });
+      expect(await wrapperStore('local').getServerSecrets('cursor', 'maps')).toEqual({ MAPS_API_KEY: mapsKey });
+      expect(await starts(wrapperStore('local'), 'maps', projectFile())).toBe(true);
+      expect(await starts(wrapperStore('local'), 'maps')).toBe(false);
+
+      expect(section()).toContain(SENTENCE);
+      expect(section()).not.toContain('**To move one server and leave the rest of its file as it is,**');
+    });
+
+    it('with the keys of every protected entry put back, each of them starts from the new backend', async () => {
+      await twoProtectedInEachFile();
+      for (const file of files()) {
+        putBack(file, 'weather', 'WEATHER_API_KEY', key);
+        putBack(file, 'maps', 'MAPS_API_KEY', mapsKey);
+      }
+
+      const result = await protect();
+
+      expect(result.unbound).toEqual([]);
+      expect(result.unmoved).toEqual([]);
+      expect([...held.keys()].sort()).toEqual(
+        ['claude-code', 'cursor']
+          .flatMap((client) => [
+            `mcp/${client}/weather/WEATHER_API_KEY`,
+            `mcp/${client}/maps/MAPS_API_KEY`,
+            `mcp-binding/${client}/weather`,
+            `mcp-binding/${client}/maps`,
+          ])
+          .sort(),
+      );
+      restOfEachFileIsAsItWas();
+      for (const file of files()) {
+        expect(entryIn(file, 'weather').env).toEqual({ WEATHER_REGION: 'eu-west' });
+        expect(entryIn(file, 'maps').env).toEqual({ MAPS_UNITS: 'metric' });
+        expect(await starts(wrapperStore('vault'), 'weather', file)).toBe(true);
+        expect(await starts(wrapperStore('vault'), 'maps', file)).toBe(true);
+      }
+
+      expect(section()).toContain(SENTENCE);
+    });
   });
 
   it("where the new backend holds a secret under the server's name, the keys put back into a `.mcp.json` entry stay in its file", async () => {
@@ -653,7 +761,7 @@ describe(`${PAGE} says what a switch does to a protected MCP server`, () => {
     const result = await protect();
     expect(result.unmoved.map((left) => left.filePath)).toEqual([projectFile()]);
     expect(result.unmoved[0].reason).toContain('a value from a project-level config is stored only under a name that holds no stored secret');
-    expect(entryIn(projectFile()).env).toEqual({ WEATHER_REGION: 'eu-west', WEATHER_API_KEY: key });
+    expect(entryIn(projectFile(), 'weather').env).toEqual({ WEATHER_REGION: 'eu-west', WEATHER_API_KEY: key });
   });
 
   it('`migrate` leaves the configured backend as it was when the source holds nothing', async () => {
