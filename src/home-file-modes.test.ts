@@ -168,6 +168,9 @@ interface Run {
 const MCP_CONFIG = '.cursor/mcp.json';
 const TRANSCRIPT = '.claude/projects/home-modes/session.jsonl';
 const GRANT_FILE = '.secretless-ai/broker-grants.json';
+const ASSERTION_KEY = '.secretless-ai/broker-assertion.key';
+/** The file the test names in SECRETLESS_BROKER_DECISION_EVENTS, in a folder that is not there. */
+const DECISION_EVENTS = 'broker-events/decisions.jsonl';
 const HISTORY = '.secretless-ai/mcp-history.jsonl';
 
 /** Adds an MCP server with one secret in its env to the config, as a person would, keeping the file's mode. */
@@ -219,21 +222,37 @@ function standInForVaultServer(box: Box): Record<string, string> {
   return { NODE_OPTIONS: `--require=${file}`, VAULT_ADDR: 'http://127.0.0.1:9' };
 }
 
-/** A grant file the broker's loader accepts, with the assertion key it names. */
-function placeGrantFile(box: Box): void {
-  const key = crypto.generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' });
-  box.place('.secretless-ai/broker-assertion.key', String(key), 0o600);
+/** The text of a grant file the broker's loader accepts. It names no `keyFile`, so the assertion key is the one under the home. */
+function grantFileText(keyId: string): string {
   const issuer = crypto.generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }) as { x: string };
-  box.place(GRANT_FILE, JSON.stringify({
+  return JSON.stringify({
     version: 1,
     trust: {
       trustedIssuers: ['did:opena2a:authority:stand-in-issuer'],
       publicKeys: [{ algorithm: 'Ed25519', publicKeyHex: Buffer.from(issuer.x, 'base64url').toString('hex') }],
     },
-    assertion: { issuer: 'https://broker.example', keyId: 'home-modes-key' },
+    assertion: { issuer: 'https://broker.example', keyId },
     providers: {},
     bindings: [],
-  }), 0o600);
+  });
+}
+
+/** A grant file the broker's loader accepts, with the assertion key it names. */
+function placeGrantFile(box: Box): void {
+  const key = crypto.generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' });
+  box.place(ASSERTION_KEY, String(key), 0o600);
+  box.place(GRANT_FILE, grantFileText('home-modes-key'), 0o600);
+}
+
+/**
+ * `broker issuer export` for a grant file outside the home, written here with this key id. The
+ * two files it publishes go outside the home too, so all the command leaves under the home is
+ * the assertion key, its public files and the folder it makes for them.
+ */
+function exportIssuer(box: Box, keyId: string): void {
+  const grantFile = path.join(box.root, 'broker-grants.json');
+  fs.writeFileSync(grantFile, grantFileText(keyId));
+  box.cli(['broker', 'issuer', 'export', '--out', path.join(box.root, 'issuer'), '--grant-file', grantFile]);
 }
 
 const connect = (box: Box, id: string): void => box.cli([
@@ -400,6 +419,28 @@ const RUNS = {
     },
     again: (box) => connect(box, 'billing-idp'),
   },
+  assertionKey: {
+    // The export loads the grant file as `broker start` does, and so makes the key, with no
+    // port and no terminal.
+    title: '`broker issuer export`',
+    first: (box) => exportIssuer(box, 'home-modes-key'),
+    again: (box) => {
+      // A changed key, made the way the loader says to: the key file is removed, and the
+      // grant file gives the next key a new id. The export then keeps the public key before it.
+      fs.rmSync(path.join(box.home, ASSERTION_KEY));
+      exportIssuer(box, 'home-modes-next-key');
+      expect(fs.existsSync(path.join(box.home, `${ASSERTION_KEY}.previous.pub.json`)), 'the export kept the public key before the change').toBe(true);
+    },
+  },
+  brokerRefused: {
+    // The start opens the decision events file first, then finds that the policy file it was
+    // given is not there and ends, before a key, a token or a socket exists. Nothing listens.
+    title: '`broker start`, refused for a policy file that is not there',
+    first: (box) => box.cli(['broker', 'start', '--policy-file', path.join(box.root, 'no-such-policy.json')], {
+      env: { SECRETLESS_BROKER_DECISION_EVENTS: path.join(box.home, DECISION_EVENTS) },
+      code: 1,
+    }),
+  },
   vault: {
     title: '`vault init` and `vault register`',
     skip: !aimCoreAvailable,
@@ -443,6 +484,7 @@ type Row = {
 
 const NEEDS_A_PORT = 'not tested: `broker start` listens on a port';
 const NOT_SENSITIVE = 'not tested: it holds no secret, name of a secret, token, key, grant or record of use';
+const PUBLIC_KEY = 'not tested: the key it holds is a public one, written to be given to every verifier; the private key is in the row above';
 
 const TABLE: Row[] = [
   // ~/.secretless-ai, by the command that makes it.
@@ -452,6 +494,8 @@ const TABLE: Row[] = [
   // ~/.secretless-ai made by the watcher: src/watch.ts:85, fs.mkdirSync(SECRETLESS_DIR,
   // { recursive: true }) names no mode. src/watch.ts:408, `watch install`, does the same.
   { path: '.secretless-ai/', command: '`watch start`', holds: 'the files below', check: { run: 'watch', made: 'open' } },
+  { path: '.secretless-ai/', command: '`broker issuer export`', holds: 'the files below', check: { run: 'assertionKey', made: 'owner-only' } },
+  { path: '.secretless-ai/', command: '`broker start`', holds: 'the files below', check: { run: 'brokerRefused', made: 'owner-only' } },
 
   // The encrypted file store and the exported bundle.
   { path: '.secretless-ai/store/', command: '`secret set`, `import`', holds: 'the encrypted file store', heldBy: 'file-store-modes.test.ts' },
@@ -598,13 +642,32 @@ const TABLE: Row[] = [
   { path: '.secretless-ai/broker.token', command: '`broker start`', holds: 'the token a caller of the broker shows', leftOut: NEEDS_A_PORT },
   { path: '.secretless-ai/broker.sock', command: '`broker start`', holds: 'the socket callers connect to', leftOut: NEEDS_A_PORT },
   { path: '.secretless-ai/broker.pid', command: '`broker start`', holds: 'a process id, the socket and the port', leftOut: NEEDS_A_PORT },
-  { path: '.secretless-ai/broker-assertion.key', command: '`broker start`', holds: 'the key the broker signs with', leftOut: NEEDS_A_PORT },
-  { path: '.secretless-ai/broker-assertion.key.pub.json', command: '`broker start`', holds: 'its public key, which is published', leftOut: NEEDS_A_PORT },
-  { path: '.secretless-ai/broker-assertion.key.previous.pub.json', command: '`broker start`', holds: 'the public key before it, which is published', leftOut: NEEDS_A_PORT },
+  // The assertion key and its public files are written by the grant loader, which two commands
+  // call to write: `broker start` (src/broker/daemon.ts:316) and `broker issuer export`
+  // (src/broker/issuer.ts:398), which needs no port. `broker connect` and `broker check` load
+  // read-only and write none of them. The key is made once and never written over: a key that
+  // is there and that others can read is refused (src/broker/grant-config.ts:709).
+  {
+    path: ASSERTION_KEY, command: '`broker start`, `broker issuer export`', holds: 'the private key the broker signs with',
+    check: { run: 'assertionKey', made: 'owner-only', shows: 'PRIVATE KEY' },
+  },
+  { path: `${ASSERTION_KEY}.pub.json`, command: '`broker start`, `broker issuer export`', holds: 'its public key, which is published', leftOut: PUBLIC_KEY },
+  {
+    path: `${ASSERTION_KEY}.previous.pub.json`, command: '`broker start`, `broker issuer export`, after the key changed', holds: 'the public key before it, which is published',
+    leftOut: PUBLIC_KEY,
+  },
   { path: '.secretless-ai/broker-audit.log', command: '`broker start`, also as broker-audit.log.1 to .5', holds: 'each use of a grant', leftOut: NEEDS_A_PORT },
   { path: '.secretless-ai/broker-audit.log.key', command: '`broker start`', holds: 'the key the audit log is signed with', leftOut: NEEDS_A_PORT },
   { path: '.secretless-ai/broker-audit.log.pub', command: '`broker start`', holds: 'its public key', leftOut: NEEDS_A_PORT },
-  { path: 'the decision events file the person names', command: '`broker start`', holds: 'each decision on a call', leftOut: NEEDS_A_PORT },
+  // The decision events file is the one SECRETLESS_BROKER_DECISION_EVENTS names. A start makes
+  // it, empty, and a folder for it before anything else (src/broker/decision-events.ts:122), so a
+  // start that is then refused makes them with no port, and that is what is checked. Its lines
+  // are appended by a broker that listens (src/broker/decision-events.ts:155): not tested.
+  { path: 'broker-events/', command: '`broker start`, for the file SECRETLESS_BROKER_DECISION_EVENTS names', holds: 'the file below', check: { run: 'brokerRefused', made: 'owner-only' } },
+  {
+    path: DECISION_EVENTS, command: '`broker start`, at the path SECRETLESS_BROKER_DECISION_EVENTS names', holds: 'each decision on a call: a record of use',
+    check: { run: 'brokerRefused', made: 'owner-only' },
+  },
   { path: '.secretless-ai/broker.log', command: 'launchd, for the broker `install` sets up, also as broker.error.log', holds: 'what the broker prints', leftOut: NEEDS_A_PORT },
   { path: 'the folder given to `broker issuer export`', command: '`broker issuer export`', holds: 'two public files for a web server', leftOut: NOT_SENSITIVE },
 
