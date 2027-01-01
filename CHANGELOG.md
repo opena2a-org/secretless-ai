@@ -40,9 +40,11 @@ hours.` and both end 8 hours later. The line is printed by a run that starts a
 session: on a session that is warm already `--ttl` is read as it was, starts
 none, and the line is not printed. `docs/troubleshooting.md` gains the third
 way out under "Over SSH on macOS", and `docs/commands.md`, `docs/install.md`
-and `docs/exit-codes.md` say the same. The compiled helper was built from the
-new source and not run: no test asks a person for Touch ID, so the tests run a
-stand-in helper and a stand-in `security`.
+and `docs/exit-codes.md` say the same. The tests of `warm` run a stand-in
+helper and a stand-in `security`, and one test builds the real helper and runs
+it only in a session with no screen, where no prompt can appear. The real
+helper was not run for this change: that test was skipped, because the session
+it ran in has a screen.
 
 **A local record of each MCP server start, a pin on each server's program, and
 a listing of skills and instruction files.** The `secretless-mcp` wrapper
