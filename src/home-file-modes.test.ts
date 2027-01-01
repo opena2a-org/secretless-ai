@@ -642,11 +642,12 @@ const TABLE: Row[] = [
   { path: '.secretless-ai/broker.token', command: '`broker start`', holds: 'the token a caller of the broker shows', leftOut: NEEDS_A_PORT },
   { path: '.secretless-ai/broker.sock', command: '`broker start`', holds: 'the socket callers connect to', leftOut: NEEDS_A_PORT },
   { path: '.secretless-ai/broker.pid', command: '`broker start`', holds: 'a process id, the socket and the port', leftOut: NEEDS_A_PORT },
-  // The assertion key and its public files are written by the grant loader, which two commands
-  // call to write: `broker start` (src/broker/daemon.ts:316) and `broker issuer export`
-  // (src/broker/issuer.ts:398), which needs no port. `broker connect` and `broker check` load
-  // read-only and write none of them. The key is made once and never written over: a key that
-  // is there and that others can read is refused (src/broker/grant-config.ts:709).
+  // The assertion key and its public files are written by the grant loader. Two commands have
+  // it write them under the home: `broker start` (src/broker/daemon.ts:316) and `broker issuer
+  // export` (src/broker/issuer.ts:398), which needs no port. `broker connect` and `broker check`
+  // load read-only and write none of them, and `broker try` keeps a key of its own in a
+  // temporary folder. The key is made once (src/broker/grant-config.ts:694) and never written
+  // over: a key that is there and that others can read is refused (src/broker/grant-config.ts:709).
   {
     path: ASSERTION_KEY, command: '`broker start`, `broker issuer export`', holds: 'the private key the broker signs with',
     check: { run: 'assertionKey', made: 'owner-only', shows: 'PRIVATE KEY' },
@@ -660,9 +661,10 @@ const TABLE: Row[] = [
   { path: '.secretless-ai/broker-audit.log.key', command: '`broker start`', holds: 'the key the audit log is signed with', leftOut: NEEDS_A_PORT },
   { path: '.secretless-ai/broker-audit.log.pub', command: '`broker start`', holds: 'its public key', leftOut: NEEDS_A_PORT },
   // The decision events file is the one SECRETLESS_BROKER_DECISION_EVENTS names. A start makes
-  // it, empty, and a folder for it before anything else (src/broker/decision-events.ts:122), so a
-  // start that is then refused makes them with no port, and that is what is checked. Its lines
-  // are appended by a broker that listens (src/broker/decision-events.ts:155): not tested.
+  // it, empty, and a folder for it (src/broker/decision-events.ts:122) before a key, a token or
+  // a socket exists, so a start that is then refused makes them with no port, and that is what
+  // is checked. Its lines are appended by a broker that listens
+  // (src/broker/decision-events.ts:155): not tested.
   { path: 'broker-events/', command: '`broker start`, for the file SECRETLESS_BROKER_DECISION_EVENTS names', holds: 'the file below', check: { run: 'brokerRefused', made: 'owner-only' } },
   {
     path: DECISION_EVENTS, command: '`broker start`, at the path SECRETLESS_BROKER_DECISION_EVENTS names', holds: 'each decision on a call: a record of use',
