@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, it, expect } from "vitest";
 import { spawnSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
@@ -17,9 +17,11 @@ import {
   preconditionsOf,
   relocatedScript,
   runReview,
+  startStandInRegistry,
   stubbedAdvisoryRead,
   tmpRoot,
   type Run,
+  type StandInRegistry,
 } from "./release-artifact-review.test-support";
 
 /**
@@ -30,7 +32,7 @@ import {
  * temp directory, and the assertion is that the script exits non-zero naming
  * exactly that class — one `=fail` in the census, the right one. Then green: a
  * clean fixture passes every check, and the tarball packed from this delivered
- * tree passes every check whose verdict needs no network reading.
+ * tree passes every check but the two whose verdict is read from advisories.
  *
  * The credential scanner is the real, exact-pinned hackmyagent from this
  * repository's node_modules/.bin — the same resolution the release `review`
@@ -50,10 +52,24 @@ import {
  * an unauthenticated read refused with HTTP 403 or 429 cannot fail them. Each
  * asserts the stub was read, so a review that stopped reaching it fails. The
  * real read is the release `review` job's, which runs with GH_TOKEN set.
+ *
+ * No case reads the npm registry either. Every npm child of a review, and the
+ * `npm view` and `npm pack` this file runs itself, is pointed at the stand-in
+ * registry of startStandInRegistry: a process of this test on 127.0.0.1 that
+ * answers ping, view, audit and install from this checkout's node_modules.
+ * The script and npm are the real ones. A request the stand-in has no answer
+ * for gets 404 and fails the case that made it, by its URL. The registry's
+ * own answers are the release `review` job's to read.
  */
 
-/** The checks whose verdict needs no network reading. */
-const NO_NETWORK_CHECKS = [
+/**
+ * The checks the delivered tree must pass. Two of them read the registry,
+ * here the stand-in: pinned-first-party-deps asks for the maintainers behind
+ * each non-exact specifier, and global-install-smoke installs the runtime
+ * dependencies. The other six read the tarball alone. npm-audit and
+ * consumer-closure are judged apart, below.
+ */
+const DELIVERED_TREE_CHECKS = [
   "entry-allowlist",
   "no-dotfiles",
   "no-test-material",
@@ -66,13 +82,61 @@ const NO_NETWORK_CHECKS = [
 
 /** What satisfies each check's precondition, for the failure message. */
 const PRECONDITION_REMEDY: Record<string, string> = {
+  "pinned-first-party-deps":
+    "an answer of the stand-in registry to each `npm view <name> maintainers`",
   "npm-audit":
-    "registry access (there is no command; restore network to the npm registry)",
+    "an answer of the stand-in registry (there is no command; it is started by this file)",
   "global-install-smoke":
-    "registry access (there is no command; restore network to the npm registry)",
+    "an answer of the stand-in registry (there is no command; it is started by this file)",
   "credential-scan": "npm ci --ignore-scripts",
-  "consumer-closure": "registry access (the GitHub advisories read is stubbed)",
+  "consumer-closure":
+    "an answer of the stand-in registry (the GitHub advisories read is stubbed)",
 };
+
+/**
+ * The version the script probes as known to be deprecated (KNOWN_DEPRECATED),
+ * read from its source so the two cannot drift.
+ */
+function knownDeprecatedVersion(): string {
+  const source = fs.readFileSync(SCRIPT, "utf-8");
+  const match =
+    /KNOWN_DEPRECATED = \{ name: 'hackmyagent', version: '([^']+)' \}/.exec(
+      source,
+    );
+  expect(match, "KNOWN_DEPRECATED not found in the script").not.toBeNull();
+  return (match as RegExpExecArray)[1];
+}
+
+/**
+ * The registry every npm child of this file asks: see the note at the top.
+ * It marks one version deprecated, the one the script probes before it trusts
+ * an empty answer: every review whose closure holds an own copy asks for it.
+ */
+let registry: StandInRegistry;
+beforeAll(async () => {
+  registry = await startStandInRegistry();
+  registry.publishDeprecated(
+    "hackmyagent",
+    knownDeprecatedVersion(),
+    "deprecated on the stand-in registry",
+  );
+}, 120_000);
+afterAll(async () => {
+  await registry?.stop();
+});
+afterEach(() => {
+  // The URLs are in the message: the runner prints an array by its length.
+  const refused = registry.takeRefused();
+  expect(
+    refused,
+    "the stand-in registry has no answer for these requests and refused them with 404. " +
+      "A review that reads something new from the registry needs an answer in " +
+      `startStandInRegistry: ${refused.join(", ")}`,
+  ).toEqual([]);
+});
+
+/** The environment of an npm this file starts itself: this process's, pointed at the stand-in. */
+const npmEnv = (): NodeJS.ProcessEnv => ({ ...process.env, ...registry.env });
 
 const BROKEN_CLI = [
   "#!/usr/bin/env node",
@@ -405,20 +469,15 @@ describe("each blocking class is caught by name, and the delivered tree passes",
       // The review reaches the advisories read after the deprecation probes.
       const advisories = stubbedAdvisoryRead();
 
-      // Named at test time from the registry's own answer: the version the script
-      // probes (KNOWN_DEPRECATED, read from its source so the two cannot drift) must
-      // read as deprecated via `npm view` right now, or this test cannot run.
-      const source = fs.readFileSync(SCRIPT, "utf-8");
-      const match =
-        /KNOWN_DEPRECATED = \{ name: 'hackmyagent', version: '([^']+)' \}/.exec(
-          source,
-        );
-      expect(match, "KNOWN_DEPRECATED not found in the script").not.toBeNull();
-      const version = (match as RegExpExecArray)[1];
+      // The version the script probes (KNOWN_DEPRECATED, read from its source so
+      // the two cannot drift) is the one version the stand-in registry marks
+      // deprecated. It must read as deprecated via `npm view`, asked of the
+      // stand-in as the script's own probe is, or this test cannot run.
+      const version = knownDeprecatedVersion();
       const view = spawnSync(
         "npm",
         ["view", `hackmyagent@${version}`, "deprecated"],
-        { encoding: "utf-8", timeout: 120_000 },
+        { encoding: "utf-8", timeout: 120_000, env: npmEnv() },
       );
       expect(view.status, view.stderr).toBe(0);
       expect(
@@ -441,6 +500,10 @@ describe("each blocking class is caught by name, and the delivered tree passes",
         }),
       );
       expectDeprecatedDependencyCaught(run, `hackmyagent@${version}`);
+      expect(
+        registry.urlsServed(),
+        "the deprecation reads reached the stand-in registry",
+      ).toContain("GET /hackmyagent");
       expect(
         advisories.urlsRead().join("\n"),
         "the advisories read reached the stub",
@@ -475,6 +538,12 @@ describe("each blocking class is caught by name, and the delivered tree passes",
       const healthy = healthyRun();
       expect(healthy.stdout).toContain("result: pass");
       expect(healthy.status).toBe(0);
+      // consumer-closure asks `npm ping` before it finds no dependency to
+      // read. Some versions of npm add a query to the ping's URL.
+      expect(
+        registry.urlsServed().filter((url) => /^GET \/-\/ping(\?|$)/.test(url)).length,
+        "pings that reached the stand-in registry",
+      ).toBeGreaterThan(0);
       for (const check of CHECKS) {
         expect(
           healthy.census[check],
@@ -485,7 +554,7 @@ describe("each blocking class is caught by name, and the delivered tree passes",
   );
 
   it(
-    "the tarball packed from the delivered tree passes every no-network check, with no precondition, its advisories read answered by a stub",
+    "the tarball packed from the delivered tree passes every check but npm-audit and consumer-closure, with no precondition, its registry reads answered by the stand-in and its advisories read by a stub",
     { timeout: 600_000 },
     () => {
       // The delivered tree's closure holds own copies, so the review reaches
@@ -500,6 +569,7 @@ describe("each blocking class is caught by name, and the delivered tree passes",
           cwd: REPO_ROOT,
           encoding: "utf-8",
           timeout: 300_000,
+          env: npmEnv(),
         },
       );
       expect(pack.status, pack.stderr).toBe(0);
@@ -521,7 +591,7 @@ describe("each blocking class is caught by name, and the delivered tree passes",
         );
       }
 
-      for (const check of NO_NETWORK_CHECKS) {
+      for (const check of DELIVERED_TREE_CHECKS) {
         expect(run.census[check], `${check} is ${run.census[check]}`).toBe(
           "pass",
         );
@@ -530,6 +600,11 @@ describe("each blocking class is caught by name, and the delivered tree passes",
       expect(
         advisories.urlsRead().length,
         "advisories reads that reached the stub",
+      ).toBeGreaterThan(0);
+      // The runtime dependencies were installed from the stand-in.
+      expect(
+        registry.urlsServed().filter((url) => /^GET \/.+\.tgz$/.test(url)).length,
+        "tarball reads that reached the stand-in registry",
       ).toBeGreaterThan(0);
 
       // consumer-closure may pass or fail — a fail names a nested own copy that

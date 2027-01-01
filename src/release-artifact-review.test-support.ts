@@ -1,5 +1,6 @@
 import { afterAll, expect } from "vitest";
-import { spawnSync } from "child_process";
+import { spawn, spawnSync } from "child_process";
+import * as crypto from "crypto";
 import * as fs from "fs";
 import * as net from "net";
 import * as path from "path";
@@ -152,8 +153,11 @@ export function runReview(
     nodeArgs?: string[];
   } = {},
 ): Run {
+  // The stand-in registry's variables, when the test file started one: the
+  // script passes npm_config_* on to its npm children and to no other child.
   const env: Record<string, string | undefined> = {
     ...process.env,
+    ...(standInRegistry?.env ?? {}),
     TMPDIR: tmpRoot,
     ...(options.env ?? {}),
   };
@@ -363,7 +367,9 @@ export interface StubbedAdvisoryRead {
  * stand-in's fetch child logs the URL it is given and answers an
  * api.github.com security-advisories URL with HTTP 200 and `advisories`; any
  * other URL exits 1, which the script reports as a failed fetch. The
- * deprecation and registry reads still go to npm as before.
+ * deprecation and registry reads still go to npm as before: npm's children
+ * are not started through fetchChild, and startStandInRegistry is what
+ * answers them on this machine.
  */
 export function stubbedAdvisoryRead(
   advisories: unknown[] = STUB_ADVISORIES,
@@ -432,6 +438,339 @@ export function stubbedAdvisoryRead(
     nodeArgs: ["--import", pathToFileURL(register).href],
     urlsRead: () => fs.readFileSync(log, "utf-8").split("\n").filter((line) => line !== ""),
   };
+}
+
+// ---------------------------------------------------------------------------
+// The stand-in registry: what npm asks, answered on this machine
+// ---------------------------------------------------------------------------
+
+/** The package `npm view <name> maintainers` is compared against (own-package-pins.mjs). */
+const REFERENCE_PACKAGE = "hackmyagent";
+const OWN_SCOPES = ["@opena2a/", "@nanomind/"];
+
+/**
+ * The maintainers the stand-in lists. The reference package and every package
+ * under an own scope share one; every other package has another, so a
+ * non-exact specifier on typescript or vitest reads as not own. The names are
+ * the stand-in's: who can publish a real package is read by the release
+ * `review` job, from the registry.
+ */
+const OWN_MAINTAINER = { name: "stand-in-own-maintainer" };
+const OTHER_MAINTAINER = { name: "stand-in-other-maintainer" };
+
+/**
+ * The program of the stand-in registry's process. It answers a request whose
+ * method and path are a key of routes.json in its folder with the file named
+ * there, and any other request with HTTP 404. Each request is written to
+ * served.log or refused.log as `METHOD url`. routes.json is read on every
+ * request, so the test adds a route while the process runs. Nothing it
+ * answers may be cached: every read of a later npm child reaches it again.
+ * It ends when its standard input closes, so it does not outlive the test
+ * process. A refused bind ends it at once with the system's error on stderr.
+ */
+const STAND_IN_REGISTRY_PROGRAM = String.raw`
+const fs = require("fs");
+const http = require("http");
+const path = require("path");
+const dir = process.argv[2];
+const note = (file, line) => fs.appendFileSync(path.join(dir, file), line + "\n");
+const server = http.createServer((req, res) => {
+  req.resume();
+  req.on("end", () => {
+    const asked = req.method + " " + req.url;
+    let route;
+    try {
+      const routes = JSON.parse(fs.readFileSync(path.join(dir, "routes.json"), "utf-8"));
+      route = routes[req.method + " " + req.url.split("?")[0].replace(/%2F/g, "%2f")];
+    } catch (err) {
+      route = undefined;
+    }
+    if (route === undefined) {
+      note("refused.log", asked);
+      res.writeHead(404, { "content-type": "application/json", "cache-control": "no-store" });
+      res.end(JSON.stringify({ error: "not found: the stand-in registry does not answer " + asked }));
+      return;
+    }
+    note("served.log", asked);
+    res.writeHead(200, { "content-type": route.type, "cache-control": "no-store" });
+    res.end(fs.readFileSync(path.join(dir, route.file)));
+  });
+});
+server.once("error", (err) => {
+  console.error(String(err));
+  process.exit(1);
+});
+server.listen(0, "127.0.0.1", () => console.log("listening " + server.address().port));
+process.stdin.on("end", () => process.exit(0)).resume();
+`;
+
+interface Manifest {
+  name: string;
+  version: string;
+  [field: string]: unknown;
+}
+
+function manifestOf(dir: string): Manifest {
+  return JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf-8")) as Manifest;
+}
+
+/** The folder node resolves `name` to from the package in `from`, or null. */
+function installedFolder(from: string, name: string): string | null {
+  const top = path.join(REPO_ROOT, "node_modules");
+  for (let dir = from; ; dir = path.dirname(dir)) {
+    const candidate = path.join(dir, "node_modules", name);
+    if (fs.existsSync(path.join(candidate, "package.json"))) return candidate;
+    if (dir === REPO_ROOT || !dir.startsWith(top)) return null;
+  }
+}
+
+const names = (section: unknown): string[] =>
+  section !== null && typeof section === "object" ? Object.keys(section) : [];
+
+/**
+ * The folders under this checkout's node_modules that a fresh install of the
+ * delivered package reads: its dependencies and optionalDependencies, and
+ * theirs in turn, peers included. A name that is not installed here (an
+ * optional one) is left out; npm asking for it is then a refused request.
+ */
+function runtimeClosure(): string[] {
+  const root = manifestOf(REPO_ROOT);
+  const found = new Set<string>();
+  const walk = (from: string, wanted: string[]): void => {
+    for (const name of wanted) {
+      const dir = installedFolder(from, name);
+      if (dir === null || found.has(dir)) continue;
+      found.add(dir);
+      const manifest = manifestOf(dir);
+      walk(dir, [
+        ...names(manifest.dependencies),
+        ...names(manifest.optionalDependencies),
+        ...names(manifest.peerDependencies),
+      ]);
+    }
+  };
+  walk(REPO_ROOT, [...names(root.dependencies), ...names(root.optionalDependencies)]);
+  return [...found].sort();
+}
+
+/** The regular files of an installed package, as paths relative to it, sorted; nested installs left out. */
+function packageFiles(dir: string, rel = ""): string[] {
+  const files: string[] = [];
+  for (const entry of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
+    const child = rel === "" ? entry.name : `${rel}/${entry.name}`;
+    if (entry.isDirectory()) {
+      if (entry.name !== "node_modules") files.push(...packageFiles(dir, child));
+    } else if (entry.isFile()) {
+      files.push(child);
+    }
+  }
+  return files.sort();
+}
+
+/**
+ * A registry tarball, every member under `package/`. A name past the 100
+ * bytes of a ustar name field is split at a slash into the prefix field; one
+ * that does not fit that way throws, naming the member.
+ */
+function registryTarball(members: [name: string, content: Buffer, mode: number][]): Buffer {
+  const blocks: Buffer[] = [];
+  for (const [name, content, mode] of members) {
+    const full = Buffer.from(`package/${name}`, "utf-8");
+    let header: Buffer | null = null;
+    if (full.length <= 100) {
+      header = ustarHeader(full, content.length, { mode });
+    } else {
+      for (let at = full.indexOf(0x2f); at !== -1 && header === null; at = full.indexOf(0x2f, at + 1)) {
+        if (at > 155 || full.length - at - 1 > 100) continue;
+        header = ustarHeader(full.subarray(at + 1), content.length, { mode, prefix: full.subarray(0, at) });
+      }
+    }
+    if (header === null) throw new Error(`a member name too long for a ustar header: package/${name}`);
+    blocks.push(header, content);
+    const pad = (512 - (content.length % 512)) % 512;
+    if (pad) blocks.push(Buffer.alloc(pad, 0));
+  }
+  blocks.push(Buffer.alloc(1024, 0));
+  return zlib.gzipSync(Buffer.concat(blocks));
+}
+
+/** Versions in descending order: numeric parts first, a version with a prerelease below one without. */
+function newestFirst(a: string, b: string): number {
+  const parts = (version: string) => version.split(/[-+]/)[0].split(".").map(Number);
+  const [x, y] = [parts(a), parts(b)];
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (y[i] ?? 0) - (x[i] ?? 0);
+  return Number(a.includes("-")) - Number(b.includes("-"));
+}
+
+export interface StandInRegistry {
+  /** The registry URL npm is pointed at. */
+  url: string;
+  /** The npm configuration that sends an npm child to the stand-in and nowhere else. */
+  env: Record<string, string>;
+  /**
+   * Adds `version` of `name` to what the stand-in answers, marked deprecated
+   * with `message`: a package of one file, its package.json, with no
+   * dependencies.
+   */
+  publishDeprecated(name: string, version: string, message: string): void;
+  /** Every request the stand-in answered so far, as `METHOD url`, in order. */
+  urlsServed(): string[];
+  /** The requests answered with 404 since the last call, as `METHOD url`. */
+  takeRefused(): string[];
+  /** Ends the stand-in's process. */
+  stop(): Promise<void>;
+}
+
+let standInRegistry: StandInRegistry | null = null;
+
+/**
+ * Starts the one registry the review tests read, on 127.0.0.1 in a process of
+ * its own: runReview blocks this process until the review exits, so nothing
+ * here could answer while npm asks. From then on runReview points npm at it.
+ *
+ * It answers what a review of the fixtures and of the delivered tree asks:
+ *
+ * - `GET /-/ping`, for `npm ping`;
+ * - `POST /-/npm/v1/security/advisories/bulk`, for `npm audit`, with no
+ *   advisory;
+ * - the packument of each package a fresh install of the delivered package
+ *   reads (runtimeClosure) and the tarball of each, both built from the copy
+ *   in this checkout's node_modules, so real npm resolves and installs them;
+ * - the packument, and no tarball, of every other dependency package.json
+ *   declares, of the reference package and of the delivered package itself,
+ *   for `npm view`: maintainers, versions, repository.url, deprecated.
+ *
+ * Every packument lists the installed version only, and maintainers that are
+ * the stand-in's own. No version is deprecated until publishDeprecated names
+ * one. Any other request is answered 404 and kept for takeRefused, so a
+ * registry read nobody gave the stand-in an answer for fails the test that
+ * made it, by its URL.
+ *
+ * The variables: `npm_config_registry`; `npm_config_noproxy`, so a proxy of
+ * this machine is not asked for 127.0.0.1; and `npm_config_update_notifier`,
+ * because npm's own check for a newer npm is a registry read no test owns.
+ */
+export async function startStandInRegistry(): Promise<StandInRegistry> {
+  const dir = fs.mkdtempSync(path.join(tmpRoot, "stand-in-registry-"));
+  const program = path.join(dir, "registry.cjs");
+  fs.writeFileSync(program, STAND_IN_REGISTRY_PROGRAM);
+  fs.writeFileSync(path.join(dir, "routes.json"), "{}");
+  fs.writeFileSync(path.join(dir, "served.log"), "");
+  fs.writeFileSync(path.join(dir, "refused.log"), "");
+
+  const child = spawn(process.execPath, [program, dir], {
+    stdio: ["pipe", "pipe", "pipe"],
+    env: { PATH: process.env.PATH ?? "" },
+  });
+  const exited = new Promise<void>((resolve) => { child.once("exit", () => resolve()); });
+  const port = await new Promise<number>((resolve, reject) => {
+    let stdout = "";
+    let stderr = "";
+    child.stderr.setEncoding("utf-8").on("data", (chunk: string) => { stderr += chunk; });
+    child.stdout.setEncoding("utf-8").on("data", (chunk: string) => {
+      stdout += chunk;
+      const listening = /^listening (\d+)$/m.exec(stdout);
+      if (listening !== null) resolve(Number(listening[1]));
+    });
+    child.once("error", reject);
+    child.once("exit", (status) => reject(new Error(`the stand-in registry exited ${status}: ${stderr.trim()}`)));
+  });
+  const url = `http://127.0.0.1:${port}`;
+
+  // What the stand-in answers: routes.json, and one file per answer.
+  const routes: Record<string, { type: string; file: string }> = {};
+  const packuments = new Map<string, { file: string; versions: Record<string, Manifest> }>();
+  let files = 0;
+  const answer = (route: string, type: string, body: Buffer | string): string => {
+    const file = routes[route]?.file ?? `answer-${files++}`;
+    fs.writeFileSync(path.join(dir, file), body);
+    routes[route] = { type, file };
+    fs.writeFileSync(path.join(dir, "routes.json"), JSON.stringify(routes, null, 2));
+    return file;
+  };
+  const publish = (manifest: Manifest, tarball: Buffer | null): void => {
+    const { name, version } = manifest;
+    const tarballPath = `/${name}/-/${name.replace(/^.*\//, "")}-${version}.tgz`;
+    // A packument with no tarball behind it still names one: npm asking for
+    // it is a refused request.
+    const dist: Record<string, string> = { tarball: `${url}${tarballPath}` };
+    if (tarball !== null) {
+      dist.integrity = `sha512-${crypto.createHash("sha512").update(tarball).digest("base64")}`;
+      answer(`GET ${tarballPath}`, "application/octet-stream", tarball);
+    }
+    const known = packuments.get(name) ?? { file: "", versions: {} };
+    known.versions[version] = { ...manifest, dist };
+    packuments.set(name, known);
+    const own = name === REFERENCE_PACKAGE || OWN_SCOPES.some((scope) => name.startsWith(scope));
+    known.file = answer(
+      `GET /${name.replace("/", "%2f")}`,
+      "application/json",
+      JSON.stringify({
+        name,
+        "dist-tags": { latest: Object.keys(known.versions).sort(newestFirst)[0] },
+        versions: known.versions,
+        maintainers: [own ? OWN_MAINTAINER : OTHER_MAINTAINER],
+      }),
+    );
+  };
+
+  answer("GET /-/ping", "application/json", "{}");
+  answer("POST /-/npm/v1/security/advisories/bulk", "application/json", "{}");
+  for (const folder of runtimeClosure()) {
+    publish(
+      manifestOf(folder),
+      registryTarball(
+        packageFiles(folder).map((rel) => [
+          rel,
+          fs.readFileSync(path.join(folder, rel)),
+          fs.statSync(path.join(folder, rel)).mode & 0o111 ? 0o755 : 0o644,
+        ]),
+      ),
+    );
+  }
+  const root = manifestOf(REPO_ROOT);
+  const viewed = new Set([
+    REFERENCE_PACKAGE,
+    ...["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"].flatMap((section) =>
+      names(root[section]),
+    ),
+  ]);
+  for (const name of viewed) {
+    const folder = installedFolder(REPO_ROOT, name);
+    if (folder !== null && !packuments.has(name)) publish(manifestOf(folder), null);
+  }
+  publish(root, null);
+
+  const lines = (file: string): string[] =>
+    fs.readFileSync(path.join(dir, file), "utf-8").split("\n").filter((line) => line !== "");
+  let refusedRead = 0;
+  const registry: StandInRegistry = {
+    url,
+    env: {
+      npm_config_registry: `${url}/`,
+      npm_config_noproxy: "127.0.0.1",
+      npm_config_update_notifier: "false",
+    },
+    publishDeprecated(name, version, message) {
+      const manifest: Manifest = { name, version, deprecated: message };
+      const packed = Buffer.from(JSON.stringify({ name, version }, null, 2) + "\n", "utf-8");
+      publish(manifest, registryTarball([["package.json", packed, 0o644]]));
+    },
+    urlsServed: () => lines("served.log"),
+    takeRefused() {
+      const refused = lines("refused.log");
+      const fresh = refused.slice(refusedRead);
+      refusedRead = refused.length;
+      return fresh;
+    },
+    async stop() {
+      if (standInRegistry === registry) standInRegistry = null;
+      child.kill();
+      await exited;
+    },
+  };
+  standInRegistry = registry;
+  return registry;
 }
 
 /**
@@ -548,6 +887,8 @@ export interface UstarMember {
   type?: string;
   mode?: number;
   linkname?: string;
+  /** The ustar prefix field: the folders a name past 100 bytes starts with. */
+  prefix?: Buffer;
 }
 
 function ustarHeader(name: string | Buffer, size: number, member: UstarMember = {}): Buffer {
@@ -564,6 +905,7 @@ function ustarHeader(name: string | Buffer, size: number, member: UstarMember = 
   if (member.linkname !== undefined) header.write(member.linkname, 157, 100, "utf-8");
   header.write("ustar\0", 257, 6, "ascii");
   header.write("00", 263, 2, "ascii");
+  if (member.prefix !== undefined) member.prefix.copy(header, 345, 0, 155);
   let sum = 0;
   for (const byte of header) sum += byte;
   header.write(sum.toString(8).padStart(6, "0") + "\0 ", 148, 8, "ascii");
