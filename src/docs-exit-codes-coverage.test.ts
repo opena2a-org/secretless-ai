@@ -5,6 +5,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { argvOf, builtCli, start, walkEnv } from './readme-walk.test-support';
+import { TRY_SOCKET_BYTES, makeSocketFolder } from './socket-folder.test-support';
 import type { Run, WalkDirs } from './readme-walk.test-support';
 
 /**
@@ -175,7 +176,11 @@ const WORD = 'placeholder-value';
 const PASSPHRASE = { SECRETLESS_EXPORT_PASSPHRASE: ['demo', 'words', 'for', 'one', 'run'].join(' ') };
 
 type Step = (dirs: WalkDirs) => void | Promise<void>;
-interface Setup { lay?: Step[]; stdin?: string; env?: Record<string, string> }
+interface Setup {
+  lay?: Step[]; stdin?: string; env?: Record<string, string>;
+  /** Makes the TMPDIR of the run, for a command whose socket would not fit below the one of `walkEnv`. */
+  tmp?: () => string;
+}
 
 const put = (root: string, files: Record<string, string>): void => {
   for (const [name, text] of Object.entries(files)) {
@@ -261,6 +266,12 @@ const GRANTS: Step = (d) => {
   const { privateKey } = crypto.generateKeyPairSync('ed25519');
   fs.writeFileSync(path.join(d.project, 'assertion.key'), privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
 };
+/** A TMPDIR `broker try` can put its socket below. */
+const tryTmp = (): string => {
+  const dir = makeSocketFolder('slt-', TRY_SOCKET_BYTES);
+  roots.push(dir);
+  return dir;
+};
 const NO_GRANTS: Setup = { lay: [project({ 'grants.json': '{}' })] };
 
 /**
@@ -270,6 +281,10 @@ const NO_GRANTS: Setup = { lay: [project({ 'grants.json': '{}' })] };
  * with the `local` backend configured and nothing stored.
  */
 const SETUPS: Record<string, Setup> = {
+  // broker try
+  'The grant was served, against stand-ins on this machine.': { tmp: tryTmp },
+  'The stand-in refused the grant, as the flag asks.': { tmp: tryTmp },
+
   'The configuration names a backend this version does not implement.': NOSUCH,
   'A variable of an AI agent runtime is set, here `CLAUDECODE`.': { env: AGENT },
 
@@ -413,14 +428,14 @@ async function runRow(row: Row): Promise<Run> {
   if (!('argv' in split)) throw new Error(`${PAGE}:${row.line}: \`${row.command}\` cannot be run: ${split.refused}`);
   const flag = row.condition.match(FLAG)?.[1];
   const argv = flag === undefined ? split.argv : [...split.argv, flag];
-  const { lay = [], stdin, env } = SETUPS[row.condition] ?? {};
+  const { lay = [], stdin, env, tmp } = SETUPS[row.condition] ?? {};
   const dirs = freshDirs();
   await backend('local')(dirs);
   for (const step of lay) await step(dirs);
   const input = path.join(dirs.scratch, 'stdin');
   if (stdin !== undefined) fs.writeFileSync(input, stdin);
   return start(
-    builtCli(), argv, dirs.project, envOf(dirs, env), path.join(dirs.scratch, 'output'), COMMAND_TIMEOUT_MS,
+    builtCli(), argv, dirs.project, envOf(dirs, tmp === undefined ? env : { ...env, TMPDIR: tmp() }), path.join(dirs.scratch, 'output'), COMMAND_TIMEOUT_MS,
     undefined, stdin === undefined ? undefined : input,
   );
 }

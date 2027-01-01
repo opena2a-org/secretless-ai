@@ -13,6 +13,7 @@ import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
 import { startListening } from './start-listening.test-support';
+import { TRY_SOCKET_BYTES, makeSocketFolder } from '../socket-folder.test-support';
 
 const CLI = path.resolve(__dirname, '..', '..', 'dist', 'cli.js');
 const ANSWERS_FILE = path.join(__dirname, 'stand-in', 'answers', 'exchange.json');
@@ -194,7 +195,7 @@ describe('broker try (in process)', () => {
 
   beforeEach(async () => {
     home = fs.mkdtempSync(path.join(os.tmpdir(), 'try-home-'));
-    tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'try-root-'));
+    tmpRoot = makeSocketFolder('tr-', TRY_SOCKET_BYTES);
     savedHome = process.env.HOME;
     process.env.HOME = home;
     // Modules that read the home directory when they load see this HOME.

@@ -8,6 +8,7 @@ import { McpVault, commandDigest, newBindingId } from './mcp/vault';
 import { LocalBackend } from './backends/local';
 import { createBackend, effectiveBackendName } from './backends/factory';
 import { runProtectMcp } from './commands/mcp';
+import { linkedWrapper } from './mcp/linked-wrapper.test-support';
 import { sourceCommand } from './mcp/printed-command.test-support';
 
 /**
@@ -46,10 +47,11 @@ vi.mock('./backends/factory', async (importOriginal) => {
 
 const CLI_PATH = path.resolve(__dirname, '..', 'dist', 'cli.js');
 const WRAPPER_JS = path.resolve(__dirname, '..', 'dist', 'mcp-wrapper.js');
-// The wrapper protect-mcp writes into a config: this build's, as the built
-// CLI writes it, so its runs read these entries as on its own wrapper (an
+// The wrapper protect-mcp writes into a config: a link to the built one,
+// which protect-mcp run from source and the built CLI recognise alike,
+// so its runs read these entries as on its own wrapper (an
 // entry on another build's wrapper is re-pointed: binding-repoint.test.ts).
-const WRAPPER_PATH = WRAPPER_JS;
+const WRAPPER_PATH = linkedWrapper();
 const STAND_IN_KEY = 'not-a-real-key-513';
 
 let home: string;

@@ -41,20 +41,20 @@ import type { TokenExchangeRequest, TokenExchangeResponse, TokenExchangeTranspor
  * loads, so a default the server below is not given lands there, where the
  * last test looks for it, and never under the HOME of whoever runs the suite.
  */
-const suite = vi.hoisted(() => {
-  const fs = require('fs') as typeof import('fs');
-  const os = require('os') as typeof import('os');
-  const path = require('path') as typeof import('path');
-  // broker.sock is 28 bytes longer than the directory a test makes, so made
-  // under a TMPDIR longer than 76 bytes it passed the 104-byte macOS socket
-  // path limit and every test failed with listen EINVAL. On POSIX the suite's
-  // directories are made under /tmp.
-  const makeTmpDir = (prefix: string): string =>
-    fs.mkdtempSync(path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', prefix));
+// @ts-expect-error TS1309: tsc reads this file as CommonJS; vitest runs it as a module.
+const suite = await vi.hoisted(async () => {
+  const { makeSocketFolder, temporaryRoot } = await import('../socket-folder.test-support.js');
+  // broker.sock is in the directory a test makes. Under a long TMPDIR it passed
+  // the 104-byte macOS socket path limit and every test failed with listen
+  // EINVAL, so the helper measures it against that limit, under any Node.
+  const measured = [Buffer.byteLength('/broker.sock'), 104] as const;
+  const makeTmpDir = (prefix: string): string => makeSocketFolder(prefix, ...measured);
+  /** The folder makeTmpDir would make its directory in now. */
+  const rootFor = (prefix: string): string => temporaryRoot(prefix, ...measured);
   const originalHome = process.env.HOME;
   const homeDir = makeTmpDir('aap-conf-home-');
   process.env.HOME = homeDir;
-  return { homeDir, originalHome, makeTmpDir };
+  return { homeDir, originalHome, makeTmpDir, rootFor };
 });
 
 afterAll(() => {
@@ -219,24 +219,17 @@ describe('AAP v1 conformance test HOME and directories', () => {
 
   it('keeps broker.sock within the socket path limit when TMPDIR is long', () => {
     // Made under a TMPDIR this long, broker.sock passed the limit.
-    const base = suite.makeTmpDir('aap-conf-long-');
-    const longTmp = path.join(base, 'x'.repeat(80));
-    fs.mkdirSync(longTmp);
+    // Nothing is made: the folder chosen instead may be one this run may not write in.
     const savedTmp = process.env.TMPDIR;
-    process.env.TMPDIR = longTmp;
-    let dir: string;
+    process.env.TMPDIR = path.join(suite.homeDir, 'x'.repeat(80));
+    let root: string;
     try {
-      dir = suite.makeTmpDir('aap-conf-');
+      root = suite.rootFor('aap-conf-');
     } finally {
       if (savedTmp === undefined) delete process.env.TMPDIR;
       else process.env.TMPDIR = savedTmp;
     }
-    try {
-      expect(Buffer.byteLength(path.join(dir, 'broker.sock'))).toBeLessThanOrEqual(104);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-      fs.rmSync(base, { recursive: true, force: true });
-    }
+    expect(Buffer.byteLength(path.join(root, 'aap-conf-XXXXXX', 'broker.sock'))).toBeLessThanOrEqual(104);
   });
 });
 

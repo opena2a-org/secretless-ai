@@ -5,6 +5,7 @@ import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
 import { startListening } from './broker/start-listening.test-support';
+import { HOME_SOCKET_BYTES, makeSocketFolder, temporaryRoot } from './socket-folder.test-support';
 
 /**
  * `broker start` and `watch start` run their service inside the CLI process
@@ -40,13 +41,15 @@ afterEach(() => {
 const SOCKET_PATH_MAX = 104;
 
 /**
- * A HOME for the CLI, whose broker socket is broker.sock under it. Made under
- * os.tmpdir(), a long TMPDIR put that socket past the 104-byte macOS limit
- * (a 75-byte TMPDIR made it 114 bytes) and the broker refused to start. On
- * POSIX it is made under /tmp.
+ * A HOME for the CLI, whose broker socket is broker.sock under it. A long
+ * TMPDIR put that socket past the 104-byte macOS limit (a 75-byte TMPDIR made
+ * it 114 bytes) and the broker refused to start, so it is measured against
+ * that limit.
  */
+const TEMP_HOME = ['slfg-', HOME_SOCKET_BYTES, SOCKET_PATH_MAX] as const;
+
 function tempHome(): string {
-  const home = fs.mkdtempSync(path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', 'slfg-'));
+  const home = makeSocketFolder(...TEMP_HOME);
   homes.push(home);
   return home;
 }
@@ -117,19 +120,17 @@ function exitWithin(child: ChildProcess, ms: number): Promise<number | null | 'r
 
 describe('broker start', () => {
   it('makes the HOME short enough for broker.sock when TMPDIR is long', () => {
-    const longTmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'slfg-')), 'x'.repeat(80));
-    homes.push(path.dirname(longTmp));
-    fs.mkdirSync(longTmp);
+    // Nothing is made: the folder chosen instead may be one this run may not write in.
     const savedTmp = process.env.TMPDIR;
-    process.env.TMPDIR = longTmp;
-    let home: string;
+    process.env.TMPDIR = path.join(os.tmpdir(), 'x'.repeat(80));
+    let root: string;
     try {
-      home = tempHome();
+      root = temporaryRoot(...TEMP_HOME);
     } finally {
       if (savedTmp === undefined) delete process.env.TMPDIR;
       else process.env.TMPDIR = savedTmp;
     }
-    expect(Buffer.byteLength(path.join(home, '.secretless-ai', 'broker.sock'))).toBeLessThanOrEqual(SOCKET_PATH_MAX);
+    expect(Buffer.byteLength(path.join(root, 'slfg-XXXXXX', '.secretless-ai', 'broker.sock'))).toBeLessThanOrEqual(SOCKET_PATH_MAX);
   });
 
   itIfBuilt('keeps the broker running after reporting it running, until SIGTERM', async () => {

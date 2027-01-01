@@ -5,6 +5,7 @@ import * as path from 'path';
 import { protectMcp } from './protect';
 import { McpVault, commandDigest } from './vault';
 import { rewriteConfig } from './rewrite';
+import { thisBuildWrapperPath } from './discover';
 import { runMcpUnprotect, runProtectMcp } from '../commands/mcp';
 import { sourceCommand } from './printed-command.test-support';
 
@@ -23,10 +24,11 @@ import { sourceCommand } from './printed-command.test-support';
  * are assembled at run time and are not credentials.
  */
 
-// The wrapper protect-mcp writes into a config: this build's, as the built
-// CLI writes it, so its runs read these entries as on its own wrapper (an
+// The wrapper protect-mcp writes into a config: the running source's own, which it
+// recognises whatever the checkout's folder is called, so its runs read these entries
+// as on its own wrapper (an
 // entry on another build's wrapper is re-pointed: binding-repoint.test.ts).
-const WRAPPER_PATH = path.resolve(__dirname, '..', '..', 'dist', 'mcp-wrapper.js');
+const WRAPPER_PATH = thisBuildWrapperPath();
 const NAME = ['MY', 'SERVICE', 'API', 'KEY'].join('_');
 const VALUE = ['stand', 'in', 'value', String(process.pid)].join('-');
 const ID = /^[0-9a-f]{32}$/;

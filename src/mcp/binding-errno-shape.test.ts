@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { protectMcp } from './protect';
-import { checkLaunchPlace } from './discover';
+import { checkLaunchPlace, thisBuildWrapperPath } from './discover';
 import { McpVault } from './vault';
 import { createBackend } from '../backends/factory';
 import { runMcpStatus } from '../commands/mcp';
@@ -31,7 +31,9 @@ vi.mock('../backends/factory', async (importOriginal) => {
   return { ...actual, createBackend: vi.fn(actual.createBackend) };
 });
 
-const WRAPPER_PATH = path.resolve(__dirname, '..', '..', 'dist', 'mcp-wrapper.js');
+// The wrapper path protect-mcp, run here from source, writes and recognises, whatever the
+// checkout's folder is called. Nothing here starts it.
+const WRAPPER_PATH = thisBuildWrapperPath();
 const NAME = ['MY', 'SERVICE', 'API', 'KEY'].join('_');
 const VALUE = ['stand', 'in', 'value', String(process.pid)].join('-');
 

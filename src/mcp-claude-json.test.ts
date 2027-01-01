@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { protectMcp } from './mcp/protect';
+import { linkedWrapper } from './mcp/linked-wrapper.test-support';
 import { builtCommand } from './mcp/printed-command.test-support';
 
 /**
@@ -16,11 +17,12 @@ import { builtCommand } from './mcp/printed-command.test-support';
  */
 
 const CLI_PATH = path.resolve(__dirname, '..', 'dist', 'cli.js');
-// The wrapper protect-mcp writes into a config: this build's, as the built
-// CLI writes it, so mcp-status reads these entries as on a wrapper that checks
+// The wrapper protect-mcp writes into a config: a link to the built one,
+// which protect-mcp run from source and the built CLI recognise alike,
+// so mcp-status reads these entries as on a wrapper that checks
 // its binding (an entry on another build's wrapper gets no start clause:
 // src/mcp/status-states.test.ts).
-const WRAPPER_PATH = path.resolve(__dirname, '..', 'dist', 'mcp-wrapper.js');
+const WRAPPER_PATH = linkedWrapper();
 
 let home: string;
 let project: string;
