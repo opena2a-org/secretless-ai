@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -15,7 +16,18 @@ import { runProtectMcp } from '../commands/mcp';
  * or the secret-tool on PATH, and the platform reads as the one each cell
  * names, so the same backend is built on every runner. The stand-ins are perl
  * scripts: a native start, so a call they answer returns in milliseconds.
- * Each keeps its entries in files beside itself. With a file named `hang`
+ *
+ * The first start of a newly written script is not one of those: the host
+ * takes many times longer over it than over any later start of the same
+ * file, and the first keychain call of a run with no terminal has half a
+ * second in all. So the scripts are written once for this file and started
+ * once there, and each test reaches them through links in a folder of its
+ * own, which it also starts once before its run. Those starts carry an
+ * argument the scripts do not log, and their times are in the message of a
+ * cell that fails on the first call.
+ *
+ * Each stand-in keeps its entries in files beside the link it was started
+ * through, so in the test's own folder. With a file named `hang`
  * beside it, the stand-in is a locked keychain whose unlock dialog no one
  * sees: a call that waits on that dialog writes its pid and never answers.
  * For `security` that is every call. For `secret-tool` it is `store` and
@@ -56,11 +68,21 @@ const ALARM_MS = 2000;
 /** The bar a run with no one to answer meets: an outcome within one second. */
 const OUTCOME_MS = 1000;
 
-/** Shared by both stand-ins: the call log, the `hang` switch (a locked keychain) and the entry files. */
+/** The one argument of a start that does nothing: the stand-in exits 0 before it logs the call. */
+const UNLOGGED_START = 'stand-in-start';
+/** The bound on such a start. It is outside every bounded keychain call, so it is not the product's. */
+const UNLOGGED_START_BOUND_MS = 30_000;
+
+/**
+ * Shared by both stand-ins: the start that is not logged, the call log, the
+ * `hang` switch (a locked keychain) and the entry files. `$0` is the path the
+ * stand-in was started through, so `$dir` is the folder of the test's link.
+ */
 const PERL_PROLOGUE = String.raw`#!/usr/bin/perl
 use strict;
 use warnings;
 my ($dir) = $0 =~ m{^(.*)/[^/]+$};
+exit 0 if @ARGV == 1 && $ARGV[0] eq '${UNLOGGED_START}';
 open(my $calls, '>>', "$dir/calls.log") or die "calls.log: $!";
 print $calls (defined $ARGV[0] ? $ARGV[0] : ''), "\n";
 close $calls;
@@ -159,14 +181,60 @@ let home: string;
 let project: string;
 let mcpJson: string;
 let original: string;
+/** Where the two scripts are, written once for this file. */
+let scriptsDir: string;
+/** The folder of one test: its links to the scripts and everything the stand-ins keep. */
 let standInDir: string;
 
+const STAND_INS = [
+  { name: 'security', text: SECURITY_STAND_IN },
+  { name: 'secret-tool', text: SECRET_TOOL_STAND_IN },
+] as const;
+
+/** How long each script's first start took, as a file just written (ms). */
+const newFileStartMs: Record<string, number> = {};
+/** How long each stand-in's first start in the current test took, through that test's link (ms). */
+let testStartMs: Record<string, number> = {};
+
 /** Under the repository's own cache, where execution is known to be allowed (see child-recorder.test-support.ts). */
-function standInDirectory(): string {
+function standInDirectory(prefix: string): string {
   const base = path.resolve(process.cwd(), 'node_modules', '.cache', 'secretless-child-recorders');
   fs.mkdirSync(base, { recursive: true });
-  return fs.mkdtempSync(path.join(base, 'secretless-keychain-perl-'));
+  return fs.mkdtempSync(path.join(base, prefix));
 }
+
+/** Starts `program` for a call that does nothing and is not logged, waits for its exit and returns how long that took (ms). */
+function startUnlogged(program: string): number {
+  const at = performance.now();
+  const res = spawnSync(program, [UNLOGGED_START], { stdio: 'ignore', timeout: UNLOGGED_START_BOUND_MS });
+  const ms = performance.now() - at;
+  if (res.status !== 0) {
+    const why = res.error ? res.error.message : `status ${res.status}, signal ${res.signal}`;
+    throw new Error(`the stand-in ${program} did not start and exit 0 (${why}) after ${ms.toFixed(0)} ms`);
+  }
+  return ms;
+}
+
+/** For the message of a cell that fails on the first keychain call: what a stand-in start cost on this host. */
+function standInStarts(outcome: Outcome): string {
+  const each = (times: Record<string, number>) =>
+    STAND_INS.map(({ name }) => `${name} ${times[name] === undefined ? 'not started' : `${times[name].toFixed(0)} ms`}`).join(', ');
+  return `first stand-in start in this test: ${each(testStartMs)}; as a new file: ${each(newFileStartMs)}; `
+    + `the run took ${outcome.ms.toFixed(0)} ms`;
+}
+
+beforeAll(() => {
+  scriptsDir = standInDirectory('secretless-keychain-perl-');
+  for (const { name, text } of STAND_INS) {
+    const script = path.join(scriptsDir, name);
+    fs.writeFileSync(script, text, { mode: 0o755 });
+    newFileStartMs[name] = startUnlogged(script);
+  }
+});
+
+afterAll(() => {
+  fs.rmSync(scriptsDir, { recursive: true, force: true });
+});
 
 beforeEach(() => {
   savedHome = process.env.HOME;
@@ -174,11 +242,16 @@ beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'secretless-no-terminal-home-'));
   project = fs.mkdtempSync(path.join(os.tmpdir(), 'secretless-no-terminal-project-'));
   process.env.HOME = home;
-  standInDir = standInDirectory();
+  standInDir = standInDirectory('secretless-keychain-perl-test-');
   standIn.security = path.join(standInDir, 'security');
   standIn.secretTool = path.join(standInDir, 'secret-tool');
-  fs.writeFileSync(standIn.security, SECURITY_STAND_IN, { mode: 0o755 });
-  fs.writeFileSync(standIn.secretTool, SECRET_TOOL_STAND_IN, { mode: 0o755 });
+  testStartMs = {};
+  for (const { name } of STAND_INS) {
+    const link = path.join(standInDir, name);
+    fs.symlinkSync(path.join(scriptsDir, name), link);
+    // Through the very path the run will start, and before the run: no bounded call pays for it.
+    testStartMs[name] = startUnlogged(link);
+  }
   mcpJson = path.join(project, '.mcp.json');
   original = JSON.stringify({
     mcpServers: {
@@ -215,7 +288,7 @@ function neverAnswers(): void {
   fs.writeFileSync(path.join(standInDir, 'hang'), '');
 }
 
-/** Each call the stand-ins were started for, by its first argument. */
+/** Each call the stand-ins were started for in this test, by its first argument. The starts of startUnlogged are not among them. */
 function calls(): string[] {
   const file = path.join(standInDir, 'calls.log');
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf-8').split('\n').filter((line) => line.length > 0) : [];
@@ -322,7 +395,7 @@ describe('protect-mcp with stdin not a terminal and a keychain that never answer
 
         // The run stopped at its first keychain call, the write that waits on
         // the dialog: it alone was started, and it is gone.
-        expect(calls()).toEqual([firstCall]);
+        expect(calls(), standInStarts(outcome)).toEqual([firstCall]);
         const pid = hangPid();
         expect(pid).not.toBeNull();
         expect(alive(pid!)).toBe(false);
@@ -344,7 +417,7 @@ describe('protect-mcp with a keychain that answers', () => {
         const outcome = await protectMcp(stdinIsTTY);
 
         expect(outcome.code, `an outcome within ${ALARM_MS} ms`).not.toBe('alarm');
-        expect(outcome.code).toBe(0);
+        expect(outcome.code, standInStarts(outcome)).toBe(0);
         const output = outcome.lines.join('\n');
         expect(output).toContain('+ claude-code/alpha-docs');
         expect(output).toContain('+ claude-code/beta-search');
@@ -365,7 +438,7 @@ describe('protect-mcp names the OS keychain before its first access', () => {
         onPlatform(platform);
         const outcome = await protectMcp(stdinIsTTY);
 
-        expect(outcome.code).toBe(0);
+        expect(outcome.code, standInStarts(outcome)).toBe(0);
         expect(outcome.callsAtKeychainLine, 'a line naming the keychain').not.toBeNull();
         expect(outcome.callsAtKeychainLine).toBe(0);
         const first = outcome.lines.findIndex((line) => line.includes(store));
