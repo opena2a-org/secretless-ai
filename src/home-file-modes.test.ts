@@ -33,9 +33,9 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawnSync } from 'child_process';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { githubToken, literalValue } from './mcp-env-secret.test-support';
+import { HOME_SOCKET_BYTES, makeSocketFolder } from './socket-folder.test-support';
 
 const CLI_PATH = path.resolve(__dirname, '..', 'dist', 'cli.js');
 
@@ -93,7 +93,8 @@ interface Box {
 interface RunOptions { stdin?: string; env?: Record<string, string>; code?: number }
 
 function makeBox(): Box {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sl-home-modes-')));
+  // `broker start` refuses a HOME too long for broker.sock before it writes the files the rows read.
+  const root = fs.realpathSync(makeSocketFolder('sl-hm-', Buffer.byteLength('/home') + HOME_SOCKET_BYTES));
   const home = path.join(root, 'home');
   const project = path.join(root, 'project');
   const bin = path.join(root, 'bin');

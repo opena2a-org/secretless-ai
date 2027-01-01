@@ -189,13 +189,12 @@ describe('broker try (built CLI)', () => {
 
 describe('broker try (in process)', () => {
   let home: string;
-  let tmpRoot: string;
+  const made: string[] = [];
   let savedHome: string | undefined;
   let runTry: typeof import('./try.js').runTry;
 
   beforeEach(async () => {
     home = fs.mkdtempSync(path.join(os.tmpdir(), 'try-home-'));
-    tmpRoot = makeSocketFolder('tr-', TRY_SOCKET_BYTES);
     savedHome = process.env.HOME;
     process.env.HOME = home;
     // Modules that read the home directory when they load see this HOME.
@@ -208,8 +207,15 @@ describe('broker try (in process)', () => {
     else process.env.HOME = savedHome;
     vi.resetModules();
     fs.rmSync(home, { recursive: true, force: true });
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
+    for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
   });
+
+  /** A new temporary root the broker's socket fits below. */
+  function socketRoot(): string {
+    const dir = makeSocketFolder('tr-', TRY_SOCKET_BYTES);
+    made.push(dir);
+    return dir;
+  }
 
   function collector(): { lines: string[]; push: (line: string) => void } {
     const lines: string[] = [];
@@ -217,6 +223,7 @@ describe('broker try (in process)', () => {
   }
 
   it('(b) contacts loopback addresses only, counted connection by connection', async () => {
+    const tmpRoot = socketRoot();
     const contacted: Array<{ host?: string; port?: number; path?: string }> = [];
     const original = net.Socket.prototype.connect;
     const spy = vi.spyOn(net.Socket.prototype, 'connect').mockImplementation(function (
@@ -258,6 +265,7 @@ describe('broker try (in process)', () => {
   });
 
   it('(c) the token the stand-in issued reaches no output and no file left behind', async () => {
+    const tmpRoot = socketRoot();
     const MARKER = 'marker-token-7f3c9a-must-never-be-printed';
     const answers = JSON.parse(fs.readFileSync(ANSWERS_FILE, 'utf-8'));
     expect(answers.answers.success.body.access_token).toBe('{{issued:access_token}}');
@@ -297,6 +305,7 @@ describe('broker try (in process)', () => {
   });
 
   it('(d) leaves an existing broker folder under HOME as it was', async () => {
+    const tmpRoot = socketRoot();
     const brokerDir = path.join(home, '.secretless-ai');
     fs.mkdirSync(brokerDir, { mode: 0o700 });
     fs.writeFileSync(path.join(brokerDir, 'broker-grants.json'), '{"not":"read by broker try"}');
@@ -315,6 +324,7 @@ describe('broker try (in process)', () => {
   });
 
   it('(e) the refusal: non-zero, the refusal words and the broker\'s reason, and cleaned up', async () => {
+    const tmpRoot = socketRoot();
     const out = collector();
 
     const code = await runTry({ replayRefusal: true, out: out.push, err: out.push, tmpRoot });
@@ -331,6 +341,9 @@ describe('broker try (in process)', () => {
   });
 
   it('names the step that failed, why, and what to try, and still cleans up', async () => {
+    // No socket is made: the folder it would be in is missing.
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tr-'));
+    made.push(tmpRoot);
     const out = collector();
     const missing = path.join(tmpRoot, 'no-such-folder');
 
