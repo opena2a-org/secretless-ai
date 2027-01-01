@@ -23,6 +23,7 @@ Step-by-step guides for common secretless-ai workflows. Each guide takes 2-10 mi
 | [Write the Broker's Decisions as `gen_ai.tool.call.decision` Events](use-cases/broker-decision-events.md) | Each allowed or refused call as one line in a file you name, under a name from a proposal that may change (source build) | 5 min |
 | [Grants Checked Against AIM](use-cases/broker-aim-grants.md) | What a deny means when AIM is unreachable or does not know the agent, and the step that fixes each | 5 min |
 | [Storage Backends](use-cases/storage-backends.md) | Choose a backend, switch, and read the refusal or "not read" line for a backend this version does not support | 5 min |
+| [Switch the Storage Backend](use-cases/switch-storage-backend.md) | Why `secret list` is empty after `backend set`, where the secrets still are, and the commands that copy them across | 5 min |
 | [Identity File Errors](use-cases/identity-file-errors.md) | What an identity.json error means and the command that fixes it | 3 min |
 | [Team Setup](use-cases/team-setup.md) | Set up secretless for a team with shared backend | 5 min |
 | [Store a Secret Without a Terminal](use-cases/store-secret-without-terminal.md) | Store a secret from a CI job, a container build or a script: the piped form, each refusal with its exit code, and what to do instead (source build) | 5 min |

@@ -1,0 +1,234 @@
+Secretless v0.23.1, built from this tree with npm run build; each `npx secretless-ai` below ran that build as `node dist/cli.js`. Run on macOS in a new project folder, /tmp/switch-storage-backend/work, with a temporary HOME, /tmp/switch-storage-backend/home, OPENA2A_TELEMETRY=off and SECRETLESS_OS_KEYCHAIN=off, from an otherwise empty environment (env -i) with no terminal on standard input. PATH held node, /usr/bin and /bin: no 1Password CLI (op), no vault program and no gcloud was on it. No account of 1Password, HashiCorp Vault or GCP was used, and no command read or wrote the OS keychain. The stored value is the word "placeholder". A line that starts with # is a note, not output.
+
+# 1. Select the encrypted file and store one secret in it
+
+$ npx secretless-ai backend set local
+
+  Backend set to: local
+
+  Run `npx secretless-ai protect-mcp` to re-protect MCP servers with the new backend.
+  Or use `npx secretless-ai migrate --from keychain --to local` to migrate existing secrets.
+
+[exit 0]
+
+$ echo placeholder | npx secretless-ai secret set DEMO_SWITCH_NAME --description "Demo entry for the switch page"
+  Stored: DEMO_SWITCH_NAME (11 chars, alphanumeric)
+  Recorded: a description  (secretless-ai secret show DEMO_SWITCH_NAME)
+  Shell profile not changed: there is no terminal to ask on before editing ~/.zshenv.
+  To give one command this secret:  secretless-ai run --only DEMO_SWITCH_NAME -- <command>
+  The next `secretless-ai secret set` run in a terminal asks again.
+[exit 0]
+
+# 2. The backend in use
+
+$ npx secretless-ai backend
+
+  Secretless Backend
+
+  Current:      local
+  Config file:  local
+  Keychain:     likely available (macOS Keychain assumed available (not probed))
+  1Password:    unavailable (1Password CLI (op) not found. Install from https://developer.1password.com/docs/cli)
+  Vault:        not configured (set VAULT_ADDR + VAULT_TOKEN)
+  GCP SM:       unavailable (Run `gcloud auth application-default login` or set GOOGLE_APPLICATION_CREDENTIALS)
+  Platform:     macOS
+
+  Commands:
+    npx secretless-ai backend set local       Use local encrypted file
+    npx secretless-ai backend set keychain     Use OS keychain
+    npx secretless-ai backend set 1password    Use 1Password vault
+    npx secretless-ai backend set vault        Use HashiCorp Vault
+    npx secretless-ai backend set gcp-sm       Use GCP Secret Manager
+    npx secretless-ai backend list             List all stored entries
+    npx secretless-ai backend purge            Delete all entries (--yes to confirm)
+
+[exit 0]
+
+# 3. Switch to another backend. With the OS keychain switched off this is refused, and nothing changes.
+
+$ npx secretless-ai backend set keychain
+
+  Cannot use keychain backend: /usr/bin/security was not started: SECRETLESS_OS_KEYCHAIN=off is set in this process.
+
+  Nothing was read from or written to any store.
+
+  Verify:  printenv SECRETLESS_OS_KEYCHAIN
+  Fix:     unset SECRETLESS_OS_KEYCHAIN
+
+[exit 1]
+
+$ npx secretless-ai secret list
+
+  1 secret(s):
+
+    DEMO_SWITCH_NAME
+
+  Scope: global (local backend) — shared across all projects on this machine
+
+[exit 0]
+
+# 4. The state after a switch. By hand, "backend" in /tmp/switch-storage-backend/home/.secretless-ai/config.json was
+#    changed from "local" to "keychain", the setting `backend set keychain` writes when the keychain answers.
+
+$ npx secretless-ai secret list
+
+  No secrets stored.
+  Scope: global (keychain-macos backend) — shared across all projects on this machine
+  Store one:    npx secretless-ai secret set MY_KEY   (prompts, input hidden)
+  Import .env:  npx secretless-ai import .env
+
+[exit 0]
+
+$ npx secretless-ai backend
+
+  Secretless Backend
+
+  Current:      keychain
+  Config file:  keychain
+  Keychain:     likely available (macOS Keychain assumed available (not probed))
+  1Password:    unavailable (1Password CLI (op) not found. Install from https://developer.1password.com/docs/cli)
+  Vault:        not configured (set VAULT_ADDR + VAULT_TOKEN)
+  GCP SM:       unavailable (Run `gcloud auth application-default login` or set GOOGLE_APPLICATION_CREDENTIALS)
+  Platform:     macOS
+
+  Commands:
+    npx secretless-ai backend set local       Use local encrypted file
+    npx secretless-ai backend set keychain     Use OS keychain
+    npx secretless-ai backend set 1password    Use 1Password vault
+    npx secretless-ai backend set vault        Use HashiCorp Vault
+    npx secretless-ai backend set gcp-sm       Use GCP Secret Manager
+    npx secretless-ai backend list             List all stored entries
+    npx secretless-ai backend purge            Delete all entries (--yes to confirm)
+
+[exit 0]
+
+$ npx secretless-ai secret show DEMO_SWITCH_NAME
+
+  DEMO_SWITCH_NAME
+
+    Description  Demo entry for the switch page
+    Recorded     2026-12-30T09:44:49.041Z
+    Value        NOT in the keychain-macos store
+
+[exit 1]
+
+$ npx secretless-ai run --only DEMO_SWITCH_NAME -- node --version
+
+  Error: Requested secret not found in the store: DEMO_SWITCH_NAME
+
+  Nothing was injected and the command was not run.
+
+  Verify:  secretless-ai secret list
+  Fix:     secretless-ai secret set DEMO_SWITCH_NAME
+
+[exit 1]
+
+# 5. Switch back. This one is `backend set` itself, accepted.
+
+$ npx secretless-ai backend set local
+
+  Backend set to: local
+
+  Run `npx secretless-ai protect-mcp` to re-protect MCP servers with the new backend.
+  Or use `npx secretless-ai migrate --from keychain --to local` to migrate existing secrets.
+
+[exit 0]
+
+$ npx secretless-ai secret list
+
+  1 secret(s):
+
+    DEMO_SWITCH_NAME
+
+  Scope: global (local backend) — shared across all projects on this machine
+
+[exit 0]
+
+$ npx secretless-ai run --only DEMO_SWITCH_NAME -- sh -c 'echo "DEMO_SWITCH_NAME has ${#DEMO_SWITCH_NAME} characters"'
+DEMO_SWITCH_NAME has 11 characters
+[exit 0]
+
+# 6. Bring the secret across. The keychain is still switched off, so neither command can write to it.
+#    migrate changes the configured backend all the same.
+
+$ npx secretless-ai migrate --from local --to keychain
+
+  Secretless Migration
+
+  From: local
+  To:   keychain
+
+  Migrated: 0 secret(s)
+  Failed:   1 secret(s)
+    - secret/DEMO_SWITCH_NAME: /usr/bin/security was not started: SECRETLESS_OS_KEYCHAIN=off is set in this process.
+
+  Nothing was read from or written to any store.
+
+  Verify:  printenv SECRETLESS_OS_KEYCHAIN
+  Fix:     unset SECRETLESS_OS_KEYCHAIN
+
+  Backend config updated to: keychain
+  Run `npx secretless-ai protect-mcp` to update MCP wrapper configs.
+
+[exit 1]
+
+$ npx secretless-ai secret list
+
+  No secrets stored.
+  Scope: global (keychain-macos backend) — shared across all projects on this machine
+  Store one:    npx secretless-ai secret set MY_KEY   (prompts, input hidden)
+  Import .env:  npx secretless-ai import .env
+
+[exit 0]
+
+$ npx secretless-ai secret sync --from local --only DEMO_SWITCH_NAME --dry-run
+
+  Secretless Sync
+
+  From:   local
+  To:     keychain-macos (this machine)
+  Names:  1 named by --only
+  Dry run: nothing is written.
+
+    would create  DEMO_SWITCH_NAME
+
+  1 name(s): 1 would create
+
+  Apply:   npx secretless-ai secret sync --from local --only DEMO_SWITCH_NAME
+
+[exit 0]
+
+$ npx secretless-ai secret sync --from local --only DEMO_SWITCH_NAME
+
+  Secretless Sync
+
+  From:   local
+  To:     keychain-macos (this machine)
+  Names:  1 named by --only
+
+    failed  DEMO_SWITCH_NAME  could not store it: /usr/bin/security was not started: SECRETLESS_OS_KEYCHAIN=off is set in this process.
+
+  1 name(s): 1 failed
+
+[exit 1]
+
+# 7. Back to the encrypted file, which still holds the secret
+
+$ npx secretless-ai backend set local
+
+  Backend set to: local
+
+  Run `npx secretless-ai protect-mcp` to re-protect MCP servers with the new backend.
+  Or use `npx secretless-ai migrate --from keychain --to local` to migrate existing secrets.
+
+[exit 0]
+
+$ npx secretless-ai secret list
+
+  1 secret(s):
+
+    DEMO_SWITCH_NAME
+
+  Scope: global (local backend) — shared across all projects on this machine
+
+[exit 0]

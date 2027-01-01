@@ -33,9 +33,17 @@ import { startListening } from './broker/start-listening.test-support';
  * `scan --check-validity` and `scope` are not run here: they ask a
  * credential's issuer about it, when the user asks for that.
  *
- * The user name and host name are looked for as plain text. On a machine
- * whose user or host name is a word the request holds for another reason,
- * the last assertion of an on cell fails and names where the word was found.
+ * The host name, its first label and the user name are looked for as whole
+ * tokens, in any letter case: a name counts only where the character before
+ * it and the character after it are not a letter or a digit, or where the
+ * string starts or ends. So a name that is part of a longer word of the
+ * request is no leak: a user `cation` is not found in `application/json`.
+ * Everything else that is looked for (markers, planted values, folder and
+ * file names, paths) counts anywhere in a string.
+ *
+ * What still fails: a machine whose user or host name is exactly one whole
+ * word of the request (`node`, `json`, `darwin`). The assertion then fails
+ * and its message names where the word was found.
  */
 
 const CLI_PATH = path.resolve(__dirname, '..', 'dist', 'cli.js');
@@ -256,12 +264,24 @@ function userName(): string | undefined {
   }
 }
 
-/** What no request may hold, each under the name a failure prints in place of the text. */
-function forbidden(tree: Tree, res: Run): Array<[label: string, text: string]> {
-  const host = os.hostname();
-  const user = userName();
-  const list: Array<[string, string]> = [
-    ...tree.planted.flatMap((p): Array<[string, string]> => [
+/** The part of a run the search for leaks reads. */
+type Sent = Pick<Run, 'requests' | 'home' | 'cwd'>;
+
+/**
+ * A text no request may hold, under the name a failure prints in place of the
+ * text. `rule` is `token` for a name read from the system, which counts only
+ * as a whole token; every other text counts anywhere in a string.
+ */
+type Forbidden = [label: string, text: string, rule?: 'token'];
+
+/**
+ * What no request may hold. The user name and the host name are the system's
+ * unless given: they cannot be planted through the environment, so the cases
+ * on how a name is matched pass their own.
+ */
+function forbidden(tree: Tree, res: Sent, user: string | undefined = userName(), host: string = os.hostname()): Forbidden[] {
+  const list: Forbidden[] = [
+    ...tree.planted.flatMap((p): Forbidden[] => [
       [`the marker of the value planted in ${p.file}`, p.marker],
       [`the value planted in ${p.file}`, p.value],
     ]),
@@ -271,11 +291,27 @@ function forbidden(tree: Tree, res: Run): Array<[label: string, text: string]> {
     ['the path of the tree', tree.dir],
     ['the path of the home', res.home],
     ['the path of the working directory', res.cwd],
-    ['the host name', host],
-    ['the first label of the host name', host.split('.')[0]],
+    ['the host name', host, 'token'],
+    ['the first label of the host name', host.split('.')[0], 'token'],
   ];
-  if (user) list.push(['the user name', user]);
+  if (user) list.push(['the user name', user, 'token']);
   return list.filter(([, text]) => text.length > 0);
+}
+
+/**
+ * Whether `text` holds `name` as a whole token, in any letter case: with no
+ * letter or digit right before it and none right after it. The start and the
+ * end of `text` count as neither.
+ */
+function holdsToken(text: string, name: string): boolean {
+  const literal = name.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
+  return new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}])`, 'iu').test(text);
+}
+
+/** Whether `text` holds a forbidden text, by the rule of its entry. */
+function holds(text: string, [, secret, rule]: Forbidden): boolean {
+  if (rule === 'token') return holdsToken(text, secret);
+  return text.toLowerCase().includes(secret.toLowerCase());
 }
 
 function strings(value: unknown): string[] {
@@ -300,16 +336,21 @@ function sentStrings(request: Captured): Array<[where: string, text: string]> {
 }
 
 /** One line per forbidden text found in a request, compared in any letter case. */
-function leaks(tree: Tree, res: Run): string[] {
+function leaks(tree: Tree, res: Sent, user?: string, host?: string): string[] {
   const found = new Set<string>();
   for (const request of res.requests) {
     for (const [where, text] of sentStrings(request)) {
-      for (const [label, secret] of forbidden(tree, res)) {
-        if (text.toLowerCase().includes(secret.toLowerCase())) found.add(`${where} holds ${label}`);
+      for (const entry of forbidden(tree, res, user, host)) {
+        if (holds(text, entry)) found.add(`${where} holds ${entry[0]}`);
       }
     }
   }
   return [...found];
+}
+
+/** The lines of `leaks` in full, for the message of an assertion: the runner prints an array only by its length. */
+function listed(found: string[]): string {
+  return found.length ? `found in a request: ${found.join('; ')}` : 'nothing found in a request';
 }
 
 /** The connections the run opened, as `host:port`. */
@@ -394,7 +435,8 @@ describeIfBuilt.each(CELLS)('telemetry on: `%s` of a tree that holds secrets', (
 
   it('no URL, header value or body string holds a marker, a planted value or name, a path of the tree or the home, the host name or the user name', () => {
     expect(res.requests).toHaveLength(1);
-    expect(leaks(tree, res)).toEqual([]);
+    const found = leaks(tree, res);
+    expect(found, listed(found)).toEqual([]);
   });
 });
 
@@ -430,7 +472,8 @@ describeIfBuilt('the commands on MCP history, pins and instruction files send th
     expect(res.requests.map((r) => `${r.method} ${r.url}`)).toEqual(['POST /event']);
     expect(Object.keys(body(res)).sort()).toEqual(README_KEYS);
     expect(body(res)).toMatchObject({ name: args[0], event: 'command' });
-    expect(leaks(tree, res)).toEqual([]);
+    const found = leaks(tree, res);
+    expect(found, listed(found)).toEqual([]);
     expect(outsideHosts(res.egress)).toEqual([]);
     expect(connections(res.egress)).toEqual([`127.0.0.1:${res.port}`]);
   });
@@ -444,6 +487,102 @@ describeIfBuilt('the tree is what the first assertion reads', () => {
 
     expect(res.status).toBe(0);
     expect(unreported(empty, res, true)).toHaveLength(empty.planted.length);
+  });
+});
+
+describe('the user name and the host name count as whole tokens, and every other forbidden text anywhere in a string', () => {
+  // No CLI: requests written here, searched under a user name and a host name
+  // given to the search, so the cases are the same on any machine.
+  const HOST = 'host-of-this-case.invalid';
+  const USER = 'user-of-this-case';
+
+  function sent(over: Partial<Captured> = {}): Sent {
+    const request: Captured = {
+      method: 'POST',
+      url: '/event',
+      rawHeaders: ['Content-Type', 'application/json', 'Accept', '*/*'],
+      body: JSON.stringify({ tool: 'secretless-ai', name: 'scan', event: 'command' }),
+      ...over,
+    };
+    return { requests: [request], home: path.join(os.tmpdir(), `home-${marker()}`), cwd: path.join(os.tmpdir(), `cwd-${marker()}`) };
+  }
+
+  /** A JSON body whose one string is `text` once parsed, and does not hold `name` as sent: the first letter of the name is written as an escape. */
+  function escapedBody(text: string, name: string): string {
+    const at = text.indexOf(name);
+    const code = text.charCodeAt(at).toString(16).padStart(4, '0');
+    return `{"note":"${text.slice(0, at)}\\u${code}${text.slice(at + 1)}"}`;
+  }
+
+  it.each([['cation'], ['son']])('a user `%s` is not found in a request with the header value `application/json`', (user) => {
+    const found = leaks(tree, sent(), user, HOST);
+    expect(found, listed(found)).toEqual([]);
+  });
+
+  it.each([
+    ['cation', '/Users/cation/x'],
+    ['son', 'user=son'],
+  ])('CONTROL: a user `%s` is found as the whole token of `%s` in the URL, in a header value, in the body and in a string of the parsed body', (user, text) => {
+    expect(leaks(tree, sent({ url: `/event?at=${text}` }), user, HOST)).toEqual(['the URL holds the user name']);
+    expect(leaks(tree, sent({ rawHeaders: ['Content-Type', 'application/json', 'X-Note', text] }), user, HOST)).toEqual(['the header x-note holds the user name']);
+    expect(leaks(tree, sent({ body: `note: ${text}` }), user, HOST)).toEqual(['the body holds the user name']);
+    // The name is in the body only once it is parsed.
+    expect(escapedBody(text, user)).not.toContain(user);
+    expect(leaks(tree, sent({ body: escapedBody(text, user) }), user, HOST)).toEqual(['a string of the parsed body holds the user name']);
+  });
+
+  it('a host name and its first label are not found inside a longer word, and CONTROL: each is found as a whole token', () => {
+    const host = 'cation.son';
+
+    expect(leaks(tree, sent({ url: '/event?at=application.sonar' }), USER, host)).toEqual([]);
+    expect(leaks(tree, sent({ url: '/event?from=cation' }), USER, host)).toEqual(['the URL holds the first label of the host name']);
+    expect(leaks(tree, sent({ url: '/event?from=cation.son' }), USER, host)).toEqual([
+      'the URL holds the host name',
+      'the URL holds the first label of the host name',
+    ]);
+  });
+
+  it('a name is found in any letter case, at the start and at the end of a string, and next to any character that is no letter or digit', () => {
+    const header = (value: string) => sent({ rawHeaders: ['X-Note', value] });
+    const reported = ['the header x-note holds the user name'];
+
+    for (const value of ['cation', 'CATION', 'Cation', 'cation/x', 'x/cation', '_cation_', '"cation"', 'a cation b', 'x-cation.y']) {
+      expect(leaks(tree, header(value), 'cation', HOST), value).toEqual(reported);
+      expect(leaks(tree, header(value), 'CATION', HOST), value).toEqual(reported);
+    }
+    for (const value of ['application', 'cations', 'cation2', '2cation', 'écation', 'cationé', 'Xcation']) {
+      expect(leaks(tree, header(value), 'cation', HOST), value).toEqual([]);
+    }
+  });
+
+  it('a name is read as text, not as a pattern', () => {
+    const header = (value: string) => sent({ rawHeaders: ['X-Note', value] });
+
+    expect(leaks(tree, header('home of a.b+c'), 'a.b+c', HOST)).toEqual(['the header x-note holds the user name']);
+    expect(leaks(tree, header('home of axbbc'), 'a.b+c', HOST)).toEqual([]);
+    expect(leaks(tree, header('at [x] (y)'), '[x] (y)', HOST)).toEqual(['the header x-note holds the user name']);
+    expect(leaks(tree, header('at x y'), '[x] (y)', HOST)).toEqual([]);
+  });
+
+  it('CONTROL: a name that is one whole word of the request is still found: a user `json` in `application/json`', () => {
+    expect(leaks(tree, sent(), 'json', HOST)).toEqual(['the header content-type holds the user name']);
+  });
+
+  it('CONTROL: a folder name, a marker and a path are still found inside a longer word', () => {
+    const res = sent();
+    res.requests[0].url = `/event?at=x${tree.folderName.toUpperCase()}y&m=0${tree.planted[0].marker}0&home=a${res.home}b`;
+
+    expect(leaks(tree, res, USER, HOST)).toEqual([
+      `the URL holds the marker of the value planted in ${tree.planted[0].file}`,
+      'the URL holds the folder name',
+      'the URL holds the path of the home',
+    ]);
+  });
+
+  it('the message of a failed assertion carries each line in full', () => {
+    const found = leaks(tree, sent({ url: '/Users/cation/x' }), 'cation', HOST);
+
+    expect(() => expect(found, listed(found)).toEqual([])).toThrow('found in a request: the URL holds the user name');
   });
 });
 
