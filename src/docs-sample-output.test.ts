@@ -115,11 +115,15 @@ function typeAtHiddenPrompts(): () => void {
 }
 
 import { runMcpStatus, runProtectMcp } from './commands/mcp';
+import { thisBuildWrapperPath } from './mcp/discover';
 import { runImport, runSetupCommand } from './commands/env-run';
 import { CREDENTIAL_PATTERNS } from './patterns';
 import { startListening } from './broker/start-listening.test-support';
+import { HOME_SOCKET_BYTES, makeSocketFolder, temporaryRoot } from './socket-folder.test-support';
 
-fixture.wrapperPath = path.join(REPO_ROOT, 'dist', 'mcp-wrapper.js');
+// The source's own wrapper path: the commands that read it run here, from source, and
+// recognise it whatever the checkout's folder is called.
+fixture.wrapperPath = thisBuildWrapperPath();
 
 const dirs: string[] = [];
 const pids: number[] = [];
@@ -144,13 +148,14 @@ function tempDir(): string {
 }
 
 /**
- * A HOME for `broker start`, whose socket is broker.sock under it. Made under
- * os.tmpdir(), a TMPDIR longer than 64 bytes put that socket past the
- * 104-byte macOS limit and the broker refused to start. On POSIX it is made
- * under /tmp.
+ * A HOME for `broker start`, whose socket is broker.sock under it. Under a
+ * TMPDIR longer than 64 bytes that socket passed the 104-byte macOS limit and
+ * the broker refused to start, so it is measured against that limit.
  */
+const BROKER_HOME = ['sldoc-', HOME_SOCKET_BYTES, SOCKET_PATH_MAX] as const;
+
 function brokerHome(): string {
-  const dir = fs.mkdtempSync(path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', 'sldoc-'));
+  const dir = makeSocketFolder(...BROKER_HOME);
   dirs.push(dir);
   return dir;
 }
@@ -559,18 +564,18 @@ describe('migrate-from-dotenv.md', () => {
 
 describe('run-broker.md', () => {
   it('makes the broker HOME short enough for broker.sock when TMPDIR is long', () => {
+    // Nothing is made: the folder chosen instead may be one this run may not write in.
     const longTmp = path.join(tempDir(), 'x'.repeat(80));
-    fs.mkdirSync(longTmp);
     const savedTmp = process.env.TMPDIR;
     process.env.TMPDIR = longTmp;
-    let home: string;
+    let root: string;
     try {
-      home = brokerHome();
+      root = temporaryRoot(...BROKER_HOME);
     } finally {
       if (savedTmp === undefined) delete process.env.TMPDIR;
       else process.env.TMPDIR = savedTmp;
     }
-    expect(Buffer.byteLength(path.join(home, '.secretless-ai', 'broker.sock'))).toBeLessThanOrEqual(SOCKET_PATH_MAX);
+    expect(Buffer.byteLength(path.join(root, 'sldoc-XXXXXX', '.secretless-ai', 'broker.sock'))).toBeLessThanOrEqual(SOCKET_PATH_MAX);
   });
 
   itIfBuilt('`broker start`, then `broker status` in a second terminal', async () => {

@@ -7,6 +7,7 @@ import * as path from 'path';
 import { protectMcp } from './protect';
 import { McpVault } from './vault';
 import { VERBS } from '../argv';
+import { linkedWrapper } from './linked-wrapper.test-support';
 import { builtCommand } from './printed-command.test-support';
 
 /**
@@ -22,11 +23,12 @@ import { builtCommand } from './printed-command.test-support';
 
 const CLI_PATH = path.resolve(__dirname, '..', '..', 'dist', 'cli.js');
 const WRAPPER_JS = path.resolve(__dirname, '..', '..', 'dist', 'mcp-wrapper.js');
-// The wrapper protect-mcp writes into a config: this build's, as the built
-// CLI writes it, so mcp-status reads these entries as on a wrapper that checks
+// The wrapper protect-mcp writes into a config: a link to the built one,
+// which protect-mcp run from source and the built CLI recognise alike,
+// so mcp-status reads these entries as on a wrapper that checks
 // its binding (an entry on another build's wrapper gets no start clause:
 // status-states.test.ts).
-const WRAPPER_PATH = WRAPPER_JS;
+const WRAPPER_PATH = linkedWrapper();
 const NAME = ['MY', 'SERVICE', 'API', 'KEY'].join('_');
 const VALUE = ['stand', 'in', 'value', String(process.pid)].join('-');
 const FIX =

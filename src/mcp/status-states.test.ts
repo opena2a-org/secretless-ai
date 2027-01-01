@@ -12,6 +12,7 @@ import type { McpBinding } from './vault';
 import { discoverMcpConfigsDetailed, thisBuildWrapperPath } from './discover';
 import type { McpConfigFile } from './discover';
 import { runMcpStatus } from '../commands/mcp';
+import { linkedWrapper } from './linked-wrapper.test-support';
 import { builtCommand, sourceCommand } from './printed-command.test-support';
 
 /**
@@ -32,6 +33,9 @@ import { builtCommand, sourceCommand } from './printed-command.test-support';
 
 const CLI_PATH = path.resolve(__dirname, '..', '..', 'dist', 'cli.js');
 const WRAPPER_JS = path.resolve(__dirname, '..', '..', 'dist', 'mcp-wrapper.js');
+// The wrapper protect-mcp writes into a config here: a link to the built one, which
+// protect-mcp run from source and the built CLI recognise alike.
+const WRAPPER_PATH = linkedWrapper();
 const THIS_VERSION: string = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', '..', 'package.json'), 'utf-8')).version;
 const NAME = ['MY', 'SERVICE', 'API', 'KEY'].join('_');
 const VALUE = ['stand', 'in', 'value', String(process.pid)].join('-');
@@ -217,11 +221,11 @@ describe('mcp-status over every state, from the project and from elsewhere', () 
         gamma: stub('gamma'),
         lambda: stub('lambda'),
         // Bound by protect-mcp with no secret stored under its pair.
-        omega: wrapped(WRAPPER_JS, 'omega', [process.execPath, ...stubArgs(sentinel('omega'))]),
+        omega: wrapped(WRAPPER_PATH, 'omega', [process.execPath, ...stubArgs(sentinel('omega'))]),
       },
     });
     mcpJson = write(path.join(dirs.project, '.mcp.json'), { mcpServers: { kappa: stub('kappa') } });
-    await protect.protectMcp({ projectDir: dirs.project, wrapperPath: WRAPPER_JS });
+    await protect.protectMcp({ projectDir: dirs.project, wrapperPath: WRAPPER_PATH });
 
     const config = JSON.parse(fs.readFileSync(file, 'utf-8'));
     const m = config.mcpServers;
@@ -236,9 +240,9 @@ describe('mcp-status over every state, from the project and from elsewhere', () 
     // (d) its command changed since it was bound.
     m.gamma.args = [...m.gamma.args, 'extra'];
     // (b) reads alpha's pair and carries no id.
-    m.delta = { command: WRAPPER_JS, args: withoutBinding(m.alpha.args) };
+    m.delta = { command: WRAPPER_PATH, args: withoutBinding(m.alpha.args) };
     // (a) a pair with no binding.
-    m.epsilon = wrapped(WRAPPER_JS, 'epsilon', [process.execPath, ...stubArgs(sentinel('epsilon'))]);
+    m.epsilon = wrapped(WRAPPER_PATH, 'epsilon', [process.execPath, ...stubArgs(sentinel('epsilon'))]);
     // (b) copies: of alpha with its command, of alpha with another command,
     // and of the project binding of kappa (with kappa's id before it changed).
     m.gamma2 = { ...m.alpha };
@@ -256,8 +260,8 @@ describe('mcp-status over every state, from the project and from elsewhere', () 
     cursorProject = write(path.join(dirs.project, '.cursor', 'mcp.json'), {
       mcpServers: {
         'lambda-copy': { ...m.lambda },
-        eta: { command: WRAPPER_JS, args: withoutBinding(m.alpha.args) },
-        zeta: wrapped(WRAPPER_JS, 'zeta', [process.execPath, ...stubArgs(sentinel('zeta'))]),
+        eta: { command: WRAPPER_PATH, args: withoutBinding(m.alpha.args) },
+        zeta: wrapped(WRAPPER_PATH, 'zeta', [process.execPath, ...stubArgs(sentinel('zeta'))]),
         xi: { command: 'secretless-mcp', args: ['--server', 'xi', '--client', 'cursor', '--', 'npx', 'xi-mcp'] },
       },
     });
@@ -422,7 +426,7 @@ describe('mcp-status over every state, from the project and from elsewhere', () 
     // From elsewhere, the plans of the home entries are the same.
     for (const name of Object.keys(expected).filter((n) => n !== 'kappa')) expect(linesOf(away, name).fix, `${name} away`).toBe(expected[name]);
 
-    const result = await protect.protectMcp({ projectDir: dirs.project, wrapperPath: WRAPPER_JS });
+    const result = await protect.protectMcp({ projectDir: dirs.project, wrapperPath: WRAPPER_PATH });
     const find = <T extends { server: string }>(list: T[], name: string) => list.filter((entry) => entry.server === name);
     const outcome = (name: string) => ({
       bound: find(result.bound, name).length,
@@ -502,7 +506,7 @@ describe('the state function, the start clause, and what mcp-status leaves', () 
     const { checkStart } = await import('./start-check.js');
     const started = path.join(dirs.project, 'lambda-started.json');
     const file = write(homeConfig(), { mcpServers: { lambda: { command: process.execPath, args: stubArgs(started), env: { [NAME]: VALUE } } } });
-    await protect.protectMcp({ projectDir: dirs.project, wrapperPath: WRAPPER_JS });
+    await protect.protectMcp({ projectDir: dirs.project, wrapperPath: WRAPPER_PATH });
     const lambda = JSON.parse(fs.readFileSync(file, 'utf-8')).mcpServers.lambda;
     write(path.join(dirs.project, '.cursor', 'mcp.json'), { mcpServers: { 'lambda-copy': { ...lambda } } });
 
@@ -546,7 +550,7 @@ describe('the state function, the start clause, and what mcp-status leaves', () 
   }, 60_000);
 
   it('s6: mcp-status builds no store where the local store\'s directory does not exist', () => {
-    write(homeConfig(), { mcpServers: { omega: wrapped(WRAPPER_JS, 'omega') } });
+    write(homeConfig(), { mcpServers: { omega: wrapped(WRAPPER_PATH, 'omega') } });
     const root = path.join(dirs.home, '.secretless-ai');
     const before = snapshot(root);
     const status = runCli(['mcp-status'], dirs.project);
@@ -556,10 +560,10 @@ describe('the state function, the start clause, and what mcp-status leaves', () 
   });
 
   it('with no local store yet, the fix line is the plan protect-mcp then carries out: it binds the entry', async () => {
-    write(homeConfig(), { mcpServers: { omega: wrapped(WRAPPER_JS, 'omega') } });
+    write(homeConfig(), { mcpServers: { omega: wrapped(WRAPPER_PATH, 'omega') } });
     const status = runCli(['mcp-status'], dirs.project);
     expect(linesOf(status, 'omega').fix).toBe(`      ${PROTECT} binds it.`);
-    const result = await protect.protectMcp({ projectDir: dirs.project, wrapperPath: WRAPPER_JS });
+    const result = await protect.protectMcp({ projectDir: dirs.project, wrapperPath: WRAPPER_PATH });
     expect(result.bound.map((entry) => entry.server)).toEqual(['omega']);
   });
 

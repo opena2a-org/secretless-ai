@@ -23,13 +23,12 @@ import type { BrokerConfig, GrantRouteSource } from './types';
  * temporary directory set before the modules load (the form of daemon.test.ts). A broker here
  * never reads the policy file of whoever runs the suite.
  */
-const testHome = vi.hoisted(() => {
-  const fs = require('fs') as typeof import('fs');
-  const os = require('os') as typeof import('os');
-  const path = require('path') as typeof import('path');
+// @ts-expect-error TS1309: tsc reads this file as CommonJS; vitest runs it as a module.
+const testHome = await vi.hoisted(async () => {
+  const { makeSocketFolder } = await import('../socket-folder.test-support.js');
   const original = process.env.HOME;
-  // Under /tmp on POSIX: the socket paths below are made in this directory.
-  const dir = fs.mkdtempSync(path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', 'sl-rnull-'));
+  // The sockets below are each `b.sock` in a folder made in this directory.
+  const dir = makeSocketFolder('sl-rnull-', Buffer.byteLength('/b-XXXXXX/b.sock'));
   process.env.HOME = dir;
   return { dir, original };
 });

@@ -6,6 +6,7 @@ import * as path from 'path';
 import { fencedBlocks, normalize } from './docs-pages.test-support';
 import type { Block } from './docs-pages.test-support';
 import { builtCli, start, walkEnv } from './readme-walk.test-support';
+import { HOME_SOCKET_BYTES, makeSocketFolder } from './socket-folder.test-support';
 
 /**
  * docs/environment-variables.md says what each environment variable does.
@@ -158,12 +159,15 @@ interface Scene { root: string; home: string; project: string; scratch: string; 
 const roots: string[] = [];
 let runs = 0;
 
-/** A new, empty project under a new, empty HOME. USER is fixed, so a store written in a scene opens in it. */
-function scene(): Scene {
+/**
+ * A new, empty project under a new, empty HOME. USER is fixed, so a store written in a scene opens in it.
+ * A case that gives its own `home` has it removed with the rest.
+ */
+function scene(home?: string): Scene {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'secretless-env-effects-')));
-  roots.push(root);
-  const dirs = { home: path.join(root, 'home'), project: path.join(root, 'project'), scratch: path.join(root, 'scratch') };
-  for (const dir of Object.values(dirs)) fs.mkdirSync(dir);
+  roots.push(root, ...(home === undefined ? [] : [home]));
+  const dirs = { home: home ?? path.join(root, 'home'), project: path.join(root, 'project'), scratch: path.join(root, 'scratch') };
+  for (const dir of Object.values(dirs)) fs.mkdirSync(dir, { recursive: true });
   return { root, ...dirs, env: { ...walkEnv(dirs), USER: 'tester' } };
 }
 
@@ -407,7 +411,8 @@ const CASES: Case[] = [
     holds: 'a folder named as the events file stops `broker start` with exit 1, and nothing is written there',
     run: async () => {
       const say = shown('SECRETLESS_BROKER_DECISION_EVENTS=/tmp npx secretless-ai broker start');
-      const at = scene();
+      // `broker start` measures the path of broker.sock, under HOME, before it reads the events file.
+      const at = scene(makeSocketFolder('slev-', HOME_SOCKET_BYTES));
       const folder = path.join(at.root, 'a-folder');
       fs.mkdirSync(folder);
       const set = await cli(at, say.argv, { SECRETLESS_BROKER_DECISION_EVENTS: folder });

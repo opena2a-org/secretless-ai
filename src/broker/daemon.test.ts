@@ -23,19 +23,19 @@ import { startListening } from './start-listening.test-support';
  * macOS), so `listen` failed with EINVAL. Hoisted above the imports, this sets
  * a short temporary HOME before either module loads.
  */
-const testHome = vi.hoisted(() => {
-  const fs = require('fs') as typeof import('fs');
-  const os = require('os') as typeof import('os');
-  const path = require('path') as typeof import('path');
-  // broker.sock is 42 bytes longer than the directory this is made in, so
-  // under a TMPDIR longer than 62 bytes it passed the macOS limit again. On
-  // POSIX it is made under /tmp.
-  const makeHome = (): string =>
-    fs.mkdtempSync(path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', 'sl-home-'));
+// @ts-expect-error TS1309: tsc reads this file as CommonJS; vitest runs it as a module.
+const testHome = await vi.hoisted(async () => {
+  const { HOME_SOCKET_BYTES, makeSocketFolder, temporaryRoot } = await import('../socket-folder.test-support.js');
+  // Measured against the 104 bytes of the older libuv under any Node. The sockets
+  // the tests put in folders of their own below this HOME add fewer bytes than
+  // .secretless-ai/broker.sock does: keep the names of those folders short.
+  const measured = ['sl-', HOME_SOCKET_BYTES, 104] as const;
+  /** The folder the HOME would be made in now. */
+  const root = (): string => temporaryRoot(...measured);
   const original = process.env.HOME;
-  const dir = makeHome();
+  const dir = makeSocketFolder(...measured);
   process.env.HOME = dir;
-  return { dir, original, makeHome };
+  return { dir, original, root };
 });
 
 // Node on macOS under a libuv before 1.53.0 listens on a Unix socket path of
@@ -86,24 +86,19 @@ describe('daemon test HOME', () => {
 
   it('keeps the temporary HOME short when TMPDIR is long', () => {
     // Made under a TMPDIR this long, the temporary HOME put broker.sock past the limit.
-    const longTmp = path.join(testHome.dir, 'x'.repeat(80));
-    fs.mkdirSync(longTmp);
+    // Nothing is made: the folder chosen instead may be one this run may not write in.
     const savedTmp = process.env.TMPDIR;
-    process.env.TMPDIR = longTmp;
-    let home: string;
+    process.env.TMPDIR = path.join(testHome.dir, 'x'.repeat(80));
+    let root: string;
     try {
-      home = testHome.makeHome();
+      root = testHome.root();
     } finally {
       if (savedTmp === undefined) delete process.env.TMPDIR;
       else process.env.TMPDIR = savedTmp;
     }
-    try {
-      expect(Buffer.byteLength(path.join(home, '.secretless-ai', 'broker.sock'))).toBeLessThanOrEqual(
-        SOCKET_PATH_MAX,
-      );
-    } finally {
-      fs.rmSync(home, { recursive: true, force: true });
-    }
+    expect(Buffer.byteLength(path.join(root, 'sl-XXXXXX', '.secretless-ai', 'broker.sock'))).toBeLessThanOrEqual(
+      SOCKET_PATH_MAX,
+    );
   });
 
   it.skipIf(socketPathMax === undefined)('checks against the socket path limit Node listens within', async () => {
@@ -183,9 +178,9 @@ describe('startDaemon socket path limit', () => {
   });
 
   it('measures the path in bytes, not characters', () => {
-    // 50 two-byte characters: within 104 characters, past 104 bytes, the darwin limit under
+    // Two-byte characters up to 104 characters, so past 104 bytes, the darwin limit under
     // a libuv before 1.53.0.
-    const socketPath = path.join(testHome.dir, 'é'.repeat(50));
+    const socketPath = path.join(testHome.dir, 'é'.repeat(104 - testHome.dir.length - 1));
     expect(socketPath.length).toBeLessThanOrEqual(104);
     expect(Buffer.byteLength(socketPath)).toBeGreaterThan(104);
 
@@ -284,7 +279,7 @@ describe('startDaemon socket path limit', () => {
  * SIGTERM would kill the test runner itself.
  */
 describe('getLiveDaemonStatus', () => {
-  const tmpBase = fs.mkdtempSync(path.join(testHome.dir, 'broker-daemon-test-'));
+  const tmpBase = fs.mkdtempSync(path.join(testHome.dir, 'live-'));
   const policyFile = path.join(tmpBase, 'policies.json');
   fs.writeFileSync(
     policyFile,
@@ -429,7 +424,7 @@ describe('getLiveDaemonStatus', () => {
  * letting JSON.parse keep the last copy.
  */
 describe('daemon status reads refuse a duplicated member name', () => {
-  const dir = fs.mkdtempSync(path.join(testHome.dir, 'broker-daemon-dup-'));
+  const dir = fs.mkdtempSync(path.join(testHome.dir, 'dup-'));
   const pidFile = path.join(dir, 'broker.pid');
 
   afterEach(() => {
@@ -500,7 +495,7 @@ describe('daemon status reads refuse a duplicated member name', () => {
 });
 
 describe('getLiveDaemonStatus copies the route members as a set or not at all', () => {
-  const dir = fs.mkdtempSync(path.join(testHome.dir, 'broker-daemon-routes-'));
+  const dir = fs.mkdtempSync(path.join(testHome.dir, 'route-'));
   const pidFile = path.join(dir, 'broker.pid');
   let statusBody = '';
   let statusServer: http.Server;
@@ -620,7 +615,7 @@ describe('startDaemon serves POST /resolve only when it loads a policy file', ()
   }
 
   beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(testHome.dir, 'broker-daemon-resolve-'));
+    dir = fs.mkdtempSync(path.join(testHome.dir, 'res-'));
     server = undefined;
   });
 

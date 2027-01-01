@@ -16,6 +16,7 @@ import { CredentialResolver } from './broker/resolver';
 import { resolveEnvRefs } from './phantom/resolver';
 import { SecretStore } from './secret-store';
 import { runPromptCheck, PROMPT_REFUSED_EXIT } from './prompt-check';
+import { HOME_SOCKET_BYTES, makeSocketFolder } from './socket-folder.test-support';
 
 /**
  * #182, part 1: the user's own config names a backend this version does not
@@ -249,6 +250,11 @@ describe('SECRET rows: refuse with exit 1 and the three facts', () => {
     // the resolver, so a file it refuses would be the refusal reported here.
     const policy = path.join(project, 'policy.json');
     fs.writeFileSync(policy, JSON.stringify({ version: 1, rules: [] }));
+    // It also measures the path of broker.sock, under HOME, before that: one too long for this
+    // platform would be the refusal reported here.
+    home = makeSocketFolder('slub-', HOME_SOCKET_BYTES);
+    made.push(home);
+    writeConfig(home, { backend: NAME });
     const res = run(['broker', 'start', '--policy-file', policy]);
     expectRefusal(res);
     expect(res.out).not.toContain('Broker is running');

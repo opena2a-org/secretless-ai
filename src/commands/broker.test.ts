@@ -9,6 +9,7 @@ import * as path from 'path';
 import { AIM_UNREACHABLE_NOTE, formatAimStatus, proxyRow, routeRows, runBroker } from './broker';
 import { socketPathMaxBytes } from '../broker/daemon';
 import { startListening } from '../broker/start-listening.test-support';
+import { HOME_SOCKET_BYTES, makeSocketFolder } from '../socket-folder.test-support';
 
 describe('formatAimStatus', () => {
   it('reports "not configured" when aimConfigured is false', () => {
@@ -83,11 +84,10 @@ describe('broker start --grant-file (built CLI)', () => {
   });
 
   beforeEach(() => {
-    // Under /tmp on POSIX rather than os.tmpdir(): the broker's socket path is 45 bytes longer
-    // than the directory this is made in, and `broker start` refuses a socket path past the
-    // platform's limit (104 bytes on macOS under a libuv before 1.53.0), so a long TMPDIR would
-    // decide these cases.
-    home = fs.mkdtempSync(path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', 'broker-cli-'));
+    // `broker start` refuses a socket path past the platform's limit (104 bytes on macOS under a
+    // libuv before 1.53.0), so a long TMPDIR would decide these cases. Two bytes more than
+    // broker.sock adds: the case of the long HOME makes a folder, `/h` at the least, below this one.
+    home = makeSocketFolder('br-cli-', HOME_SOCKET_BYTES + 2);
   });
 
   afterEach(() => {
@@ -427,8 +427,7 @@ describe('broker start serves POST /resolve only when it loads a policy file (bu
   });
 
   beforeEach(() => {
-    // Under /tmp on POSIX, so broker.sock under it fits the socket path limit.
-    home = fs.mkdtempSync(path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', 'broker-route-'));
+    home = makeSocketFolder('br-route-', HOME_SOCKET_BYTES);
   });
 
   afterEach(async () => {

@@ -6,6 +6,7 @@ import * as path from 'path';
 import { FIRST_BINDING_VERSION, protectMcp } from './protect';
 import { McpVault } from './vault';
 import { createBackend } from '../backends/factory';
+import { linkedWrapper } from './linked-wrapper.test-support';
 
 /**
  * The pair an entry on a wrapper that does not check its binding reads (P):
@@ -26,7 +27,9 @@ import { createBackend } from '../backends/factory';
  */
 
 const CLI_PATH = path.resolve(__dirname, '..', '..', 'dist', 'cli.js');
-const WRAPPER_JS = path.resolve(__dirname, '..', '..', 'dist', 'mcp-wrapper.js');
+// The wrapper protect-mcp writes into a config here: a link to the built one, which
+// protect-mcp run from source and the built CLI recognise alike.
+const WRAPPER_PATH = linkedWrapper();
 const THIS_VERSION: string = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', '..', 'package.json'), 'utf-8')).version;
 const NAME = ['MY', 'SERVICE', 'API', 'KEY'].join('_');
 const VALUE = ['stand', 'in', 'value', String(process.pid)].join('-');
@@ -77,7 +80,7 @@ const homeClaude = () => path.join(home, '.claude', 'settings.json');
 const projectMcpJson = () => path.join(project, '.mcp.json');
 const projectCursor = () => path.join(project, '.cursor', 'mcp.json');
 const servers = (file: string) => JSON.parse(fs.readFileSync(file, 'utf-8')).mcpServers;
-const protect = () => protectMcp({ projectDir: project, wrapperPath: WRAPPER_JS });
+const protect = () => protectMcp({ projectDir: project, wrapperPath: WRAPPER_PATH });
 
 /** A scratch wrapper file that reads `version` as an installed copy does (wrapper-version.json beside it). */
 function scratchWrapper(label: string, version: string): string {
@@ -160,7 +163,7 @@ describe('p3: with the old-wrapper entry removed, an added entry in a home confi
     const binding = await store().getBinding('cursor', 'github');
     expect(binding).toMatchObject({ client: 'cursor', server: 'github', file });
     const entry = servers(file).github;
-    expect(entry.command).toBe(WRAPPER_JS);
+    expect(entry.command).toBe(WRAPPER_PATH);
     expect(entry.args.slice(0, 6)).toEqual(['--server', 'github', '--client', 'cursor', '--binding', binding?.id]);
     expect(await keysUnder('cursor', 'github')).toEqual({ [`mcp/cursor/github/${NAME}`]: VALUE });
   });
@@ -242,7 +245,7 @@ describe('p5: the line for an entry on a wrapper that does not check its binding
   it('p5: across every wrapper class, both config kinds and both states of this build\'s own version, never with nothing', () => {
     const unversioned = unversionedBuild();
     const wrappers: Record<string, string> = {
-      this: WRAPPER_JS,
+      this: WRAPPER_PATH,
       copy: path.join(path.dirname(unversioned), 'mcp-wrapper.js'),
       below: scratchWrapper('below', '0.0.1'),
       same: scratchWrapper('same', THIS_VERSION),

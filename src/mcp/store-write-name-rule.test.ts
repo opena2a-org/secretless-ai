@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { protectMcp } from './protect';
+import { thisBuildWrapperPath } from './discover';
 import { McpVault, commandDigest, mcpNameProblem, newBindingId } from './vault';
 import type { McpBinding } from './vault';
 import { rewriteConfig } from './rewrite';
@@ -24,7 +25,9 @@ import type { ResolveOptions, WritableSecretBackend } from '../backends/types';
  * run time and are not credentials.
  */
 
-const WRAPPER_PATH = path.resolve(__dirname, '..', '..', 'dist', 'mcp-wrapper.js');
+// The wrapper path protect-mcp, run here from source, writes and recognises, whatever the
+// checkout's folder is called. Nothing here starts it.
+const WRAPPER_PATH = thisBuildWrapperPath();
 const NAME = ['MY', 'SERVICE', 'API', 'KEY'].join('_');
 const VALUE = ['stand', 'in', 'value', String(process.pid)].join('-');
 /** The write rule's reason for a name whose first character is -. */

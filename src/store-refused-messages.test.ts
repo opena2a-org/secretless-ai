@@ -37,10 +37,10 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as http from 'http';
 import * as net from 'net';
-import * as os from 'os';
 import * as path from 'path';
 import { VERBS } from './argv';
 import { startListening } from './broker/start-listening.test-support';
+import { HOME_SOCKET_BYTES, makeSocketFolder } from './socket-folder.test-support';
 
 const ROOT = path.resolve(__dirname, '..');
 const CLI_PATH = path.join(ROOT, 'dist', 'cli.js');
@@ -80,19 +80,9 @@ interface Finished { code: number | null; signal: NodeJS.Signals | null; stdout:
 const outputOf = (r: Finished): string => `${r.stdout}\n${r.stderr}`;
 const report = (r: Finished): string => `exit ${r.code ?? r.signal}\n${outputOf(r)}`;
 
-/**
- * The folder the temporary homes are made in: the system's own, or /tmp where
- * that one is so long that the broker's socket, which is in the home, would
- * pass the 104 bytes macOS allows a socket path.
- */
-function temporaryRoot(): string {
-  const socket = path.join(os.tmpdir(), 'slrm-XXXXXX', '.secretless-ai', 'broker.sock');
-  return process.platform === 'win32' || Buffer.byteLength(socket) < 104 ? os.tmpdir() : '/tmp';
-}
-
 /** A temporary home with a project folder in it, and the CLI run inside them. */
 class Sandbox {
-  readonly home = fs.mkdtempSync(path.join(temporaryRoot(), 'slrm-'));
+  readonly home = makeSocketFolder('slrm-', HOME_SOCKET_BYTES);
   readonly project = path.join(this.home, 'project');
   private readonly children: ChildProcess[] = [];
 

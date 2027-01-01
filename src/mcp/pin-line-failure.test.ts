@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -26,8 +25,9 @@ vi.mock('./pins', async (importOriginal) => {
 });
 
 import { runMcpStatus } from '../commands/mcp';
+import { thisBuildWrapperPath } from './discover';
+import { protectMcp } from './protect';
 
-const CLI = path.resolve(__dirname, '..', '..', 'dist', 'cli.js');
 const NAME = ['DEMO', 'API', 'KEY'].join('_');
 
 let root: string;
@@ -40,8 +40,7 @@ beforeEach(() => {
   fs.mkdirSync(path.join(home, '.secretless-ai'), { recursive: true });
   // As `backend set local` leaves it: `local` is the encrypted file.
   fs.writeFileSync(path.join(home, '.secretless-ai', 'config.json'), JSON.stringify({ backend: 'local' }));
-  // The local store's key is made from HOME and USER: this process and the
-  // command it starts get the same ones.
+  // The local store's key is made from HOME and USER.
   saved = { HOME: process.env.HOME, USER: process.env.USER };
   process.env.HOME = home;
   delete process.env.USER;
@@ -69,12 +68,8 @@ describe('mcp-status, when the program of one entry cannot be worked out', () =>
     }));
     fs.mkdirSync(path.join(home, '.cursor'));
     fs.writeFileSync(path.join(home, '.cursor', 'mcp.json'), JSON.stringify({ mcpServers: servers }));
-    execFileSync(process.execPath, [CLI, 'protect-mcp'], {
-      cwd: root,
-      encoding: 'utf-8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-      env: { PATH: process.env.PATH, HOME: home, SECRETLESS_OS_KEYCHAIN: 'off', OPENA2A_TELEMETRY: 'off' },
-    });
+    // From source, as mcp-status runs below: each then takes the wrapper in these entries for its own.
+    await protectMcp({ projectDir: root, wrapperPath: thisBuildWrapperPath() });
 
     failing.server = 'demo';
     const lines: string[] = [];

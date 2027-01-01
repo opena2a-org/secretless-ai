@@ -5,6 +5,7 @@ import * as path from 'path';
 import { ANOTHER_MACHINE_CLAUSE, ANOTHER_MACHINE_REASON, protectMcp } from './protect';
 import { McpVault, commandDigest, newBindingId } from './vault';
 import { rewriteConfig } from './rewrite';
+import { thisBuildWrapperPath } from './discover';
 import { createBackend } from '../backends/factory';
 import type { ResolveOptions, WritableSecretBackend } from '../backends/types';
 import { runMcpUnprotect, runProtectMcp } from '../commands/mcp';
@@ -53,10 +54,11 @@ class SharedStore implements WritableSecretBackend {
   }
 }
 
-// The wrapper protect-mcp writes into a config: this build's, as the built
-// CLI writes it, so its runs read these entries as on its own wrapper (an
+// The wrapper protect-mcp writes into a config: the running source's own, which it
+// recognises whatever the checkout's folder is called, so its runs read these entries
+// as on its own wrapper (an
 // entry on another build's wrapper is re-pointed: binding-repoint.test.ts).
-const WRAPPER_PATH = path.resolve(__dirname, '..', '..', 'dist', 'mcp-wrapper.js');
+const WRAPPER_PATH = thisBuildWrapperPath();
 const NAME = ['MY', 'SERVICE', 'API', 'KEY'].join('_');
 const VALUE = ['stand', 'in', 'value', String(process.pid)].join('-');
 

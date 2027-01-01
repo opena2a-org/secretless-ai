@@ -4,7 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { protectMcp } from './protect';
 import { McpVault } from './vault';
-import { BINDING_COPY_READ_LIMIT } from './discover';
+import { BINDING_COPY_READ_LIMIT, thisBuildWrapperPath } from './discover';
 import { checkStart } from './start-check';
 import { createBackend } from '../backends/factory';
 import { runProtectMcp } from '../commands/mcp';
@@ -29,9 +29,10 @@ vi.mock('../backends/factory', async (importOriginal) => {
   return { ...actual, createBackend: vi.fn(actual.createBackend) };
 });
 
-// The wrapper protect-mcp writes into a config: this build's, as the built
-// CLI writes it, so its runs read these entries as on its own wrapper.
-const WRAPPER_PATH = path.resolve(__dirname, '..', '..', 'dist', 'mcp-wrapper.js');
+// The wrapper protect-mcp writes into a config: the running source's own, which it
+// recognises whatever the checkout's folder is called, so its runs read these entries
+// as on its own wrapper.
+const WRAPPER_PATH = thisBuildWrapperPath();
 const NAME = ['MY', 'SERVICE', 'API', 'KEY'].join('_');
 const VALUE = ['stand', 'in', 'value', String(process.pid)].join('-');
 const ID = /^[0-9a-f]{32}$/;
