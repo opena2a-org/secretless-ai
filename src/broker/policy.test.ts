@@ -247,6 +247,45 @@ describe('PolicyEngine', () => {
       expect(result.reason).toContain('no agent identity');
     });
 
+    it.each([
+      ['minTrustScore', { minTrustScore: 0.5 }],
+      ['requireCapability', { requireCapability: 'deploy' }],
+    ])('meets %s only with an identity whose verified is true', (_name, constraints) => {
+      engine.loadRules([{ id: 'needs-aim', agentSelector: '*', credentialSelector: '*', constraints, effect: 'allow' }]);
+      const agent = { agentId: 'agent-1', trustScore: 0.9, capabilities: ['deploy'] };
+
+      expect(engine.evaluate('agent-1', 'CRED', { ...agent, verified: true }).allowed).toBe(true);
+      // `verified` absent or not a boolean, as a caller without the types can send it.
+      for (const verified of [false, undefined, null, 'true', 1] as unknown as boolean[]) {
+        expect(engine.evaluate('agent-1', 'CRED', { ...agent, verified })).toEqual({
+          allowed: false,
+          matchedRuleId: 'needs-aim',
+          reason: 'AIM has not verified this agent',
+          code: 'rule-agent-unverified',
+        });
+      }
+    });
+
+    it('refuses an unverified agent before the rate limit and the scope check', () => {
+      engine.loadRules([{
+        id: 'needs-aim',
+        agentSelector: '*',
+        credentialSelector: '*',
+        constraints: { minTrustScore: 0.5, rateLimit: { maxPerMinute: 1 }, scopeCheck: true },
+        effect: 'allow',
+      }]);
+      const agent = { agentId: 'agent-1', trustScore: 0.9, capabilities: [] };
+
+      for (let i = 0; i < 3; i++) {
+        const refused = engine.evaluate('agent-1', 'CRED', { ...agent, verified: false });
+        expect(refused.code).toBe('rule-agent-unverified');
+        // A refusal that waited on a scope lookup could still become an allow.
+        expect(refused.awaitsScopeLookup).toBeUndefined();
+      }
+      // The refusals above used no slot of the one call a minute.
+      expect(engine.evaluate('agent-1', 'CRED', { ...agent, verified: true }).awaitsScopeLookup).toBe(true);
+    });
+
     it('enforces time window during business hours', () => {
       const now = new Date();
       // Set time to 12:00 (always within 09:00-17:00)

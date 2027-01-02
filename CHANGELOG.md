@@ -2,6 +2,39 @@
 
 ## [Unreleased]
 
+**With `--aim-url` set, the broker reads the answer an AIM server gives for an
+agent: a verified agent can be served, and an agent AIM has not verified is
+refused a grant and refused by every `/resolve` rule that needs its identity.**
+The lookup (`GET <aim-url>/api/v1/agents/<agent id>`) took the agent's id from
+an `agentId` member and its verification from a boolean `verified`. An AIM
+server sends neither: its answer names the agent in `id` and carries its state
+in `status`. So every answer was read as naming no agent, and every grant was
+denied with `aim-lookup-unavailable`; on `/resolve`, a rule with
+`minTrustScore` or `requireCapability` never had an identity to judge. This was
+read in the broker and in the server's source, not seen on a running AIM. Now
+the id is `id`, and `agentId` is read only from an answer that has no `id`. The
+agent is verified when `status` is `verified`, the server's word for it. A
+`status` that is present decides alone: `pending`, `suspended`, `revoked`, any
+other word, or a value that is not text, is an agent not verified, whatever a
+`verified` member beside it says. A boolean `verified` is read only from an
+answer with no `status`. On `/resolve`, a rule with `minTrustScore` or
+`requireCapability` is now met only by a verified agent. Any other agent AIM
+knows is refused, whatever its trust score and capabilities, with the new audit
+reason `rule-agent-unverified` and the text `AIM has not verified this agent`
+in the 403. A rule with neither constraint does not read the agent's status, as
+before. A grant for an agent not verified is denied with
+`aim-agent-unverified`, as before. What stays as it was: an answer that names
+no agent, repeats a member, is over 1 MB or is not a JSON object is no usable
+answer, and the grant is denied; a 404 is an agent AIM does not know;
+`trustScore` is read as a number and `capabilities` as a list of text, which is
+how the server sends them; the request, its bearer token, the 60 second cache
+and the form of the audit records are unchanged. Held by tests whose stand-in
+AIM answers from `src/fixtures/aim-agent-answer.json`, one answer in the
+server's shape with made-up values: a verified agent is granted, and served on
+`/resolve`; a pending, a suspended and a revoked one are refused on both; an
+answer with neither `id` nor `agentId` is not found, and a `status` of the
+wrong type is not verified.
+
 **`secret list` requests no value from Vault, 1Password or Google Secret
 Manager, says so, and counts the names it does not print.** On those three
 backends the command fetched the value of every stored secret and printed the

@@ -534,6 +534,8 @@ Three possible AIM states:
 
 With `--aim-url` set, every grant is denied while AIM cannot answer for the agent: when it does not answer, times out, answers 5xx or a 4xx other than 404, or sends a body the broker cannot read as the agent's identity. `broker start` prints `Grants are denied until AIM answers.` under the `AIM:` row when AIM did not answer at start. `/resolve` is not changed: it decides as with no identity.
 
+A rule that sets `minTrustScore` or `requireCapability` is met only by an agent AIM has verified: the `status` in AIM's answer is `verified`. Any other agent is refused with `rule-agent-unverified`, whatever its trust score and capabilities. A rule that sets neither does not read the agent's status.
+
 If AIM returns 4xx on agent identity lookups (typically 401 from a missing or bad token), an `aim_auth_error` event lands in `~/.secretless-ai/broker-audit.log` with the status and URL. Check the audit log if your trust-score rules appear to never match.
 
 Every grant refused while AIM is down or does not know the agent, how to recognise each case and the step that fixes it: [Grants checked against AIM](broker-aim-grants.md).
@@ -570,6 +572,7 @@ A `resolve` record holds the `agentId` as sent only when it is at most 128 bytes
 | `rule-allow`, `rule-deny` | The rule named in `policyId` allowed or denied (`resolve`) | That rule in your policy file |
 | `rule-default-deny` | No allow rule matched (`resolve`) | [Write a policy](#write-a-policy) |
 | `rule-outside-time-window` | The rule's `timeWindow` does not hold the broker's local time (`resolve`) | The rule's `timeWindow` |
+| `rule-agent-unverified` | The rule sets `minTrustScore` or `requireCapability`, and AIM knows the agent and has not verified it (`resolve`) | The agent's status in AIM: only `verified` counts |
 | `rule-trust-score-no-identity`, `rule-capability-no-identity` | The rule sets `minTrustScore` or `requireCapability`, and AIM gave no identity for the agent (`resolve`) | The `aim_auth_error` or `aim_unreachable` records beside it, and `npx secretless-ai broker status` |
 | `rule-trust-score-below-minimum` | The agent's AIM trust score is below the rule's `minTrustScore` (`resolve`) | The agent's trust score in AIM |
 | `rule-capability-missing` | The agent's AIM capabilities lack the rule's `requireCapability` (`resolve`) | The agent's capabilities in AIM |
@@ -690,6 +693,7 @@ A `/resolve` call the policy refuses gets a 403 whose `reason` is one of these s
 | `No matching allow rule (default deny)` | `rule-default-deny` | No rule matches both the agent ID and the credential name of the request. | Add an `allow` rule whose `agentSelector` and `credentialSelector` match them. |
 | `Denied by rule "scanner-github-readonly"` | `rule-deny` | The named `deny` rule matches the request, and `deny` rules are checked before every `allow` rule. | Narrow that rule's `agentSelector` or `credentialSelector`, or remove the rule, and have an `allow` rule that matches. |
 | `Outside allowed time window (09:00-18:00)` | `rule-outside-time-window` | The time on the broker's machine, in its local time zone, is not in the rule's `timeWindow`. | Widen the rule's `timeWindow`, or make the call inside it. |
+| `AIM has not verified this agent` | `rule-agent-unverified` | The rule sets `minTrustScore` or `requireCapability`, and the agent's status in AIM is not `verified` (it is `pending`, `suspended` or `revoked`, or the answer gives none). | If the agent should have access, verify it in AIM. AIM's answer is cached for 60 seconds. |
 | `Trust score required (min 0.7) but no agent identity available` | `rule-trust-score-no-identity` | The rule sets `minTrustScore`, and the broker has no identity for the agent from AIM. | Start the broker with `--aim-url`, register the agent in AIM and check that AIM answers, or remove `minTrustScore` from the rule. |
 | `Trust score 0.5 below minimum 0.7` | `rule-trust-score-below-minimum` | The trust score AIM gives the agent is lower than the rule's `minTrustScore`. | Raise the agent's trust score in AIM, or lower the rule's `minTrustScore`. |
 | `Capability "deploy" required but no agent identity available` | `rule-capability-no-identity` | The rule sets `requireCapability`, and the broker has no identity for the agent from AIM. | Start the broker with `--aim-url`, register the agent in AIM and check that AIM answers, or remove `requireCapability` from the rule. |
