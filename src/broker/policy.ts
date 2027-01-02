@@ -40,6 +40,17 @@ type ConstraintCheck =
   | { passed: true; reason: '' }
   | { passed: false; reason: string; code: PolicyEvaluationCode; awaitsScopeLookup?: true };
 
+/**
+ * The refusal of a constraint that reads the agent's AIM identity, when AIM gave an identity and
+ * has not verified the agent. A trust score or a capability of such an agent meets no constraint,
+ * whatever its value.
+ */
+const AGENT_UNVERIFIED: ConstraintCheck = {
+  passed: false,
+  reason: 'AIM has not verified this agent',
+  code: 'rule-agent-unverified',
+};
+
 export class PolicyEngine {
   private rules: PolicyRule[] = [];
   /** The file the current rules were loaded from; null before a load, after an absent file, and after `loadRules`. */
@@ -408,6 +419,7 @@ export class PolicyEngine {
           code: 'rule-trust-score-no-identity',
         };
       }
+      if (agentIdentity.verified !== true) return AGENT_UNVERIFIED;
       if (agentIdentity.trustScore < constraints.minTrustScore) {
         return {
           passed: false,
@@ -427,6 +439,7 @@ export class PolicyEngine {
           code: 'rule-capability-no-identity',
         };
       }
+      if (agentIdentity.verified !== true) return AGENT_UNVERIFIED;
       if (!agentIdentity.capabilities.includes(constraints.requireCapability)) {
         return {
           passed: false,

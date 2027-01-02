@@ -9,6 +9,7 @@ import { BrokerServer } from './server';
 import type { CredentialResolver } from './resolver';
 import type { GrantResolver } from './grant-resolver';
 import type { AuditEntry, PolicyConstraints, PolicyRule } from './types';
+import { aimAgentAnswer } from './aim-answer.test-support';
 import { armChannelSpies, type ChannelSpies } from './audit-record.test-support';
 import { startListening } from './start-listening.test-support';
 
@@ -393,10 +394,10 @@ describe('T8: a legacy policy decision is recorded by the return that decided it
     const window = windowExcludingNow();
     const aimUrl = await startAim((url) => {
       if (url.endsWith('/agent-low-trust')) {
-        return { status: 200, body: { agentId: 'agent-low-trust', trustScore: 0.2, capabilities: [], verified: true } };
+        return { status: 200, body: aimAgentAnswer({ id: 'agent-low-trust', trustScore: 0.2, capabilities: [] }) };
       }
       if (url.endsWith('/agent-no-cap')) {
-        return { status: 200, body: { agentId: 'agent-no-cap', trustScore: 0.9, capabilities: ['read'], verified: true } };
+        return { status: 200, body: aimAgentAnswer({ id: 'agent-no-cap', trustScore: 0.9, capabilities: ['read'] }) };
       }
       // No identity for any other agent, and no 4xx record.
       return { status: 503 };
@@ -436,6 +437,78 @@ describe('T8: a legacy policy decision is recorded by the return that decided it
       expect(lastResolve(b).reason).toBe(code);
     }
     expect(records(b, 'resolve')).toHaveLength(cases.length);
+  });
+});
+
+describe('T8b: /resolve with an AIM server, by the status AIM gives the agent', () => {
+  withBrokerHooks();
+
+  const TRUST_SCORE = 0.9;
+  const CAPABILITY = 'deploy';
+  const UNVERIFIED = { status: 403, json: { error: 'Access denied', reason: 'AIM has not verified this agent' } };
+
+  /**
+   * A broker whose AIM answers each `agent-<name>` with that name's status, and every one of them
+   * with the same trust score and capability, both of which meet the rules below.
+   */
+  async function brokerWithAim(value: string): Promise<Broker> {
+    const statuses: Record<string, unknown> = {
+      verified: 'verified', pending: 'pending', suspended: 'suspended', revoked: 'revoked', untyped: true, absent: undefined,
+    };
+    const aimUrl = await startAim((url) => {
+      const id = url.slice(url.lastIndexOf('/') + 1);
+      // An undefined member is left out of the JSON: that answer has no status.
+      const status = statuses[id.replace('agent-', '')];
+      return { status: 200, body: aimAgentAnswer({ id, status, trustScore: TRUST_SCORE, capabilities: [CAPABILITY] }) };
+    });
+    return startBroker({
+      rules: [
+        rule('allow-trust', 'agent-*', 'TRUST_KEY', 'allow', { minTrustScore: 0.5 }),
+        rule('allow-cap', 'agent-*', 'CAP_KEY', 'allow', { requireCapability: CAPABILITY }),
+        rule('allow-both', 'agent-*', 'BOTH_KEY', 'allow', { minTrustScore: 0.5, requireCapability: CAPABILITY }),
+        rule('allow-plain', 'agent-*', 'PLAIN_KEY', 'allow'),
+      ],
+      resolver: values({ TRUST_KEY: value, CAP_KEY: value, BOTH_KEY: value, PLAIN_KEY: value }),
+      aimUrl,
+    });
+  }
+
+  describe.each([
+    ['a minimum trust score', 'TRUST_KEY', 'allow-trust'],
+    ['a capability', 'CAP_KEY', 'allow-cap'],
+    ['both', 'BOTH_KEY', 'allow-both'],
+  ])('a rule that requires %s', (_label, credential, ruleId) => {
+    it('T8b: serves a verified agent that meets it', async () => {
+      const value = fakeValue();
+      const b = await brokerWithAim(value);
+
+      expect(await resolveOn(b, 'agent-verified', credential)).toEqual({ status: 200, json: { value } });
+      expect(lastResolve(b)).toMatchObject({ policyId: ruleId, result: 'allowed', reason: 'rule-allow' });
+    });
+
+    it.each(['pending', 'suspended', 'revoked', 'untyped', 'absent'])(
+      'T8b: refuses an agent whose status is %s, with the same score and capability',
+      async (status) => {
+        const value = fakeValue();
+        planted.push(value);
+        const b = await brokerWithAim(value);
+
+        expect(await resolveOn(b, `agent-${status}`, credential)).toEqual(UNVERIFIED);
+        expect(records(b, 'resolve')).toHaveLength(1);
+        expect(lastResolve(b)).toMatchObject({
+          agentId: `agent-${status}`, policyId: ruleId, result: 'denied', reason: 'rule-agent-unverified',
+        });
+        expectAbsent(b, [value]);
+      },
+    );
+  });
+
+  it('T8b: a rule that needs no identity is decided without the status, as before', async () => {
+    const value = fakeValue();
+    const b = await brokerWithAim(value);
+
+    expect(await resolveOn(b, 'agent-pending', 'PLAIN_KEY')).toEqual({ status: 200, json: { value } });
+    expect(lastResolve(b)).toMatchObject({ result: 'allowed', reason: 'rule-allow' });
   });
 });
 

@@ -25,6 +25,7 @@ const BROKER_CODES = [
   'rule-deny',
   'rule-default-deny',
   'rule-outside-time-window',
+  'rule-agent-unverified',
   'rule-trust-score-no-identity',
   'rule-trust-score-below-minimum',
   'rule-capability-no-identity',
@@ -47,11 +48,11 @@ const BROKER_CODES = [
 ];
 
 describe('AUDIT_REASONS', () => {
-  it('T1: is the 46 grant codes in their order, then the 36 broker codes', () => {
+  it('T1: is the 46 grant codes in their order, then the 37 broker codes', () => {
     expect(GRANT_AUDIT_REASONS).toHaveLength(46);
-    expect(BROKER_CODES).toHaveLength(36);
+    expect(BROKER_CODES).toHaveLength(37);
     expect(AUDIT_REASONS).toEqual([...GRANT_AUDIT_REASONS, ...BROKER_CODES]);
-    expect(AUDIT_REASONS).toHaveLength(82);
+    expect(AUDIT_REASONS).toHaveLength(83);
   });
 
   it('T1: every code is lowercase words joined by hyphens', () => {

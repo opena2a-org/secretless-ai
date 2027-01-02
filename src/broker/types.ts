@@ -194,6 +194,8 @@ export const AUDIT_REASONS = [
   'rule-deny',
   'rule-default-deny',
   'rule-outside-time-window',
+  // The rule needs an AIM identity, and AIM has not verified the agent.
+  'rule-agent-unverified',
   'rule-trust-score-no-identity',
   'rule-trust-score-below-minimum',
   'rule-capability-no-identity',

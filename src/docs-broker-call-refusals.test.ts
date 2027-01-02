@@ -86,8 +86,8 @@ const PROVIDER = 'vault';
 const NOON = new Date(2026, 0, 5, 12, 0);
 const EVENING = new Date(2026, 0, 5, 20, 0);
 
-const identity = (trustScore: number, capabilities: string[]): AgentIdentity =>
-  ({ agentId: AGENT, trustScore, capabilities, verified: true });
+const identity = (trustScore: number, capabilities: string[], verified = true): AgentIdentity =>
+  ({ agentId: AGENT, trustScore, capabilities, verified });
 
 /** An engine that holds one rule, for the agent and the credential name above. */
 function engine(constraints: PolicyConstraints, over: Partial<PolicyRule> = {}): PolicyEngine {
@@ -133,6 +133,11 @@ const TEXT_CASES: TextCase[] = [
       vi.setSystemTime(EVENING);
       return decide({ timeWindow: { start: '09:00', end: '18:00' } });
     },
+  },
+  {
+    site: 'AIM has not verified this agent',
+    code: 'rule-agent-unverified',
+    refuse: () => decide({ minTrustScore: 0.7 }, identity(0.9, [], false)),
   },
   {
     site: 'Trust score required (min ',

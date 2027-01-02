@@ -166,6 +166,7 @@ export const DECISION_EVENT_TABLE: readonly ConventionRow[] = Object.freeze([
   reason('rule-deny', 'resolve'),
   reason('rule-default-deny', 'resolve'),
   reason('rule-outside-time-window', 'resolve'),
+  reason('rule-agent-unverified', 'resolve'),
   reason('rule-trust-score-no-identity', 'resolve'),
   reason('rule-trust-score-below-minimum', 'resolve'),
   reason('rule-capability-no-identity', 'resolve'),

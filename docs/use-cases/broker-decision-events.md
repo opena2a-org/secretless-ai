@@ -172,6 +172,7 @@ Every name an event is written with, and every reason code of the audit log. The
 | `gen_ai.tool.call.decision` | `rule-deny` | reason | resolve | OpenTelemetry semantic conventions, a proposal (pull request 535); the name was passed on, not read at the source | 2026-11-25 |
 | `gen_ai.tool.call.decision` | `rule-default-deny` | reason | resolve | OpenTelemetry semantic conventions, a proposal (pull request 535); the name was passed on, not read at the source | 2026-11-25 |
 | `gen_ai.tool.call.decision` | `rule-outside-time-window` | reason | resolve | OpenTelemetry semantic conventions, a proposal (pull request 535); the name was passed on, not read at the source | 2026-11-25 |
+| `gen_ai.tool.call.decision` | `rule-agent-unverified` | reason | resolve | OpenTelemetry semantic conventions, a proposal (pull request 535); the name was passed on, not read at the source | 2026-11-25 |
 | `gen_ai.tool.call.decision` | `rule-trust-score-no-identity` | reason | resolve | OpenTelemetry semantic conventions, a proposal (pull request 535); the name was passed on, not read at the source | 2026-11-25 |
 | `gen_ai.tool.call.decision` | `rule-trust-score-below-minimum` | reason | resolve | OpenTelemetry semantic conventions, a proposal (pull request 535); the name was passed on, not read at the source | 2026-11-25 |
 | `gen_ai.tool.call.decision` | `rule-capability-no-identity` | reason | resolve | OpenTelemetry semantic conventions, a proposal (pull request 535); the name was passed on, not read at the source | 2026-11-25 |
