@@ -9,10 +9,10 @@
  * no session file is written, the result is not warm and the exit code is 1,
  * the code a failed `warm` always had.
  *
- * Each of the four is made true twice over: in this process, where a `warm`
- * would read it, and in the options that version read it from. A stand-in
- * helper and a stand-in `security` run, so no prompt is asked for and the
- * machine's keychain is not touched. The stand-in store holds two values,
+ * Each of the four is set in this process, where a `warm` would read it: the
+ * agent variable, `process.stdin.isTTY`, the keychain switch, and a stand-in
+ * `security` that is first on PATH. The helper is a stand-in too, so no prompt
+ * is asked for. The stand-in store holds two values,
  * joined from fragments when the test runs.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
@@ -62,30 +62,12 @@ const KEYCHAIN_SWITCH = 'SECRETLESS_OS_KEYCHAIN';
 /** What the compiled helper writes and how it ends in a session with no screen (touchid.ts). */
 const NO_PROMPT = { line: 'error: this session has no screen, so no prompt can be shown in it: stand-in 5434 (com.apple.LocalAuthentication -1004)', exit: 3 };
 
-/** What that version read its conditions from. Handed in beside the real ones, so a branch that comes back reading either is met. */
-interface FormerRunOptions {
-  helper: string;
-  env: NodeJS.ProcessEnv;
-  stdinIsTTY: boolean;
-  securityProgram: string;
-}
-type FormerWarmOptions = { helper: string } & Record<string, unknown>;
-/**
- * The option that version asked its caller through, and the mark it left on
- * the result. Joined when the test runs, so a search of the source for either
- * name finds nothing.
- */
-const FORMER_OPTION = ['without', 'Prompt'].join('');
-const FORMER_MARK = ['started', 'Without', 'Prompt'].join('');
-
 describe.skipIf(process.platform === 'win32')('`warm` where the Touch ID helper showed no prompt', () => {
   let programs: string;
   let home: string;
-  let emptyPath: string;
-  let security: string;
   let helper: string;
-  let runWarm: (args: string[], options: FormerRunOptions) => Promise<number>;
-  let warm: (ttlSeconds: number, startBroker: boolean, options: FormerWarmOptions) => Promise<{ sessionWarm: boolean; cachePreloaded: number; failure?: { reason: string; exitCode: number | null } }>;
+  let runWarm: typeof import('./session').runWarm;
+  let warm: typeof import('../session/warm').warm;
   const saved: Record<string, string | undefined> = {};
   let stdinIsTTY: PropertyDescriptor | undefined;
 
@@ -95,7 +77,7 @@ describe.skipIf(process.platform === 'win32')('`warm` where the Touch ID helper 
     programs = fs.mkdtempSync(path.join(base, 'secretless-warm-no-session-'));
     // Stands in for `/usr/bin/security`: it answers `show-keychain-info`, or
     // refuses it as a locked keychain does in a remote shell (exit 36).
-    security = writeProgram(programs, 'security', `
+    writeProgram(programs, 'security', `
 const fs = require('fs');
 const path = require('path');
 const DIR = ${JSON.stringify(programs)};
@@ -118,8 +100,8 @@ process.exit(0);
 
   beforeEach(async () => {
     home = fs.mkdtempSync(path.join(os.tmpdir(), 'secretless-warm-home-'));
-    emptyPath = fs.mkdtempSync(path.join(os.tmpdir(), 'secretless-warm-path-'));
-    for (const name of ['HOME', 'USERPROFILE', 'PATH', KEYCHAIN_SWITCH]) saved[name] = process.env[name];
+    // The agent variable too: a case sets it where this run started without it.
+    for (const name of ['HOME', 'USERPROFILE', 'PATH', KEYCHAIN_SWITCH, AGENT_VARIABLE]) saved[name] = process.env[name];
     // Every agent variable this run was started under is taken out, and put back after.
     for (let name = detectAgentRuntime(process.env); name !== null; name = detectAgentRuntime(process.env)) {
       saved[name] = process.env[name];
@@ -128,8 +110,9 @@ process.exit(0);
     stdinIsTTY = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
     process.env.HOME = home;
     process.env.USERPROFILE = home;
-    // No `bioutil` and no `swiftc` can be found: the real helper is never asked for.
-    process.env.PATH = emptyPath;
+    // The folder of the stand-in `security`, first and alone: no `bioutil` and
+    // no `swiftc` can be found, so the real helper is never asked for.
+    process.env.PATH = programs;
     store.cacheTtlWritten.length = 0;
     store.values = VALUES;
     fs.rmSync(path.join(programs, 'security-calls.jsonl'), { force: true });
@@ -147,7 +130,6 @@ process.exit(0);
     if (stdinIsTTY) Object.defineProperty(process.stdin, 'isTTY', stdinIsTTY);
     else delete (process.stdin as { isTTY?: boolean }).isTTY;
     fs.rmSync(home, { recursive: true, force: true });
-    fs.rmSync(emptyPath, { recursive: true, force: true });
   });
 
   const sessionFile = (): string => path.join(home, '.secretless-ai', 'session.json');
@@ -157,14 +139,10 @@ process.exit(0);
     return fs.readFileSync(file, 'utf-8').split('\n').filter((l) => l.length > 0).map((l) => (JSON.parse(l) as string[])[0]);
   }
 
-  /** Makes each named condition true and every other one false, in this process and in the options. */
-  function shell(held: readonly Condition[]): FormerRunOptions {
+  /** Makes each named condition true and every other one false, in this process. */
+  function shell(held: readonly Condition[]): void {
     const holds = (condition: Condition): boolean => held.includes(condition);
-    const env: NodeJS.ProcessEnv = {};
-    if (!holds('no AI agent runtime is set')) {
-      process.env[AGENT_VARIABLE] = '1';
-      env[AGENT_VARIABLE] = '1';
-    }
+    if (!holds('no AI agent runtime is set')) process.env[AGENT_VARIABLE] = '1';
     Object.defineProperty(process.stdin, 'isTTY', { value: holds('standard input is a terminal'), configurable: true, writable: true });
     if (holds('the keychain may be asked')) delete process.env[KEYCHAIN_SWITCH];
     else process.env[KEYCHAIN_SWITCH] = 'off';
@@ -172,22 +150,20 @@ process.exit(0);
 
     // Each is what it was set to: a condition that did not take would let the test pass for nothing.
     expect(detectAgentRuntime(process.env) === null).toBe(holds('no AI agent runtime is set'));
-    expect(detectAgentRuntime(env) === null).toBe(holds('no AI agent runtime is set'));
     expect(process.stdin.isTTY === true).toBe(holds('standard input is a terminal'));
     expect(process.env[KEYCHAIN_SWITCH] !== 'off').toBe(holds('the keychain may be asked'));
-    const asked = spawnSync(security, ['show-keychain-info', 'login.keychain-db'], { encoding: 'utf-8', env: { ...process.env, STAND_IN_CONTROL: '1' } });
+    // Asked for by its name, so this is the one PATH gives.
+    const asked = spawnSync('security', ['show-keychain-info', 'login.keychain-db'], { encoding: 'utf-8', env: { ...process.env, STAND_IN_CONTROL: '1' } });
     expect(asked.status, asked.stderr).toBe(holds('the keychain answers') ? 0 : 36);
-
-    return { helper, env, stdinIsTTY: holds('standard input is a terminal'), securityProgram: security };
   }
 
   /** `warm` as the CLI runs it, with what it printed on both streams. */
-  async function run(args: string[], options: FormerRunOptions): Promise<{ exit: number; text: string }> {
+  async function run(args: string[]): Promise<{ exit: number; text: string }> {
     const chunks: string[] = [];
     const take = (...parts: unknown[]) => { chunks.push(parts.map(String).join(' ') + '\n'); };
     const spies = [vi.spyOn(console, 'log').mockImplementation(take), vi.spyOn(console, 'error').mockImplementation(take)];
     try {
-      const exit = await runWarm([...args, '--no-broker'], options);
+      const exit = await runWarm([...args, '--no-broker'], { helper });
       return { exit, text: chunks.join('') };
     } finally {
       for (const spy of spies) spy.mockRestore();
@@ -201,8 +177,8 @@ process.exit(0);
 
   for (const { name, held } of CASES) {
     it(`writes no session, is not warm and exits 1 where ${name}`, async () => {
-      const options = shell(held);
-      const { exit, text } = await run(['--ttl', '8h'], options);
+      shell(held);
+      const { exit, text } = await run(['--ttl', '8h']);
 
       expect(fs.existsSync(sessionFile()), text).toBe(false);
       expect(exit, text).toBe(1);
@@ -219,18 +195,15 @@ process.exit(0);
     });
   }
 
-  it('the result of `warm()` is not warm, whatever its caller answers for the prompt', async () => {
+  it('the result of `warm()` is not warm where all four hold', async () => {
     shell(CONDITIONS);
-    let asked = 0;
-    const result = await warm(300, false, { helper, [FORMER_OPTION]: () => { asked += 1; return true; } });
+    const result = await warm(300, false, { helper });
     expect(result.sessionWarm).toBe(false);
     expect(fs.existsSync(sessionFile())).toBe(false);
     expect(result.failure?.reason).toBe('no-prompt');
     expect(result.failure?.exitCode).toBe(3);
     expect(result.cachePreloaded).toBe(0);
-    expect(FORMER_MARK in result).toBe(false);
-    // Nothing asks a caller whether to go on without the prompt.
-    expect(asked).toBe(0);
     expect(store.cacheTtlWritten).toEqual([]);
+    expect(securityCalls()).toEqual([]);
   });
 });

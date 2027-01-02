@@ -1,7 +1,7 @@
 import { parseDuration, unsupportedBackend, UnsupportedBackendError } from '../backends/config';
 import { warm, preloadCacheForWarmSession, type CachePreload } from '../session/warm';
 import { getSessionStatus, MAX_SESSION_TTL_SECONDS } from '../session/session-state';
-import { TOUCH_ID_TIMEOUT_MS, type TouchIdFailure } from '../session/touchid';
+import type { TouchIdFailure } from '../session/touchid';
 import { installDaemon, uninstallDaemon, isDaemonInstalled } from '../session/install';
 import { formatRemainingTime, formatCommandError, CLI_BARE } from './utils';
 import { escapeForDisplay } from '../display-safe';
@@ -15,11 +15,11 @@ export interface RunWarmOptions {
 }
 
 /** The line `warm` prints when `--ttl` asks for more than the longest session. */
-export function ttlCutLine(asked: string): string {
+function ttlCutLine(asked: string): string {
   return `  --ttl ${escapeForDisplay(asked)} is more than a session may last: cut to ${MAX_SESSION_TTL_SECONDS / 3600} hours.`;
 }
 
-/** The line under a failed helper: its own words, and its exit code when it had one. */
+/** The line for a helper that failed or was not built: the words TouchIdFailure holds, and the exit code when there was one. */
 function helperLine(failure: TouchIdFailure): string {
   const exit = failure.exitCode === null ? '' : ` (exit ${failure.exitCode})`;
   return `  Touch ID helper: ${escapeForDisplay(failure.said)}${exit}`;
@@ -38,9 +38,11 @@ function whatToDo(failure: TouchIdFailure): string {
     case 'dismissed':
       return `  The prompt was dismissed. Run it again and answer the prompt: ${again}`;
     case 'timeout':
-      return `  The prompt timed out after ${TOUCH_ID_TIMEOUT_MS / 1000} seconds. Run it again and answer within that time: ${again}`;
+      return `  No answer came in that time. Run it again and answer the prompt: ${again}`;
+    case 'no-tools':
+      return `  The Xcode command line tools are not installed, and the Touch ID helper is built with them. Install them (xcode-select --install), then run: ${again}`;
     case 'not-built':
-      return `  The Touch ID helper could not be built. Install the Xcode command line tools (xcode-select --install), then run: ${again}`;
+      return `  The Touch ID helper could not be built; the line above holds what the compiler said. Run it again: ${again}`;
     case 'unavailable':
       return `  The helper found no authentication method to ask for; the line above holds the system's reason. Mend that, then run: ${again}`;
     case 'no-prompt':

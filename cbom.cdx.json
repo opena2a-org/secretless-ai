@@ -5080,7 +5080,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/session/touchid.ts:171:27",
+      "bom-ref": "crypto:src/session/touchid.ts:180:27",
       "name": "SHA-256",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -5098,7 +5098,7 @@
         "occurrences": [
           {
             "location": "src/session/touchid.ts",
-            "line": 171,
+            "line": 180,
             "offset": 27,
             "symbol": "SWIFT_SOURCE_HASH",
             "additionalContext": "createHash"
@@ -6034,7 +6034,7 @@
         "crypto:src/scope/gcp.ts:132:16",
         "crypto:src/session/session-state.ts:27:10",
         "crypto:src/session/session-state.ts:100:55",
-        "crypto:src/session/touchid.ts:171:27",
+        "crypto:src/session/touchid.ts:180:27",
         "crypto:src/telemetry-gate.ts:220:49",
         "crypto:src/transcript.ts:505:18",
         "crypto:src/vault-core.ts:237:10",

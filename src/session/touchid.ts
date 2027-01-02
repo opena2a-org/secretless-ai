@@ -118,11 +118,11 @@ guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error:
 authenticate(.deviceOwnerAuthenticationWithBiometrics)
 `.trim();
 
-/** What each exit code of the helper means. The Swift source above gives them. */
-const HELPER_EXIT = { failed: 1, unavailable: 2, noPrompt: 3, dismissed: 4 } as const;
+/** The exit codes of the helper that name a cause of their own. The Swift source above gives them. */
+const HELPER_EXIT = { unavailable: 2, noPrompt: 3, dismissed: 4 } as const;
 
 /** How long a person has to answer the prompt. */
-export const TOUCH_ID_TIMEOUT_MS = 60_000;
+const TOUCH_ID_TIMEOUT_MS = 60_000;
 
 /** Why the helper did not authenticate. */
 export type TouchIdFailureReason =
@@ -132,7 +132,9 @@ export type TouchIdFailureReason =
   | 'dismissed'
   /** No answer within the time allowed. */
   | 'timeout'
-  /** `swiftc` did not build the helper. */
+  /** The Xcode command line tools, which build the helper, are not installed. */
+  | 'no-tools'
+  /** `swiftc` ran and did not build the helper, or ran out of time. */
   | 'not-built'
   /** This Mac has no authentication method set up. */
   | 'unavailable'
@@ -142,12 +144,19 @@ export type TouchIdFailureReason =
 export interface TouchIdFailure {
   reason: TouchIdFailureReason;
   /**
-   * The helper's own words, as one line: what it wrote on its error stream
-   * (the system's error text and number), or what the system said of starting
-   * it. Never a stored value: the helper is handed none.
+   * One line. The helper's own words: what it wrote on its error stream (the
+   * system's error text and number), or what the system said of starting it.
+   * After a timeout, that no answer came and in how many seconds, then what
+   * the helper wrote. For a helper that was not built, the words of
+   * `xcode-select` or of the compiler. Never a stored value: none of them is
+   * handed one.
    */
   said: string;
-  /** The helper's exit code; null when it was ended, never started or never built. */
+  /**
+   * The helper's exit code, or for `not-built` the compiler's. Null when the
+   * one that failed was ended or never started, and for `no-tools`: neither
+   * of them ran.
+   */
   exitCode: number | null;
 }
 
@@ -194,15 +203,12 @@ export function isTouchIDAvailable(): boolean {
 /**
  * Ensure the Touch ID helper binary is compiled and up to date.
  * Compiles from Swift source on first run or when source changes.
- * Returns the path to the binary, or what the compiler said when it did not
- * build the helper. `swiftc` comes with the Xcode command line tools, and a
- * Mac without them has no helper.
+ * Returns the path to the binary, or why there is none: what `xcode-select`
+ * said where the Xcode command line tools are not installed, or what the
+ * compiler said when it did not build the helper. For macOS only: the caller
+ * has asked.
  */
 export function buildTouchIdBinary(): { binary: string } | { failure: TouchIdFailure } {
-  if (!isMacOS()) {
-    return { failure: { reason: 'not-built', said: 'the helper is built on macOS only', exitCode: null } };
-  }
-
   fs.mkdirSync(BIN_DIR, { recursive: true, mode: 0o700 });
 
   // Check if binary exists and is current
@@ -216,6 +222,14 @@ export function buildTouchIdBinary(): { binary: string } | { failure: TouchIdFai
     } catch {
       // Recompile
     }
+  }
+
+  // Without the command line tools `swiftc` is a stub that opens a window to
+  // install them, so it is not started before this answers.
+  try {
+    execFileSync('/usr/bin/xcode-select', ['-p'], { timeout: 10_000, stdio: ['pipe', 'pipe', 'pipe'] });
+  } catch (err) {
+    return { failure: { reason: 'no-tools', said: saidBy(err, 'xcode-select gave no answer'), exitCode: null } };
   }
 
   // Write Swift source
@@ -237,12 +251,22 @@ export function buildTouchIdBinary(): { binary: string } | { failure: TouchIdFai
   } catch (err) {
     // Compilation failed — clean up
     try { fs.unlinkSync(TOUCHID_SWIFT_SRC); } catch { /* ignore */ }
-    const failed = (err ?? {}) as { status?: unknown; stdout?: unknown; stderr?: unknown; message?: unknown };
-    // `2>&1` puts the compiler's words on the output stream.
-    const said = oneLine(`${String(failed.stdout ?? '')}\n${String(failed.stderr ?? '')}`)
-      || oneLine(String(failed.message ?? 'swiftc did not build the helper'));
-    return { failure: { reason: 'not-built', said, exitCode: typeof failed.status === 'number' ? failed.status : null } };
+    const status = (err as { status?: unknown } | null)?.status;
+    return {
+      failure: {
+        reason: 'not-built',
+        said: saidBy(err, 'swiftc did not build the helper'),
+        exitCode: typeof status === 'number' ? status : null,
+      },
+    };
   }
+}
+
+/** What a program that failed wrote on either stream, or the system's words for the failure where it wrote nothing. */
+function saidBy(err: unknown, otherwise: string): string {
+  const failed = (err ?? {}) as { stdout?: unknown; stderr?: unknown; message?: unknown };
+  return oneLine(`${String(failed.stdout ?? '')}\n${String(failed.stderr ?? '')}`)
+    || oneLine(String(failed.message ?? otherwise));
 }
 
 /** The lines of `text` that hold something, joined into one and cut to a length a terminal shows. */
@@ -337,7 +361,9 @@ function runTouchIdBinary(binary: string, reuseDuration: number, timeoutMs: numb
     const exitCode = typeof failed.status === 'number' ? failed.status : null;
     const wrote = oneLine(String(failed.stderr ?? ''));
     if (failed.code === 'ETIMEDOUT') {
-      return { reason: 'timeout', said: wrote || `no answer in ${Math.round(timeoutMs / 1000)} seconds`, exitCode: null };
+      // Measured here: that no answer came. Whether a prompt was shown is not known.
+      const none = `no answer in ${timeoutMs / 1000} seconds`;
+      return { reason: 'timeout', said: wrote ? `${none}: ${wrote}` : none, exitCode: null };
     }
     if (exitCode === null) {
       // Never started, or ended by a signal: the system's words, not the helper's.

@@ -107,8 +107,9 @@ export interface WarmOptions extends WarmSessionOptions {
   /**
    * The TTL the cache TTL is raised to. Default: the session TTL asked for.
    * The `warm` command gives the TTL as the session file holds it, cut to the
-   * longest a session may last, so a cached value is kept no longer than the
-   * session.
+   * longest a session may last, so its run raises the cache TTL to 8 hours at
+   * most. The cache TTL is never lowered: one that is longer already stays,
+   * and a cached value is then kept longer than the session.
    */
   cacheTtlSeconds?: number;
 }
