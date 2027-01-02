@@ -28,8 +28,9 @@ export interface SecretBackend {
    * is named in `unread` with the error it gave, and the listing goes on to
    * the next. Only an error that is about the store as a whole (the OS
    * keychain switched off, a keychain that does not answer an unattended run)
-   * is thrown. Optional: a backend that reads its entries in one request
-   * leaves it out, and its names are taken from `resolve`.
+   * is thrown. Optional: a backend with no listing of its own leaves it out
+   * (the local store is one encrypted file, names and values together), and
+   * its names are taken from `resolve`.
    */
   listEntryKeys?(prefix: string): Promise<KeyListing>;
 
@@ -57,11 +58,25 @@ export interface KeyListing {
   /** Keys the index names that the store would not answer for, each with why. */
   unread: UnreadKey[];
   /**
-   * Whether the value of each of `keys` was looked up to list it. False: the
-   * store was asked for names alone, so a key whose value it would refuse is
-   * in `keys` too, and the command that prints the names says so.
+   * Whether the command that prints the names adds that their values were not
+   * checked. Set by every backend that lists without asking for a value (the
+   * macOS Keychain, Vault, 1Password, Google Secret Manager): a key whose
+   * value the store would refuse is in `keys` too. Left out where each value
+   * was looked up to list its key (the Linux keyring).
    */
-  valuesLookedUp: boolean;
+  noteValuesNotChecked?: boolean;
+  /**
+   * How many names the store's own listing gave that hold no latest version
+   * (deleted, destroyed or absent). They are in neither `keys` nor `unread`.
+   * Only Vault sets it, whose listing goes on naming a deleted entry.
+   */
+  withoutCurrentVersion?: number;
+  /**
+   * How many keys of the backend's own index the store holds no entry for.
+   * They are in neither `keys` nor `unread`. Only a backend that keeps an
+   * index and counts them sets it.
+   */
+  indexedWithoutEntry?: number;
 }
 
 /** One key `listEntryKeys` could not settle, and the error the store gave for it. */
