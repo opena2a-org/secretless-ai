@@ -1,7 +1,7 @@
 /**
  * The compiled Touch ID helper itself, run where it can show no prompt.
  *
- * `warm` goes on by the keychain only when the helper ends with exit 3, and
+ * `warm` says no prompt can be shown when the helper ends with exit 3, and
  * every other test runs a stand-in for it. This one builds the helper from the
  * source in touchid.ts, by the same call `warm` makes, and runs it.
  *

@@ -200,8 +200,6 @@ export const DOCTOR_KEYCHAIN_PROBE_TIMEOUT_MS = 5_000;
 export interface RemoteKeychainProbe {
   /** The keychain said "User interaction is not allowed". */
   refused: boolean;
-  /** `show-keychain-info` exited 0: the keychain answers in this shell. Not set by a probe that was handed in. */
-  answered?: boolean;
   /** What `security default-keychain` named, when it answered. */
   defaultKeychain: string | null;
 }

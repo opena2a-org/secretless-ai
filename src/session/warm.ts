@@ -14,7 +14,7 @@
  */
 
 import { warmSession, isMacOS, isTouchIDAvailable, type TouchIdFailure, type WarmSessionOptions, type WarmSessionStatus } from './touchid';
-import { getSessionStatus, writeSessionState, type SessionStatus } from './session-state';
+import { getSessionStatus, type SessionStatus } from './session-state';
 import { isDaemonRunning, spawnDaemon, getDaemonStatus } from '../broker/daemon';
 import { createBackend, effectiveBackendName } from '../backends/factory';
 import { resolveBackendType, readCacheTtl, writeCacheTtl, unsupportedBackend, UnsupportedBackendError } from '../backends/config';
@@ -99,22 +99,11 @@ export interface WarmResult {
   cachePreload?: CachePreload;
   /** Error message if warming failed. */
   error?: string;
-  /** Why the Touch ID helper did not authenticate, in its own words. Set when it failed, also where the session was then started without it. */
+  /** Why the Touch ID helper did not authenticate, in its own words. Set when it failed: the session is then not warm. */
   failure?: TouchIdFailure;
-  /** The helper could show no prompt, and `withoutPrompt` took something else as the authentication. */
-  startedWithoutPrompt?: boolean;
 }
 
 export interface WarmOptions extends WarmSessionOptions {
-  /**
-   * Asked when the helper says no prompt can be shown in this shell, and only
-   * then. True: the caller has taken something else as the authentication (in
-   * a shell with no screen, the keychain unlocked there by the person), and the
-   * session is written without the prompt. Without it, or on false, nothing
-   * is written. A prompt that was shown, dismissed or timed out never gets
-   * here.
-   */
-  withoutPrompt?: (failure: TouchIdFailure) => boolean;
   /**
    * The TTL the cache TTL is raised to. Default: the session TTL asked for.
    * The `warm` command gives the TTL as the session file holds it, cut to the
@@ -170,16 +159,9 @@ export async function warm(
       : await warmSession(ttl, { helper: options.helper, helperTimeoutMs: options.helperTimeoutMs });
     result.session = session;
     result.sessionWarm = session.warm;
-    if (session.failure) {
-      result.failure = session.failure;
-      if (session.failure.reason === 'no-prompt' && options.withoutPrompt?.(session.failure) === true) {
-        writeSessionState(ttl);
-        result.session = getSessionStatus();
-        result.sessionWarm = result.session.warm;
-        result.startedWithoutPrompt = result.sessionWarm;
-        result.touchIdUsed = false;
-      }
-    }
+    // A helper that did not authenticate starts no session, whatever its
+    // reason: nothing else is taken in place of the prompt.
+    if (session.failure) result.failure = session.failure;
   } catch (err) {
     result.error = err instanceof Error ? err.message : String(err);
     return result;

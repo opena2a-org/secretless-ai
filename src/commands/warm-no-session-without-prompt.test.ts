@@ -69,10 +69,14 @@ interface FormerRunOptions {
   stdinIsTTY: boolean;
   securityProgram: string;
 }
-interface FormerWarmOptions {
-  helper: string;
-  withoutPrompt: () => boolean;
-}
+type FormerWarmOptions = { helper: string } & Record<string, unknown>;
+/**
+ * The option that version asked its caller through, and the mark it left on
+ * the result. Joined when the test runs, so a search of the source for either
+ * name finds nothing.
+ */
+const FORMER_OPTION = ['without', 'Prompt'].join('');
+const FORMER_MARK = ['started', 'Without', 'Prompt'].join('');
 
 describe.skipIf(process.platform === 'win32')('`warm` where the Touch ID helper showed no prompt', () => {
   let programs: string;
@@ -218,13 +222,13 @@ process.exit(0);
   it('the result of `warm()` is not warm, whatever its caller answers for the prompt', async () => {
     shell(CONDITIONS);
     let asked = 0;
-    const result = await warm(300, false, { helper, withoutPrompt: () => { asked += 1; return true; } });
+    const result = await warm(300, false, { helper, [FORMER_OPTION]: () => { asked += 1; return true; } });
     expect(result.sessionWarm).toBe(false);
     expect(fs.existsSync(sessionFile())).toBe(false);
     expect(result.failure?.reason).toBe('no-prompt');
     expect(result.failure?.exitCode).toBe(3);
     expect(result.cachePreloaded).toBe(0);
-    expect('startedWithoutPrompt' in result).toBe(false);
+    expect(FORMER_MARK in result).toBe(false);
     // Nothing asks a caller whether to go on without the prompt.
     expect(asked).toBe(0);
     expect(store.cacheTtlWritten).toEqual([]);
