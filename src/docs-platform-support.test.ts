@@ -200,8 +200,8 @@ const READERS: Record<string, Account> = {
   'src/session/touchid.ts': {
     says: [
       '| Touch ID before `warm` starts a session (`src/session/touchid.ts`) | Asked for when the machine has it | not supported | not supported |',
-      'On Linux and Windows, as on a Mac where `bioutil` reports no such hardware, it starts the session without asking (`warmSession` in `src/session/touchid.ts`).',
-      'On a Mac with the hardware where the helper does not build, `warm` starts no session, prints what the compiler said and exits 1.',
+      'On Linux and Windows, as on a Mac where `bioutil` reports no such hardware, is not found, fails or does not answer in 5 seconds, it starts the session without asking (`warmSession` and `isTouchIDAvailable` in `src/session/touchid.ts`).',
+      'On a Mac with the hardware and no helper built yet, where the Xcode command line tools are not installed or where `swiftc` does not build the helper, `warm` starts no session, prints what `xcode-select` or the compiler said and exits 1.',
     ],
   },
   'src/broker/daemon.ts': {

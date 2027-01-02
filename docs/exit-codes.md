@@ -620,7 +620,7 @@ With no `.secretless` file, the two forms end on different codes: `setup` prints
 | `secretless-ai warm --no-broker` | `1` | The configuration names a backend this version does not implement. | `Error: Backend "nosuch" is not supported by secretless-ai 0.23.1.` |
 | `secretless-ai warm --ttl nope` | `2` | A duration it does not take. | `Invalid TTL: nope. Examples: 300, 5m, 1h, 1d` |
 | `secretless-ai warm` | `0` | The session was warmed and the broker was started in the background. | not run by the test: it leaves a process running. One run by hand gave the code. |
-| `secretless-ai warm` | `1` | The Touch ID helper did not authenticate: no prompt could be shown, the prompt was dismissed or timed out, or the helper could not be built. | not run by the test: it needs a person at the machine. The code is from the source. |
+| `secretless-ai warm` | `1` | The Touch ID helper did not authenticate: no prompt could be shown, the prompt was dismissed, no answer came within 60 seconds, the helper found no authentication method, or it ended another way. Or there was no helper to run: the Xcode command line tools are not installed, or the compiler did not build it. | not run by the test: a real prompt that is dismissed or left unanswered needs a person at the machine. `src/commands/warm-no-session-without-prompt.test.ts` runs the case where no prompt could be shown with a stand-in helper, and `src/commands/warm-reason.test.ts` the other cases of a helper that ran; the two cases with no helper are handed to `warm` there by a mock. Each gives the code. |
 
 ### `secretless-ai install`
 
