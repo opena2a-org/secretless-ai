@@ -1,19 +1,73 @@
 import { parseDuration, unsupportedBackend, UnsupportedBackendError } from '../backends/config';
 import { warm, preloadCacheForWarmSession, type CachePreload } from '../session/warm';
-import { getSessionStatus } from '../session/session-state';
+import { getSessionStatus, MAX_SESSION_TTL_SECONDS } from '../session/session-state';
+import type { TouchIdFailure } from '../session/touchid';
 import { installDaemon, uninstallDaemon, isDaemonInstalled } from '../session/install';
-import { formatRemainingTime, formatCommandError } from './utils';
+import { formatRemainingTime, formatCommandError, CLI_BARE } from './utils';
 import { escapeForDisplay } from '../display-safe';
 import { EXIT_USAGE } from '../argv';
 
-export async function runWarm(args: string[]): Promise<number> {
+export interface RunWarmOptions {
+  /** A program run in place of the Touch ID helper. For tests only: nothing reads it from the environment, config or a flag. */
+  helper?: string;
+  /** How long the helper may run. For tests. */
+  helperTimeoutMs?: number;
+}
+
+/** The line `warm` prints when `--ttl` asks for more than the longest session. */
+function ttlCutLine(asked: string): string {
+  return `  --ttl ${escapeForDisplay(asked)} is more than a session may last: cut to ${MAX_SESSION_TTL_SECONDS / 3600} hours.`;
+}
+
+/** The line for a helper that failed or was not built: the words TouchIdFailure holds, and the exit code when there was one. */
+function helperLine(failure: TouchIdFailure): string {
+  const exit = failure.exitCode === null ? '' : ` (exit ${failure.exitCode})`;
+  return `  Touch ID helper: ${escapeForDisplay(failure.said)}${exit}`;
+}
+
+/**
+ * What to do about a helper that did not authenticate, in one line. A cause
+ * is named only where the helper states it by an exit code of its own
+ * (touchid.ts) or this code measured it. Every other way it can end shares
+ * an exit code with some other failure, and there the line points at the
+ * helper's own words above it and names no cause.
+ */
+function whatToDo(failure: TouchIdFailure): string {
+  const again = `${CLI_BARE} warm`;
+  switch (failure.reason) {
+    case 'dismissed':
+      return `  The prompt was dismissed. Run it again and answer the prompt: ${again}`;
+    case 'timeout':
+      return `  No answer came in that time. Run it again and answer the prompt: ${again}`;
+    case 'no-tools':
+      return `  The Xcode command line tools are not installed, and the Touch ID helper is built with them. Install them (xcode-select --install), then run: ${again}`;
+    case 'not-built':
+      return `  The Touch ID helper could not be built; the line above holds what the compiler said. Run it again: ${again}`;
+    case 'unavailable':
+      return `  The helper found no authentication method to ask for; the line above holds the system's reason. Mend that, then run: ${again}`;
+    case 'no-prompt':
+      return `  No prompt can be shown in this shell. Run it in a terminal at the Mac's own screen: ${again}`;
+    default:
+      return `  The helper did not authenticate; the line above holds its reason. Run it again: ${again}`;
+  }
+}
+
+export async function runWarm(args: string[], options: RunWarmOptions = {}): Promise<number> {
   // Parse --ttl flag (accepts seconds or duration strings like 5m, 1h, 1d)
   let ttlSeconds: number | undefined;
+  let ttlCut: string | undefined;
+  let cacheTtlSeconds: number | undefined;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--ttl' && args[i + 1]) {
       const raw = args[++i];
       const parsed = parseDuration(raw);
       if (parsed > 0) {
+        // A session lasts MAX_SESSION_TTL_SECONDS at most. The session file
+        // is cut to that where it is written (writeSessionState); the cache
+        // TTL was not, and is cut here. The number goes on as asked: it is
+        // also the TTL a session mark is read with below.
+        ttlCut = parsed > MAX_SESSION_TTL_SECONDS ? raw : undefined;
+        cacheTtlSeconds = Math.min(parsed, MAX_SESSION_TTL_SECONDS);
         ttlSeconds = parsed;
       } else {
         // A value the flag cannot use: the session is not warmed, so it exits
@@ -75,13 +129,26 @@ export async function runWarm(args: string[]): Promise<number> {
     return 0;
   }
 
+  // Said where a session is about to be started, since that is what is cut.
+  // A run on a session that is warm already starts none.
+  if (ttlCut !== undefined) console.log(ttlCutLine(ttlCut));
   console.log('  Warming session...');
 
   try {
-    const result = await warm(ttlSeconds, !noBroker);
+    const result = await warm(ttlSeconds, !noBroker, {
+      helper: options.helper,
+      helperTimeoutMs: options.helperTimeoutMs,
+      cacheTtlSeconds,
+    });
     if (!result.sessionWarm) {
       console.error(`  Session warming failed.${result.error ? ` ${result.error}` : ''}`);
-      console.log('  Try again or check system authentication settings.\n');
+      if (result.failure) {
+        // The helper's own words, then what to do for that reason.
+        console.error(helperLine(result.failure));
+        console.error(`${whatToDo(result.failure)}\n`);
+      } else {
+        console.log('  Try again or check system authentication settings.\n');
+      }
       return 1;
     }
 
@@ -107,7 +174,10 @@ export async function runWarm(args: string[]): Promise<number> {
       return 1;
     }
 
-    console.log('\n  You can now use AI tools without repeated auth prompts.\n');
+    console.log('\n  You can now use AI tools without repeated auth prompts.');
+    // The last line: how many values were preloaded and when the session
+    // ends. A count and a time, never a name or a value.
+    console.log(`  Preloaded ${result.cachePreloaded} value${result.cachePreloaded === 1 ? '' : 's'}. The session ends at ${result.session.expiresAt}.\n`);
     return 0;
   } catch (err) {
     console.error(`\n  Error: ${err instanceof Error ? err.message : String(err)}\n`);

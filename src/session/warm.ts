@@ -13,7 +13,7 @@
  * Also ensures the broker daemon is running.
  */
 
-import { warmSession, isMacOS, isTouchIDAvailable } from './touchid';
+import { warmSession, isMacOS, isTouchIDAvailable, type TouchIdFailure, type WarmSessionOptions, type WarmSessionStatus } from './touchid';
 import { getSessionStatus, type SessionStatus } from './session-state';
 import { isDaemonRunning, spawnDaemon, getDaemonStatus } from '../broker/daemon';
 import { createBackend, effectiveBackendName } from '../backends/factory';
@@ -99,6 +99,19 @@ export interface WarmResult {
   cachePreload?: CachePreload;
   /** Error message if warming failed. */
   error?: string;
+  /** Why the Touch ID helper did not authenticate, in its own words. Set when it failed: the session is then not warm. */
+  failure?: TouchIdFailure;
+}
+
+export interface WarmOptions extends WarmSessionOptions {
+  /**
+   * The TTL the cache TTL is raised to. Default: the session TTL asked for.
+   * The `warm` command gives the TTL as the session file holds it, cut to the
+   * longest a session may last, so its run raises the cache TTL to 8 hours at
+   * most. The cache TTL is never lowered: one that is longer already stays,
+   * and a cached value is then kept longer than the session.
+   */
+  cacheTtlSeconds?: number;
 }
 
 /**
@@ -110,6 +123,7 @@ export interface WarmResult {
 export async function warm(
   ttlSeconds?: number,
   startBrokerIfStopped = true,
+  options: WarmOptions = {},
 ): Promise<WarmResult> {
   const ttl = ttlSeconds ?? 300;
 
@@ -139,10 +153,16 @@ export async function warm(
 
   // Warm the biometric session
   try {
-    result.touchIdUsed = isMacOS() && isTouchIDAvailable();
-    const session = await warmSession(ttl);
+    result.touchIdUsed = options.helper !== undefined || (isMacOS() && isTouchIDAvailable());
+    // The helper options are for tests; without one the call is as it was.
+    const session: WarmSessionStatus = options.helper === undefined && options.helperTimeoutMs === undefined
+      ? await warmSession(ttl)
+      : await warmSession(ttl, { helper: options.helper, helperTimeoutMs: options.helperTimeoutMs });
     result.session = session;
     result.sessionWarm = session.warm;
+    // A helper that did not authenticate starts no session, whatever its
+    // reason: nothing else is taken in place of the prompt.
+    if (session.failure) result.failure = session.failure;
   } catch (err) {
     result.error = err instanceof Error ? err.message : String(err);
     return result;
@@ -157,7 +177,7 @@ export async function warm(
   // `cachePreload`, so the caller can say it: the first read of a secret
   // would meet the same refusal.
   if (result.sessionWarm) {
-    result.cachePreload = await preloadCacheOutcome(ttl);
+    result.cachePreload = await preloadCacheOutcome(options.cacheTtlSeconds ?? ttl);
     result.cachePreloaded = result.cachePreload.preloaded;
   }
 

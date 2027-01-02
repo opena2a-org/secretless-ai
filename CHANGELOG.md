@@ -2,6 +2,64 @@
 
 ## [Unreleased]
 
+**`warm` says why the Touch ID helper failed, and starts no session without the
+prompt.** On a Mac with Touch ID, signed in from another device, `warm` printed
+`Session warming failed. Try again or check system authentication settings.`
+and nothing else: the helper could show no prompt, and what it wrote on its
+error stream was dropped. Now a failed helper gives two lines after `Session
+warming failed.`, and exit 1 as before. The first starts `Touch ID helper:` and
+holds the helper's own words, the system's error text and number, and its exit
+code. The second says what the person can do. It names a cause where the helper
+states one by an exit code of its own or `warm` measured it: the helper found
+no authentication method to ask for (exit 2), no prompt can be shown in this
+shell (exit 3), the prompt was dismissed (exit 4), no answer came in time, the
+Xcode command line tools are not installed, or the compiler did not build the
+helper. After 60 seconds with no answer the first line holds `no answer in 60
+seconds`, then what the helper wrote, and the second starts `No answer came in
+that time.`: whether a prompt was shown is not known to `warm`, and it does not
+say so. For `not authenticated` (exit 1), for an exit code the helper does not
+define, and for a helper that did not start or was ended by a signal, the
+second line names no cause and points at the words above it. `warm` writes no
+session state when the helper did not succeed, whatever the environment, the
+terminal or the keychain says: a shell with no screen gets the two lines and
+exit 1, also where the person has unlocked the keychain in it, and `warm` does
+not ask the keychain. The helper says no prompt can be shown (exit 3) only in a
+session that has no screen, as a shell that came in over SSH is; in a session
+that has a screen it answers `not authenticated` (exit 1) or `No authentication
+method available` (exit 2). **A run that worked before may exit 1 now:** on a
+Mac with Touch ID where the helper is not built, `warm` started the session
+without asking; it now starts none. Without the Xcode command line tools it
+prints what `xcode-select -p` said, does not start `swiftc`, and names
+`xcode-select --install`. Where `swiftc` ran and did not build the helper, it
+prints what the compiler said and names no tool to install. A run that has just
+warmed the session and exits 0 ends on a new line, `Preloaded 3 values. The
+session ends at <time>.`, a count and a time and never a name or a value; a run
+the store refused the preload of exits 1 without it, and a run on a session
+that is warm already prints what it printed before. A `--ttl` over 8 hours was
+always cut to 8 hours in the session file, with nothing said, and the cache TTL
+was set to the uncut time; `warm --ttl 1d` now prints `--ttl 1d is more than a
+session may last: cut to 8 hours.` and the session ends 8 hours later. That run
+raises the cache TTL to 8 hours at most and never lowers it, so one that is
+longer already stays. The line is printed by a run that starts a session: on a
+session that is warm already `--ttl` is read as it was, starts none, and the
+line is not printed. `docs/troubleshooting.md` shows the two lines under "Over
+SSH on macOS", and `docs/commands.md`, `docs/install.md` and
+`docs/exit-codes.md` say the same. The paragraph of that section that said
+`warm` warms the session in a remote shell now says where it does: on a Mac
+without Touch ID, or on a session that was warmed at the Mac's own screen.
+`src/commands/warm-no-session-without-prompt.test.ts` runs `warm` with a
+stand-in helper that ends "no prompt can be shown" while no AI agent runtime is
+set, standard input is a terminal, the keychain may be asked and a stand-in
+`security` answers, each alone and all together, and holds that no session file
+is written, the result is not warm and the exit code is 1. The other tests of
+`warm` run a stand-in helper, or hand `warm` the failure of a helper that was
+not built. One test builds the real helper on every Mac that has the command
+line tools, and fails where its source does not compile; it runs the helper
+only in a session with no screen, where no prompt can appear. On the Mac that
+ran the tests of this change the real helper was built, and it was not run,
+because that session has a screen, where the helper would show a Touch ID
+prompt.
+
 **With `--aim-url` set, the broker reads the answer an AIM server gives for an
 agent: a verified agent can be served, and an agent AIM has not verified is
 refused a grant and refused by every `/resolve` rule that needs its identity.**
@@ -165,7 +223,9 @@ the encrypted cache so that the session that follows asks the store for
 nothing. It discarded every error of that read: on a Mac whose login keychain
 refused the process (`security` exit status 36, as in a shell signed in over
 SSH), the store held secrets, none was preloaded, and the command printed
-`Session is warm.` and `Cache:        no secrets to preload`, exit 0. The
+`Session is warm.` and `Cache:        no secrets to preload`, exit 0. In a
+shell signed in over SSH that is a Mac without Touch ID: with Touch ID, `warm`
+starts no session in a shell that has no screen. The
 first `run` or `secret get` then met the refusal with nothing to say `warm`
 had seen it. The `Cache:` line now says how the preload went, one of three:
 `3 secrets preloaded`; `nothing stored (the store answered and holds no
