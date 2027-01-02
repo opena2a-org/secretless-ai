@@ -214,6 +214,10 @@ Each row is one change to that binding. The rows are read from the built loader 
 | `"labels": ["public", "public"]` | `Grant binding "grant://orders-db": labels names "public" twice.` | Name each label once |
 | `"labels": ["internal"]`, a label the map does not give | `Grant binding "grant://orders-db": labels[0] is "internal", and no pattern of the label map "orders-api" gives that label, so nothing would be served under it.` | Check the spelling in the binding and in the label map |
 | `"standIn": "hash"` | `Grant binding "grant://orders-db": standIn must be "label" or "token", not "hash".` | Use `label` or `token`, or remove `standIn` |
+| `"guard": "credential-patterns"` | `Grant binding "grant://orders-db": guard must be an object such as { "name": "credential-patterns", "outbound": "refuse" }, not "credential-patterns".` | Write the object: `{ "name": "credential-patterns", "outbound": "refuse" }` |
+| `"guard": { "outbound": "refuse" }`, a guard with no `name` | `Grant binding "grant://orders-db": guard.name must be the name of a guard, "credential-patterns" or one under the grant file's guards, not undefined.` | Add `"name"`: `"credential-patterns"`, or the name of a guard under `guards` |
+| `"guard": { "name": "compliance", "outbound": "refuse" }`, a name `guards` does not have | `Grant binding "grant://orders-db": guard.name "compliance" is not a guard that was loaded.` | Write the name as it is under `guards`, or add the guard and its command there |
+| `"guard": { "name": "credential-patterns", "outbound": "block" }` | `Grant binding "grant://orders-db": guard.outbound must be "replace" or "refuse", not "block".` | Write `"replace"` to send the request with a stand-in in place of a match, or `"refuse"` to not send it |
 
 A level the broker does not recognise is refused when the file loads, not when an agent asks. The broker ranks `L1`, `L2` and `L3`. A floor it cannot rank would load as no floor at all, so it stops the start.
 

@@ -2949,7 +2949,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/grant-config.ts:459:5",
+      "bom-ref": "crypto:src/broker/grant-config.ts:551:5",
       "name": "Ed25519",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -2966,7 +2966,7 @@
         "occurrences": [
           {
             "location": "src/broker/grant-config.ts",
-            "line": 459,
+            "line": 551,
             "offset": 5,
             "symbol": "isEd25519PublicKey",
             "additionalContext": "createPublicKey"
@@ -3006,7 +3006,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/grant-config.ts:692:28",
+      "bom-ref": "crypto:src/broker/grant-config.ts:784:28",
       "name": "Ed25519",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -3024,7 +3024,7 @@
         "occurrences": [
           {
             "location": "src/broker/grant-config.ts",
-            "line": 692,
+            "line": 784,
             "offset": 28,
             "symbol": "loadOrCreateAssertionKey",
             "additionalContext": "generateKeyPairSync"
@@ -3064,7 +3064,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/grant-config.ts:722:18",
+      "bom-ref": "crypto:src/broker/grant-config.ts:814:18",
       "name": "Ed25519",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -3081,7 +3081,7 @@
         "occurrences": [
           {
             "location": "src/broker/grant-config.ts",
-            "line": 722,
+            "line": 814,
             "offset": 18,
             "symbol": "loadOrCreateAssertionKey",
             "additionalContext": "createPrivateKey"
@@ -3121,7 +3121,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/grant-resolver.ts:179:10",
+      "bom-ref": "crypto:src/broker/grant-resolver.ts:210:10",
       "name": "SHA-256",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -3139,7 +3139,7 @@
         "occurrences": [
           {
             "location": "src/broker/grant-resolver.ts",
-            "line": 179,
+            "line": 210,
             "offset": 10,
             "symbol": "operationCommitment",
             "additionalContext": "createHash"
@@ -3179,7 +3179,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/grant-resolver.ts:258:28",
+      "bom-ref": "crypto:src/broker/grant-resolver.ts:293:28",
       "name": "Ed25519",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -3197,7 +3197,7 @@
         "occurrences": [
           {
             "location": "src/broker/grant-resolver.ts",
-            "line": 258,
+            "line": 293,
             "offset": 28,
             "symbol": "GrantResolver.resolve",
             "additionalContext": "this.deps.verifier.verify"
@@ -3237,7 +3237,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crypto:src/broker/grant-resolver.ts:364:16",
+      "bom-ref": "crypto:src/broker/grant-resolver.ts:491:16",
       "name": "platform random generator",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -3254,7 +3254,7 @@
         "occurrences": [
           {
             "location": "src/broker/grant-resolver.ts",
-            "line": 364,
+            "line": 491,
             "offset": 16,
             "symbol": "GrantResolver.resolve",
             "additionalContext": "randomBytes"
@@ -5997,12 +5997,12 @@
         "crypto:src/broker/cpi/assertion.ts:357:17",
         "crypto:src/broker/cpi/assertion.ts:377:11",
         "crypto:src/broker/cpi/exchange.ts:99:20",
-        "crypto:src/broker/grant-config.ts:459:5",
-        "crypto:src/broker/grant-config.ts:692:28",
-        "crypto:src/broker/grant-config.ts:722:18",
-        "crypto:src/broker/grant-resolver.ts:179:10",
-        "crypto:src/broker/grant-resolver.ts:258:28",
-        "crypto:src/broker/grant-resolver.ts:364:16",
+        "crypto:src/broker/grant-config.ts:551:5",
+        "crypto:src/broker/grant-config.ts:784:28",
+        "crypto:src/broker/grant-config.ts:814:18",
+        "crypto:src/broker/grant-resolver.ts:210:10",
+        "crypto:src/broker/grant-resolver.ts:293:28",
+        "crypto:src/broker/grant-resolver.ts:491:16",
         "crypto:src/broker/issuer.ts:249:18",
         "crypto:src/broker/server.ts:233:22",
         "crypto:src/broker/server.ts:443:12",

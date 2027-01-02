@@ -13,7 +13,9 @@
  *   6. under a binding that lists fields, replaces every value of the answer no path names, and
  *      under a binding that names labels, every value whose label it does not name or that has
  *      no label,
- *   7. audits every step to the signed, hash-chained audit log (§6.7; see audit.ts).
+ *   7. under a binding that names a guard, hands the agent's request to the guard before step
+ *      4 and the answer to it after step 6 (see ./proxy-guard),
+ *   8. audits every step to the signed, hash-chained audit log (§6.7; see audit.ts).
  *
  * Every failure yields the SAME opaque typed denial (§6.6): the agent learns nothing
  * about policy internals or backend topology. The audit record names the check that
@@ -34,6 +36,19 @@
  * names, and a value with another label, or with none, leaves as a stand-in. The record of that
  * read is written here, by the broker: the grant, the label map's upstream, per label how many
  * values were served and withheld, and how many had no label. Never a value.
+ *
+ * When the matched binding names a guard, the guard reads in both directions. Outbound, the
+ * operation's path, query and body are read before a credential is asked for: a match is sent
+ * as a stand-in or the request is refused, as the binding says, and a match in the path is
+ * always refused, because a path with a stand-in in it names another resource. The path is read
+ * as written, as it is sent and as the upstream decodes it, and one that does not percent-decode
+ * is refused. Each member of the query is read once more as it is sent, `name=value`.
+ * Inbound, the answer is read after the field rules, and a match leaves as a stand-in. An answer
+ * the downstream encoded, or whose bytes are not UTF-8, is refused. A guard that fails, takes
+ * longer than its bound, or is handed something it cannot read whole is a refusal in either
+ * direction. A refusal by the guard is the denial every refusal is: the agent is given no
+ * reason. The record carries the direction and the fault as its reason code, and, per
+ * direction, counts by class. Never a value.
  */
 
 import * as crypto from 'crypto';
@@ -65,6 +80,10 @@ import { TokenExchangeRefusedError } from './cpi/http-transport';
 import { parseGrantRef } from '../grant';
 import { filterAnswer } from './answer-fields';
 import { filterByLabels, type LabelCount } from './answer-labels';
+import {
+  decodedPathForms, guardValues, queryMembersAsSent,
+  type GuardCounts, type GuardDirection, type GuardFault,
+} from './proxy-guard';
 
 export interface GrantResolverDeps {
   verifier: AtxVerifier;
@@ -82,6 +101,9 @@ export interface GrantResolveInput {
   grant: string;
   operation: AgentOperation;
 }
+
+/** The code the record of a refusal by a binding's guard holds: the direction and the fault. */
+export type GuardRefusal = Extract<GrantAuditReason, `guard-${string}`>;
 
 /** Opaque denial. One code for every failure mode (AAP §6.6). No detail crosses to the agent. */
 export interface TypedDenial {
@@ -161,6 +183,15 @@ function policyDenial(code: unknown): GrantAuditReason {
     : 'policy-denied';
 }
 
+/** Two counts by class as one, in the order of the classes' names. */
+function sumByClass(a: Record<string, number>, b: Record<string, number>): Record<string, number> {
+  const sum: Record<string, number> = {};
+  for (const name of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
+    sum[name] = (a[name] ?? 0) + (b[name] ?? 0);
+  }
+  return sum;
+}
+
 /** The members of an operation the downstream caller acts on: method, path, query and body. */
 function forwardedMembers(op: AgentOperation): AgentOperation {
   return {
@@ -223,6 +254,8 @@ export class GrantResolver {
     // so a refusal made before the policy is evaluated carries them like one made after. Only a
     // logger that writes decision events calls it, and nothing of it goes into the record.
     const decision = (): DecisionContext | undefined => this.decisionContext(input.grant);
+    // What the binding's guard did in each direction, once it has read that direction: counts.
+    const guarded: Partial<Record<GuardDirection, GuardCounts>> = {};
     const audit = (result: 'allowed' | 'denied', reason: GrantAuditReason, policyId = '') => {
       const entry: CodedAuditEntry = {
         timestamp: new Date().toISOString(),
@@ -242,6 +275,8 @@ export class GrantResolver {
         entry.labelCounts = labelRead.labelCounts;
         entry.unlabelled = labelRead.unlabelled;
       }
+      if (guarded.outbound !== undefined) entry.guardOutbound = guarded.outbound;
+      if (guarded.inbound !== undefined) entry.guardInbound = guarded.inbound;
       this.deps.audit?.log(entry, decision);
     };
 
@@ -304,6 +339,99 @@ export class GrantResolver {
       const binding = evaluation.binding;
       matchedGrant = binding.grant;
 
+      // The binding's guard, if it names one. A binding that names a guard and finds none is
+      // not read as one that names none: the request is refused.
+      const guard = binding.guard === undefined ? undefined : this.deps.policy.guardFor(binding.grant);
+      const refusedByGuard = (direction: GuardDirection, fault: GuardFault): GrantResolveOutcome => {
+        guarded[direction] = { replaced: {}, refused: {}, faults: 1 };
+        const reason: GuardRefusal = `guard-${direction}-${fault}`;
+        audit('denied', reason, binding.grant);
+        return DENIED;
+      };
+      let operation = input.operation;
+      if (binding.guard !== undefined) {
+        // Outbound: the path, the query and the body, before a credential is asked for. The
+        // method is the one other member the downstream caller sends, and it is one of a fixed
+        // list (`PROXY_METHODS`, ./proxy) on both routes: `/grant` refuses another where it
+        // reads the request, and the proxy route where it reads the request line.
+        failure = 'guard-outbound-failed';
+        if (guard === undefined) return refusedByGuard('outbound', 'failed');
+        const op = input.operation;
+        const read = await guardValues(guard, 'outbound', [op.path, op.query, op.body]);
+        if (!read.ok) return refusedByGuard('outbound', read.fault);
+        const matched = Object.keys(read.matches).length > 0;
+        const refusedForMatch = (matches: Record<string, number>): GrantResolveOutcome => {
+          guarded.outbound = { replaced: {}, refused: matches, faults: 0 };
+          audit('denied', 'guard-outbound-refused', binding.grant);
+          return DENIED;
+        };
+        // A path with a stand-in in it names another resource, so a match there is refused
+        // under either choice.
+        if (matched && (binding.guard.outbound === 'refuse' || read.changed[0])) {
+          return refusedForMatch(read.matches);
+        }
+        // The path as the upstream reads it. The worker resolves it as a URL against this
+        // binding's audience, which removes a tab or a line break inside it and a host that is
+        // the audience's own, and it travels percent-encoded. So a value written with a line
+        // break in it, or with `%3D` for `=`, is a value to the upstream and other characters
+        // to a rule: the guard reads the path as the worker sends it, made by the worker's own
+        // function with the same audience, and each decoded form too. A path the worker
+        // refuses, or one that does not decode, cannot be read as the upstream would read it:
+        // it is refused here, before a credential is asked for. A match in a form is a match
+        // in the path. Each form is read alone, and only when the path as written matched
+        // nothing, so one value is not counted once for each form that shows it.
+        const forms = decodedPathForms(op.path, binding.resolve.audience);
+        if (forms === undefined) return refusedByGuard('outbound', 'unreadable');
+        for (const form of forms) {
+          const decoded = await guardValues(guard, 'outbound', [form]);
+          if (!decoded.ok) return refusedByGuard('outbound', decoded.fault);
+          if (Object.keys(decoded.matches).length > 0) {
+            return refusedForMatch(sumByClass(read.matches, decoded.matches));
+          }
+        }
+        // The query as the upstream reads it. A member is sent as `name=value`, and its name
+        // and its value were read above as two texts, so a rule that describes the two together
+        // matched neither: each member is read once more as one text. Only a member the reading
+        // above left as it was is read again, so one value is not counted twice. A match here
+        // follows the binding: refused, or the member's value replaced whole by the stand-in.
+        let query = read.changed[1] ? read.values[1] : op.query;
+        let replaced = read.matches;
+        const asSent = queryMembersAsSent(op.query);
+        const kept = read.changed[1] ? queryMembersAsSent(query) : asSent;
+        if (asSent === undefined || kept === undefined) return refusedByGuard('outbound', 'unreadable');
+        const keptTexts = new Set(kept.map(([name, value]) => `${name}=${value}`));
+        const members = asSent.filter(([name, value]) => keptTexts.has(`${name}=${value}`));
+        let queryChanged = read.changed[1];
+        if (members.length > 0) {
+          const together = await guardValues(
+            guard, 'outbound', members.map(([name, value]) => `${name}=${value}`), true,
+          );
+          if (!together.ok) return refusedByGuard('outbound', together.fault);
+          if (Object.keys(together.matches).length > 0) {
+            if (binding.guard.outbound === 'refuse') return refusedForMatch(together.matches);
+            const standIns = new Map<string, unknown>();
+            members.forEach(([name], i) => {
+              if (together.changed[i]) standIns.set(name, together.values[i]);
+            });
+            // Object.fromEntries defines each name as an own property, `__proto__` included.
+            query = Object.fromEntries(
+              Object.entries(query as Record<string, unknown>)
+                .map(([name, value]) => [name, standIns.has(name) ? standIns.get(name) : value]),
+            );
+            replaced = sumByClass(read.matches, together.matches);
+            queryChanged = true;
+          }
+        }
+        guarded.outbound = { replaced, refused: {}, faults: 0 };
+        if (queryChanged || read.changed[2]) {
+          operation = {
+            ...op,
+            ...(queryChanged ? { query: query as Record<string, string> } : {}),
+            ...(read.changed[2] ? { body: read.values[2] } : {}),
+          };
+        }
+      }
+
       // 4. Select the CPI provider and resolve a scoped credential (confined to the broker).
       failure = 'provider-error';
       const provider = this.deps.providers.get(binding.resolve.providerId);
@@ -349,18 +477,17 @@ export class GrantResolver {
       // runs here first, so a refused path is recorded as refused, with no commitment: nothing
       // was forwarded.
       failure = 'operation-path-refused';
-      resolveDownstreamUrl(binding.resolve.audience, input.operation.path);
+      resolveDownstreamUrl(binding.resolve.audience, operation.path);
 
       // No commitment without a holder of its salt: a salt is drawn only for a caller that
       // delivers it to the resource. The commitment is over the operation's JCS bytes, and the
       // caller is handed the operation rebuilt from those bytes, so what it forwards is exactly
       // what the record commits to. The salt itself is never written, and is wiped once the
       // call returns.
-      let operation = input.operation;
       let salt: Buffer | undefined;
       if (this.deps.worker.deliversSalt) {
         failure = 'operation-not-canonical';
-        const canonical = canonicalizeJson(forwardedMembers(input.operation));
+        const canonical = canonicalizeJson(forwardedMembers(operation));
         salt = crypto.randomBytes(SALT_BYTES);
         committed = operationCommitment(salt, canonical);
         operation = JSON.parse(canonical) as AgentOperation;
@@ -377,6 +504,15 @@ export class GrantResolver {
         );
       } finally {
         salt?.fill(0);
+      }
+      // What the downstream said of its answer's encoding is read here and travels no further.
+      // Neither does what the caller said of its bytes: an answer that is not UTF-8 was decoded
+      // with replacement characters, so its body is not what the downstream sent.
+      const contentEncoding: unknown = result?.contentEncoding;
+      const notUtf8: unknown = result?.notUtf8;
+      if (contentEncoding !== undefined || notUtf8 !== undefined) {
+        const { contentEncoding: _stated, notUtf8: _bytes, ...answer } = result;
+        result = answer;
       }
 
       // 6. Under a binding that lists fields, only the listed values cross back.
@@ -411,7 +547,24 @@ export class GrantResolver {
         };
       }
 
-      // 7. Audit success. Note: no token, no credential, no backend secret, no salt is logged.
+      // 7. Inbound: the answer, after the field rules, through the binding's guard. An answer
+      // the downstream said it encoded was not decoded, and one whose bytes are not UTF-8 was
+      // decoded with losses, so the guard cannot read what the downstream sent: refused.
+      if (binding.guard !== undefined) {
+        failure = 'guard-inbound-failed';
+        // The guard was looked up once, before the request was read, and a binding that found
+        // none was refused there: this line is not reached with a loaded policy.
+        if (guard === undefined) return refusedByGuard('inbound', 'failed');
+        if (contentEncoding !== undefined || notUtf8 !== undefined || !Number.isInteger(result.status)) {
+          return refusedByGuard('inbound', 'unreadable');
+        }
+        const read = await guardValues(guard, 'inbound', [result.body]);
+        if (!read.ok) return refusedByGuard('inbound', read.fault);
+        guarded.inbound = { replaced: read.matches, refused: {}, faults: 0 };
+        result = { status: result.status, body: read.values[0] };
+      }
+
+      // 8. Audit success. Note: no token, no credential, no backend secret, no salt is logged.
       audit('allowed', RESOLVED[binding.resolve.mode], binding.grant);
       return { ok: true, result };
     } catch (err) {

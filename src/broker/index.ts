@@ -84,8 +84,23 @@ export {
   type GrantMatch,
   type GrantEvaluation,
   type GrantPolicyOptions,
+  type GrantGuardUse,
 } from './grant-policy';
 export { parseLabelMap, LabelMap, type LabelCount } from './answer-labels';
+export {
+  guardValues,
+  patternsGuard,
+  commandGuard,
+  credentialPatternsGuard,
+  CREDENTIAL_PATTERNS_GUARD,
+  type Guard,
+  type GuardFinding,
+  type GuardDirection,
+  type GuardFault,
+  type GuardReading,
+  type GuardCounts,
+  type GuardPattern,
+} from './proxy-guard';
 export {
   EphemeralWorker,
   HttpsDownstreamCaller,

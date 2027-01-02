@@ -483,6 +483,34 @@ const GRANT_CASES: Case[] = [
     change: onBinding((b) => { byLabel(b); b.standIn = 'hash'; }),
     fixed: onBinding((b) => { byLabel(b); b.standIn = 'token'; }),
   },
+  {
+    fault: 'a guard that is not an object',
+    site: 'guard must be an object such as',
+    says: 'guard must be an object such as { "name": "credential-patterns", "outbound": "refuse" }, not "credential-patterns".',
+    change: onBinding((b) => { b.guard = 'credential-patterns'; }),
+    fixed: onBinding((b) => { b.guard = { name: 'credential-patterns', outbound: 'refuse' }; }),
+  },
+  {
+    fault: 'a guard with no name',
+    site: 'guard.name must be the name of a guard',
+    says: 'guard.name must be the name of a guard, "credential-patterns" or one under the grant file\'s guards, not undefined.',
+    change: onBinding((b) => { b.guard = { outbound: 'refuse' }; }),
+    fixed: onBinding((b) => { b.guard = { name: 'credential-patterns', outbound: 'refuse' }; }),
+  },
+  {
+    fault: 'a guard the grant file does not name',
+    site: 'is not a guard that was loaded.',
+    says: 'guard.name "compliance" is not a guard that was loaded.',
+    change: onBinding((b) => { b.guard = { name: 'compliance', outbound: 'refuse' }; }),
+    fixed: onBinding((b) => { b.guard = { name: 'credential-patterns', outbound: 'refuse' }; }),
+  },
+  {
+    fault: 'a guard.outbound that is neither replace nor refuse',
+    site: 'guard.outbound must be "replace" or "refuse"',
+    says: 'guard.outbound must be "replace" or "refuse", not "block".',
+    change: onBinding((b) => { b.guard = { name: 'credential-patterns', outbound: 'block' }; }),
+    fixed: onBinding((b) => { b.guard = { name: 'credential-patterns', outbound: 'replace' }; }),
+  },
 ];
 
 /** What the page can carry a reason in: its code spans and the lines of its output blocks. */

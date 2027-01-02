@@ -145,6 +145,13 @@ Every name an event is written with, and every reason code of the audit log. The
 | `gen_ai.tool.call.decision` | `operation-not-canonical` | reason | grant | OpenTelemetry semantic conventions, a proposal (pull request 535); the name was passed on, not read at the source | 2026-11-25 |
 | `gen_ai.tool.call.decision` | `downstream-error` | reason | grant | OpenTelemetry semantic conventions, a proposal (pull request 535); the name was passed on, not read at the source | 2026-11-25 |
 | `gen_ai.tool.call.decision` | `answer-unreadable` | reason | grant | OpenTelemetry semantic conventions, a proposal (pull request 535); the name was passed on, not read at the source | 2026-11-25 |
+| `gen_ai.tool.call.decision` | `guard-outbound-refused` | reason | grant | OpenTelemetry semantic conventions, a proposal (pull request 535); the name was passed on, not read at the source | 2026-11-25 |
+| `gen_ai.tool.call.decision` | `guard-outbound-failed` | reason | grant | OpenTelemetry semantic conventions, a proposal (pull request 535); the name was passed on, not read at the source | 2026-11-25 |
+| `gen_ai.tool.call.decision` | `guard-outbound-timed-out` | reason | grant | OpenTelemetry semantic conventions, a proposal (pull request 535); the name was passed on, not read at the source | 2026-11-25 |
+| `gen_ai.tool.call.decision` | `guard-outbound-unreadable` | reason | grant | OpenTelemetry semantic conventions, a proposal (pull request 535); the name was passed on, not read at the source | 2026-11-25 |
+| `gen_ai.tool.call.decision` | `guard-inbound-failed` | reason | grant | OpenTelemetry semantic conventions, a proposal (pull request 535); the name was passed on, not read at the source | 2026-11-25 |
+| `gen_ai.tool.call.decision` | `guard-inbound-timed-out` | reason | grant | OpenTelemetry semantic conventions, a proposal (pull request 535); the name was passed on, not read at the source | 2026-11-25 |
+| `gen_ai.tool.call.decision` | `guard-inbound-unreadable` | reason | grant | OpenTelemetry semantic conventions, a proposal (pull request 535); the name was passed on, not read at the source | 2026-11-25 |
 | `gen_ai.tool.call.decision` | `resolved-retrieve` | reason | grant | OpenTelemetry semantic conventions, a proposal (pull request 535); the name was passed on, not read at the source | 2026-11-25 |
 | `gen_ai.tool.call.decision` | `resolved-assume` | reason | grant | OpenTelemetry semantic conventions, a proposal (pull request 535); the name was passed on, not read at the source | 2026-11-25 |
 | `gen_ai.tool.call.decision` | `resolved-exchange` | reason | grant | OpenTelemetry semantic conventions, a proposal (pull request 535); the name was passed on, not read at the source | 2026-11-25 |

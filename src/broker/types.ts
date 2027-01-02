@@ -139,6 +139,18 @@ export const GRANT_AUDIT_REASONS = [
   // downstream's answer could not be read field by field: it was not JSON, or not JSON within the
   // broker's bounds. The operation ran; nothing of its answer was returned.
   'answer-unreadable',
+  // The binding names a guard (./proxy-guard). Outbound, before anything was sent: the guard
+  // matched in the agent's request and the binding refuses on a match; the guard failed; it
+  // took longer than its bound; or the request could not be read whole.
+  'guard-outbound-refused',
+  'guard-outbound-failed',
+  'guard-outbound-timed-out',
+  'guard-outbound-unreadable',
+  // Inbound, after the operation ran: the guard failed; it took longer than its bound; or the
+  // answer could not be read whole. Nothing of the answer was returned.
+  'guard-inbound-failed',
+  'guard-inbound-timed-out',
+  'guard-inbound-unreadable',
   // The operation ran, by the CPI mode that resolved its credential.
   'resolved-retrieve',
   'resolved-assume',
@@ -284,6 +296,20 @@ export interface AuditEntry {
    * Present with `upstream`.
    */
   unlabelled?: number;
+  /**
+   * What the binding's guard did with the agent's request, before it was sent: by class, the
+   * matches replaced by a stand-in and the matches the request was refused for, and whether the
+   * guard failed, ran out of time or could not read the request (`faults`, 0 or 1). Classes are
+   * the guard's own names for its rules. Counts only: no matched value, no stand-in and no
+   * member name is written. Absent when the binding names no guard, and on a denial before the
+   * guard read the request.
+   */
+  guardOutbound?: { replaced: Record<string, number>; refused: Record<string, number>; faults: number };
+  /**
+   * The same for the upstream's answer, read after the field rules and before it was returned.
+   * Absent when the binding names no guard, and on a denial before the guard read the answer.
+   */
+  guardInbound?: { replaced: Record<string, number>; refused: Record<string, number>; faults: number };
 }
 
 /** An audit entry as a writer hands it to `AuditLogger.log`: its reason is a code. */
