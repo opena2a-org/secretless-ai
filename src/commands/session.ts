@@ -1,27 +1,17 @@
 import { parseDuration, unsupportedBackend, UnsupportedBackendError } from '../backends/config';
-import { unlockKeychainCommand } from '../backends/keychain-refusal';
-import { OS_KEYCHAIN_SWITCH } from '../backends/bounded-child';
 import { warm, preloadCacheForWarmSession, type CachePreload } from '../session/warm';
 import { getSessionStatus, MAX_SESSION_TTL_SECONDS } from '../session/session-state';
 import { TOUCH_ID_TIMEOUT_MS, type TouchIdFailure } from '../session/touchid';
 import { installDaemon, uninstallDaemon, isDaemonInstalled } from '../session/install';
-import { probeLoginKeychain } from '../doctor';
-import { detectAgentRuntime } from '../env';
 import { formatRemainingTime, formatCommandError, CLI_BARE } from './utils';
 import { escapeForDisplay } from '../display-safe';
 import { EXIT_USAGE } from '../argv';
 
 export interface RunWarmOptions {
-  /** Default: this process's environment. Read for the AI agent runtime variables. */
-  env?: NodeJS.ProcessEnv;
-  /** Whether standard input is a terminal. Default: read from this process. */
-  stdinIsTTY?: boolean;
   /** A program run in place of the Touch ID helper. For tests only: nothing reads it from the environment, config or a flag. */
   helper?: string;
   /** How long the helper may run. For tests. */
   helperTimeoutMs?: number;
-  /** A program asked in place of `/usr/bin/security`. For tests only: nothing reads it from the environment, config or a flag. */
-  securityProgram?: string;
 }
 
 /** The line `warm` prints when `--ttl` asks for more than the longest session. */
@@ -35,7 +25,13 @@ function helperLine(failure: TouchIdFailure): string {
   return `  Touch ID helper: ${escapeForDisplay(failure.said)}${exit}`;
 }
 
-/** What to do about a helper that did not authenticate, in one line. `no-prompt` has lines of its own. */
+/**
+ * What to do about a helper that did not authenticate, in one line. A cause
+ * is named only where the helper states it by an exit code of its own
+ * (touchid.ts) or this code measured it. Every other way it can end shares
+ * an exit code with some other failure, and there the line points at the
+ * helper's own words above it and names no cause.
+ */
 function whatToDo(failure: TouchIdFailure): string {
   const again = `${CLI_BARE} warm`;
   switch (failure.reason) {
@@ -46,57 +42,12 @@ function whatToDo(failure: TouchIdFailure): string {
     case 'not-built':
       return `  The Touch ID helper could not be built. Install the Xcode command line tools (xcode-select --install), then run: ${again}`;
     case 'unavailable':
-      return `  This Mac has no login password or Touch ID to ask for. Set one in System Settings, then run: ${again}`;
+      return `  The helper found no authentication method to ask for; the line above holds the system's reason. Mend that, then run: ${again}`;
     case 'no-prompt':
       return `  No prompt can be shown in this shell. Run it in a terminal at the Mac's own screen: ${again}`;
     default:
-      return `  The authentication did not succeed. Run it again: ${again}`;
+      return `  The helper did not authenticate; the line above holds its reason. Run it again: ${again}`;
   }
-}
-
-/**
- * Whether a session may start where the helper could show no prompt, and the
- * one line that says why or why not.
- *
- * It may when standard input is a terminal, no AI agent runtime is detected
- * (the test `secret get --force` uses) and the keychain answers one read in
- * this shell: a shell with no screen gets that answer only after the person
- * has typed the Mac's login password into `security unlock-keychain` there. The
- * agent runtime is looked at first, and under one the keychain is not asked.
- * Nothing is unlocked here and no password is asked for or read.
- */
-function withoutPromptDecision(options: RunWarmOptions): { goOn: boolean; line: string } {
-  const again = `${CLI_BARE} warm`;
-  const agentRuntime = detectAgentRuntime(options.env ?? process.env);
-  if (agentRuntime) {
-    return {
-      goOn: false,
-      line: `  No prompt can be shown here, and an AI agent runtime is set (${agentRuntime}), so nothing else is taken as the authentication. Run it yourself in a terminal: ${again}`,
-    };
-  }
-  if (!(options.stdinIsTTY ?? process.stdin.isTTY === true)) {
-    return {
-      goOn: false,
-      line: `  No prompt can be shown here, and standard input is not a terminal, so nothing else is taken as the authentication. Run it in a terminal: ${again}`,
-    };
-  }
-  const probe = options.securityProgram === undefined ? probeLoginKeychain() : probeLoginKeychain(options.securityProgram);
-  if (probe === null) {
-    return {
-      goOn: false,
-      line: `  No prompt can be shown here, and the keychain was not asked: ${OS_KEYCHAIN_SWITCH}=off is set. Unset it, then run: ${again}`,
-    };
-  }
-  if (probe.answered !== true) {
-    return {
-      goOn: false,
-      line: `  No prompt can be shown here, and the keychain does not answer in this shell. Unlock it, then run ${again}: ${unlockKeychainCommand(probe.defaultKeychain)}`,
-    };
-  }
-  return {
-    goOn: true,
-    line: '  No prompt can be shown here; the keychain answers in this shell, so its unlock is taken as the authentication.',
-  };
 }
 
 export async function runWarm(args: string[], options: RunWarmOptions = {}): Promise<number> {
@@ -182,30 +133,17 @@ export async function runWarm(args: string[], options: RunWarmOptions = {}): Pro
   console.log('  Warming session...');
 
   try {
-    // The line of the decision, kept for the refusal: where the session goes
-    // on it is printed at once, before the preload.
-    let refusal: string | undefined;
     const result = await warm(ttlSeconds, !noBroker, {
       helper: options.helper,
       helperTimeoutMs: options.helperTimeoutMs,
       cacheTtlSeconds,
-      withoutPrompt: (failure) => {
-        const decision = withoutPromptDecision(options);
-        if (decision.goOn) {
-          console.log(helperLine(failure));
-          console.log(decision.line);
-        } else {
-          refusal = decision.line;
-        }
-        return decision.goOn;
-      },
     });
     if (!result.sessionWarm) {
       console.error(`  Session warming failed.${result.error ? ` ${result.error}` : ''}`);
       if (result.failure) {
         // The helper's own words, then what to do for that reason.
         console.error(helperLine(result.failure));
-        console.error(`${refusal ?? whatToDo(result.failure)}\n`);
+        console.error(`${whatToDo(result.failure)}\n`);
       } else {
         console.log('  Try again or check system authentication settings.\n');
       }
@@ -215,7 +153,7 @@ export async function runWarm(args: string[], options: RunWarmOptions = {}): Pro
     console.log('  Session is warm.\n');
     console.log(`  TTL:          ${result.session.ttlSeconds}s (${formatRemainingTime(result.session.ttlSeconds)})`);
     console.log(`  Expires at:   ${result.session.expiresAt}`);
-    console.log(`  Touch ID:     ${result.startedWithoutPrompt ? 'no prompt shown (keychain unlock taken)' : result.touchIdUsed ? 'used' : 'not required'}`);
+    console.log(`  Touch ID:     ${result.touchIdUsed ? 'used' : 'not required'}`);
 
     // The preload as it went.
     const preload = result.cachePreload;
