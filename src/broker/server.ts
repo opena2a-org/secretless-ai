@@ -949,6 +949,12 @@ function parseGrantResolveInput(body: string): GrantResolveInput {
   if (typeof op.method !== 'string' || typeof op.path !== 'string') {
     throw new Error('"operation" requires string "method" and "path"');
   }
+  // The method is one of the list the proxy route answers, compared as that route compares it:
+  // exactly. The downstream caller sends the method as written, so one outside the list is text
+  // of the agent's that no rule of a binding reads. It is refused here, before any grant is read.
+  if (!PROXY_METHODS.includes(op.method)) {
+    throw new Error(`"operation.method" must be one of ${PROXY_METHODS.join(', ')}, written in capitals`);
+  }
 
   return {
     agentId: obj.agentId,

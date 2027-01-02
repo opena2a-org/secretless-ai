@@ -485,6 +485,52 @@ event. The event has no new field, and no entry name, path or text from the
 Keychain is in it. `docs/troubleshooting.md` has a section
 "Over SSH on macOS" with the command and why, and names the event.
 
+**A grant binding can name a guard that reads what enters and what leaves the
+agent through the broker.** `fields` and `labels` decide by where a value sits
+in an answer and do not read what it says. A binding with `guard` has the named
+guard read the agent's request (path, query and body) before a token is asked
+for, and the upstream's answer after the field rules and before it is returned.
+Two guards exist: the built-in `credential-patterns`, which reads with the
+credential patterns `scan` reads (`CREDENTIAL_PATTERNS` of `src/patterns.ts`:
+the shared catalog and the four patterns `src/added-patterns.ts` adds to it)
+and with this tool's bundle and secret-assignment patterns,
+and a local command named under the grant file's new `guards` section, started
+with no shell and ended at its time bound. A match in the answer is replaced in
+place by `stand-in:guard:<class>`. A match in the request is replaced or the
+request is refused, as the binding's `guard.outbound` says. A match of
+`credential-patterns` runs from the first character its pattern matched to the
+next white space, double quote, single quote or backtick, or to the end of the
+text, so a value longer than its pattern describes is replaced to that point,
+and two values with none of those characters between them are one stand-in,
+counted once. A value that itself holds one of those characters is replaced up
+to it, and what follows is left as written unless a pattern matches there too.
+A private key block is matched by its first line, and its match runs through
+the first `END PRIVATE KEY` line after it, whatever is between the two, so the
+block is one stand-in, counted once; where the text holds no such line after
+it, the match runs to the end of that text.
+A match of a command guard is the span the command gives. A guard that fails,
+exceeds its time bound, or is handed something it cannot read whole (an answer
+that states a `Content-Encoding`, an answer whose bytes are not UTF-8, an
+answer of more than 1 MiB of text, a path that does not percent-decode, a path
+the broker would not send) is a refusal. An empty text is no text, and an
+answer that holds no other starts no reading. A path is read as written, as
+the broker sends it to the binding's `audience` (a tab or a line break inside
+it removed, and a host that is the audience's own) and percent-decoded, and a
+match in any reading is refused. A query parameter is read by its name and by
+its value, and a parameter with no match in either is read once more by the
+two together as `name=value`. The
+method is not read by a guard and is one of a fixed list: `POST /grant` now
+answers 400, before any grant is read, to an operation whose `method` is not
+`GET`, `POST`, `PUT`, `PATCH` or `DELETE` written in capitals, the list the
+proxy route already held. A refusal by a guard answers `403 {"error":"denied"}`
+like every other denial, with no reason; the direction and the fault are in
+the record, under one of seven `guard-` codes that join the grant audit
+reasons. The `grant` record gains `guardOutbound` and
+`guardInbound`: per direction, counts by class of what was replaced and what
+was refused, and whether the guard faulted. No value is recorded. A guard sees
+what one of its rules describes and nothing else. A binding with no `guard` is
+served as before.
+
 **The repository carries an inventory of every cryptographic use in its code.**
 `node scripts/generate-cbom.mjs` reads the source with the TypeScript parser
 and lists every call into the platform crypto module and into a crypto

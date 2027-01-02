@@ -75,7 +75,11 @@ const LEVELS: Record<string, { set: string; nested: Record<string, Nested> }> = 
   },
   binding: {
     set: 'KNOWN_BINDING_KEYS',
-    nested: { match: { level: 'match', holds: 'one' }, resolve: { level: 'resolve', holds: 'one' } },
+    nested: {
+      match: { level: 'match', holds: 'one' },
+      resolve: { level: 'resolve', holds: 'one' },
+      guard: { level: 'guard', holds: 'one' },
+    },
   },
   match: { set: 'KNOWN_MATCH_KEYS', nested: {} },
   resolve: { set: 'KNOWN_RESOLVE_KEYS', nested: {} },
@@ -88,6 +92,7 @@ const LEVELS: Record<string, { set: string; nested: Record<string, Nested> }> = 
   crlEntry: { set: 'CRL_ENTRY_KEYS', nested: {} },
   assertion: { set: 'ASSERTION_KEYS', nested: {} },
   provider: { set: 'PROVIDER_KEYS', nested: { adapterOptions: { level: 'options', holds: 'one' } } },
+  guard: { set: 'KNOWN_GUARD_KEYS', nested: {} },
 };
 
 /** A grant file with every level in it, and `extra` added to the object at `level`. */
@@ -115,6 +120,7 @@ function grantFile(level: string, extra: Json, publicKeyHex: string, adapter = [
         audience: 'https://api.example.test',
         ttlSeconds: 300,
       }),
+      guard: at('guard', { name: 'credential-patterns', outbound: 'replace' }),
     })],
   });
 }

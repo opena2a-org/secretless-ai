@@ -50,6 +50,15 @@ import { brokerPublicJwk, type BrokerSigningKey } from './cpi/assertion';
 import type { ProviderRegistry } from './cpi/types';
 import { parseJsonRefusingDuplicates } from './strict-json';
 import { parseLabelMap, type LabelMap } from './answer-labels';
+import {
+  CREDENTIAL_PATTERNS_GUARD,
+  DEFAULT_GUARD_TIMEOUT_MS,
+  MAX_GUARD_TIMEOUT_MS,
+  MIN_GUARD_TIMEOUT_MS,
+  commandGuard,
+  credentialPatternsGuard,
+  type Guard,
+} from './proxy-guard';
 import { nearestMatch } from '../near-miss';
 
 /** Where the broker keeps its assertion signing key when the grant file names no `keyFile`. */
@@ -113,10 +122,13 @@ export function publicJwkMembers(jwk: Record<string, unknown>): Record<string, s
   return out;
 }
 
-const ENVELOPE_KEYS = new Set(['version', 'trust', 'assertion', 'providers', 'bindings', 'labelMaps']);
+const ENVELOPE_KEYS = new Set(['version', 'trust', 'assertion', 'providers', 'bindings', 'labelMaps', 'guards']);
 
 /** The sections a grant file may leave out. */
-const OPTIONAL_ENVELOPE_KEYS = new Set(['version', 'labelMaps']);
+const OPTIONAL_ENVELOPE_KEYS = new Set(['version', 'labelMaps', 'guards']);
+
+/** The two keys a guard under `guards` carries. */
+const GUARD_KEYS = ['command', 'timeoutMs'];
 
 /** The name of an upstream under `labelMaps`: the name its bindings write in `labelMap`. */
 const UPSTREAM_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
@@ -232,7 +244,9 @@ export async function loadGrantConfig(
     // was accepted whole or the load is refused.
     const labelMaps = await readLabelMaps(root.labelMaps, path.dirname(path.resolve(file)));
     // The one write path to the bindings. See the file header.
-    const policy = new GrantPolicy(root.bindings, { labelMaps });
+    // And every guard: a binding names a guard that was accepted, or the load is refused.
+    const guards = await readGuards(root.guards, root.bindings);
+    const policy = new GrantPolicy(root.bindings, { labelMaps, guards });
 
     // Only now, with the whole file accepted, is anything written.
     if (readOnly && !fs.existsSync(assertion.keyFile)) {
@@ -367,6 +381,84 @@ async function readLabelMaps(raw: unknown, baseDir: string): Promise<Map<string,
     }
   }
   return maps;
+}
+
+/**
+ * The `guards` section, and the built-in guard when a binding names it.
+ *
+ * Each entry under `guards` is a command guard (./proxy-guard): `command`, the program by its
+ * absolute path followed by its arguments, and optionally `timeoutMs`, its time bound. The
+ * built-in `credential-patterns` is not written under `guards`; it is made here when a binding
+ * names it, and not otherwise, so a file that names no guard loads no pattern.
+ */
+async function readGuards(raw: unknown, bindings: readonly unknown[]): Promise<Map<string, Guard>> {
+  const guards = new Map<string, Guard>();
+  const namesBuiltIn = [...bindings].some((b) => {
+    const guard = isRecord(b) ? b.guard : undefined;
+    return isRecord(guard) && guard.name === CREDENTIAL_PATTERNS_GUARD;
+  });
+  if (namesBuiltIn) guards.set(CREDENTIAL_PATTERNS_GUARD, await credentialPatternsGuard());
+  if (raw === undefined) return guards;
+  if (!isRecord(raw)) {
+    throw new Error(
+      `guards must be an object mapping a guard's name to its command, e.g. { "compliance": ` +
+      `{ "command": ["/usr/local/bin/scan-texts"], "timeoutMs": 2000 } }, not ${describe(raw)}. ` +
+      `Omit it when no binding names a command guard.`,
+    );
+  }
+  for (const [name, entry] of Object.entries(raw)) {
+    const label = `guards[${JSON.stringify(name)}]`;
+    if (!UPSTREAM_NAME.test(name)) {
+      throw new Error(
+        `${label}: a guard's name is lowercase letters, digits, ".", "_" and "-", starting with ` +
+        `a letter or a digit, 64 characters at most. A binding writes this name in guard.name.`,
+      );
+    }
+    if (name === CREDENTIAL_PATTERNS_GUARD) {
+      throw new Error(
+        `${label}: "${CREDENTIAL_PATTERNS_GUARD}" is the name of the built-in guard and cannot ` +
+        `name a command. Give the command another name.`,
+      );
+    }
+    if (!isRecord(entry)) {
+      throw new Error(`${label}: must be an object with command and, optionally, timeoutMs, not ${describe(entry)}.`);
+    }
+    for (const key of Object.keys(entry)) {
+      if (!GUARD_KEYS.includes(key)) {
+        throw new Error(
+          `${label}: unknown key "${key}". A guard carries: ${GUARD_KEYS.join(', ')}. A key this ` +
+          `build does not read is refused rather than ignored.`,
+        );
+      }
+    }
+    const command = entry.command;
+    if (
+      !Array.isArray(command) || command.length === 0 || command.length > 64 ||
+      [...(command as unknown[])].some((part) => typeof part !== 'string' || part === '')
+    ) {
+      throw new Error(
+        `${label}: command must be a list of non-empty strings, the program first and then its ` +
+        `arguments, such as ["/usr/local/bin/scan-texts", "--json"], not ${describe(command)}. ` +
+        `No shell reads it.`,
+      );
+    }
+    if (!path.isAbsolute(command[0] as string)) {
+      throw new Error(
+        `${label}: command[0] must be the absolute path of the program. A bare name would be ` +
+        `looked up on the broker's PATH at every call, and could find another program there.`,
+      );
+    }
+    const timeoutMs = entry.timeoutMs === undefined ? DEFAULT_GUARD_TIMEOUT_MS : entry.timeoutMs;
+    if (!Number.isInteger(timeoutMs) || (timeoutMs as number) < MIN_GUARD_TIMEOUT_MS || (timeoutMs as number) > MAX_GUARD_TIMEOUT_MS) {
+      throw new Error(
+        `${label}: timeoutMs must be a whole number of milliseconds from ${MIN_GUARD_TIMEOUT_MS} ` +
+        `to ${MAX_GUARD_TIMEOUT_MS}, not ${describe(entry.timeoutMs)}. Omit it for ` +
+        `${DEFAULT_GUARD_TIMEOUT_MS}. A command that takes longer is ended and the call refused.`,
+      );
+    }
+    guards.set(name, commandGuard(command as string[], timeoutMs as number));
+  }
+  return guards;
 }
 
 /** The `trust` section, rebuilt as the anchors the ATX verifier checks against. */

@@ -35,6 +35,7 @@ import { isGrantRef } from '../grant';
 import { nearestMatch } from '../near-miss';
 import { fieldPathFault } from './answer-fields';
 import { labelFault, type LabelMap } from './answer-labels';
+import type { Guard } from './proxy-guard';
 
 export interface GrantMatch {
   /**
@@ -103,12 +104,28 @@ export interface GrantBinding {
    * Absent: `label`.
    */
   standIn?: 'label' | 'token';
+  /**
+   * The guard that reads the agent's request before it is sent and the answer before it is
+   * returned (see ./proxy-guard). `name` is the built-in `credential-patterns` or a guard under
+   * the grant file's `guards`. `outbound` says what a match in the agent's request comes to:
+   * `replace`, the match is sent as a stand-in, or `refuse`, the request is not sent. A match in
+   * the answer is always replaced. Absent: nothing is read by a guard.
+   */
+  guard?: GrantGuardUse;
+}
+
+/** The guard a binding names, and what a match in the agent's request comes to. */
+export interface GrantGuardUse {
+  name: string;
+  outbound: 'replace' | 'refuse';
 }
 
 /** What a policy is loaded with besides its bindings. */
 export interface GrantPolicyOptions {
   /** The label maps a binding may name in `labelMap`, by name. */
   labelMaps?: ReadonlyMap<string, LabelMap>;
+  /** The guards a binding may name in `guard.name`, by name. */
+  guards?: ReadonlyMap<string, Guard>;
 }
 
 export interface GrantEvaluation {
@@ -149,8 +166,11 @@ const OASB_RANK: ReadonlyMap<string, number> = new Map([
   ['L3', 3],
 ]);
 
-/** The seven keys a grant binding may carry, mirroring `GrantBinding`. */
-const KNOWN_BINDING_KEYS = new Set(['grant', 'match', 'resolve', 'fields', 'labels', 'labelMap', 'standIn']);
+/** The eight keys a grant binding may carry, mirroring `GrantBinding`. */
+const KNOWN_BINDING_KEYS = new Set(['grant', 'match', 'resolve', 'fields', 'labels', 'labelMap', 'standIn', 'guard']);
+
+/** The two keys a binding's `guard` carries. */
+const KNOWN_GUARD_KEYS = new Set(['name', 'outbound']);
 
 /** The most paths a binding's `fields` may list. */
 const MAX_FIELD_PATHS = 256;
@@ -212,6 +232,7 @@ export { MAX_GRANT_TTL_SECONDS };
 export class GrantPolicy {
   private readonly bindings: readonly GrantBinding[];
   private readonly labelMaps: ReadonlyMap<string, LabelMap>;
+  private readonly guards: ReadonlyMap<string, Guard>;
 
   /**
    * Load grant bindings. Every binding is validated here and REFUSED if this build cannot
@@ -231,6 +252,8 @@ export class GrantPolicy {
     // checked against.
     const labelMaps = new Map(options.labelMaps ?? []);
     this.labelMaps = labelMaps;
+    const guards = new Map(options.guards ?? []);
+    this.guards = guards;
     const seen = new Set<string>();
     // Spread first. `Array.prototype.map` SKIPS holes in a sparse array while `find` does not,
     // so `new Array(3)` — or a trailing elision — produced a policy whose `size` counted three
@@ -240,7 +263,7 @@ export class GrantPolicy {
     // and an appended binding never passes `validateGrantBinding` — so an unrankable floor could
     // reach `evaluate()`, where `parseOasbFloor` returns undefined and `1 < undefined` is false:
     // the exact fail-open this class exists to close, re-entered through the back of the array.
-    this.bindings = Object.freeze([...bindings].map((b) => validateGrantBinding(b, seen, labelMaps)));
+    this.bindings = Object.freeze([...bindings].map((b) => validateGrantBinding(b, seen, labelMaps, guards)));
   }
 
   get size(): number {
@@ -271,7 +294,17 @@ export class GrantPolicy {
         ...(b.fields === undefined ? {} : { fields: [...b.fields] }),
         ...(b.labels === undefined ? {} : { labels: [...b.labels], labelMap: b.labelMap }),
         ...(b.standIn === undefined ? {} : { standIn: b.standIn }),
+        ...(b.guard === undefined ? {} : { guard: { ...b.guard } }),
       }));
+  }
+
+  /**
+   * The guard the binding of `grant` names. Undefined when no binding governs the grant, or its
+   * binding names no guard.
+   */
+  guardFor(grant: string): Guard | undefined {
+    const name = this.bindings.find((b) => b.grant === grant)?.guard?.name;
+    return name === undefined ? undefined : this.guards.get(name);
   }
 
   /**
@@ -536,6 +569,7 @@ function validateGrantBinding(
   raw: unknown,
   seen: Set<string>,
   labelMaps: ReadonlyMap<string, LabelMap>,
+  guards: ReadonlyMap<string, Guard>,
 ): GrantBinding {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('Grant binding must be an object');
@@ -577,6 +611,9 @@ function validateGrantBinding(
   }
 
   const match = validateGrantMatch(label, b.match as Record<string, unknown>);
+  // Before `resolve`, as `match` is: a guard that cannot be applied as written is said so by
+  // its own refusal, whatever the rest of the binding holds.
+  const guard = validateGuardUse(label, b.guard, guards);
   const resolve = validateResourceBinding(label, b.resolve as Record<string, unknown>);
   const fields = validateFields(label, b.fields); // Read once. See the note on minTrustLevel.
   const byLabel = validateLabels(label, b, fields !== undefined, labelMaps);
@@ -601,7 +638,55 @@ function validateGrantBinding(
     resolve: Object.freeze(resolve),
     ...(fields === undefined ? {} : { fields }),
     ...(byLabel ?? {}),
+    ...(guard === undefined ? {} : { guard }),
   });
+}
+
+/**
+ * Validate a binding's `guard`: the name of a guard that was loaded, and what a match in the
+ * agent's request comes to. Undefined when the binding carries none.
+ *
+ * Every other shape is refused, and none is read as "no guard": a guard that failed to load
+ * would leave the binding passing text its operator wrote a guard to read.
+ */
+function validateGuardUse(
+  label: string,
+  raw: unknown,
+  guards: ReadonlyMap<string, Guard>,
+): GrantGuardUse | undefined {
+  if (raw === undefined) return undefined;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error(
+      `${label}: guard must be an object such as { "name": "credential-patterns", "outbound": ` +
+      `"refuse" }, not ${describe(raw)}. Omit guard to have nothing read by one.`,
+    );
+  }
+  const g = raw as Record<string, unknown>;
+  checkKeys(`${label}: guard`, g, KNOWN_GUARD_KEYS);
+  // Read once each. See the note on minTrustLevel.
+  const name = g.name;
+  const outbound = g.outbound;
+  if (typeof name !== 'string' || name === '') {
+    throw new Error(
+      `${label}: guard.name must be the name of a guard, "credential-patterns" or one under the ` +
+      `grant file's guards, not ${describe(name)}.`,
+    );
+  }
+  if (!guards.has(name)) {
+    throw new Error(
+      `${label}: guard.name ${describe(name)} is not a guard that was loaded. Name ` +
+      `"credential-patterns", or name the guard and its command under guards in the grant file ` +
+      `and write the same name here.`,
+    );
+  }
+  if (outbound !== 'replace' && outbound !== 'refuse') {
+    throw new Error(
+      `${label}: guard.outbound must be "replace" or "refuse", not ${describe(outbound)}. It ` +
+      `says what a match in the agent's request comes to: "replace" sends the request with a ` +
+      `stand-in in place of the match, "refuse" does not send it. Neither is assumed.`,
+    );
+  }
+  return Object.freeze({ name, outbound });
 }
 
 /**

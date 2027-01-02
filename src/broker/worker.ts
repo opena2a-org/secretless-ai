@@ -28,6 +28,19 @@ export interface AgentOperation {
 export interface OperationResult {
   status: number;
   body: unknown;
+  /**
+   * The `Content-Encoding` the downstream stated for its answer, when it stated one other than
+   * `identity`. The body beside it was not decoded. The grant resolver reads this member and
+   * removes it: it is never returned to an agent.
+   */
+  contentEncoding?: string;
+  /**
+   * True when the bytes of the answer are not UTF-8: compressed bytes the downstream stated no
+   * encoding for, or binary. The body beside it is those bytes decoded with a replacement
+   * character where they could not be, as it has always been, so it is not what the downstream
+   * sent. The grant resolver reads this member and removes it: it is never returned to an agent.
+   */
+  notUtf8?: true;
 }
 
 /** Performs the downstream call. Injectable so tests don't hit the network. */
@@ -147,14 +160,33 @@ export class HttpsDownstreamCaller implements DownstreamCaller {
           const chunks: Buffer[] = [];
           res.on('data', (c: Buffer) => chunks.push(c));
           res.on('end', () => {
-            const text = Buffer.concat(chunks).toString('utf-8');
+            const bytes = Buffer.concat(chunks);
+            // Strictly first: bytes that are not UTF-8 are said to be so beside the body. The
+            // body is then decoded as it has always been, so a binding with no guard is served
+            // the text it was served before.
+            let text: string;
+            let notUtf8 = false;
+            try {
+              text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+            } catch {
+              text = bytes.toString('utf-8');
+              notUtf8 = true;
+            }
             let body: unknown = text;
             try {
               body = JSON.parse(text);
             } catch {
               /* leave as text */
             }
-            resolve({ status: res.statusCode ?? 0, body });
+            // No encoding is asked for, so a downstream that follows its request states none.
+            const stated = res.headers['content-encoding'];
+            const encoded = typeof stated === 'string' && !['', 'identity'].includes(stated.trim().toLowerCase());
+            resolve({
+              status: res.statusCode ?? 0,
+              body,
+              ...(encoded ? { contentEncoding: stated } : {}),
+              ...(notUtf8 ? { notUtf8: true as const } : {}),
+            });
           });
         },
       );

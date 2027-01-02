@@ -48,6 +48,7 @@ const CLAUSES: Record<string, string> = {
   KNOWN_BINDING_KEYS: '',
   KNOWN_MATCH_KEYS: 'match',
   KNOWN_RESOLVE_KEYS: 'resolve',
+  KNOWN_GUARD_KEYS: 'guard',
 };
 
 /** The fields one clause may carry, as `GrantPolicy` lists them when it refuses one it does not know. */
