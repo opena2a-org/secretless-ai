@@ -194,17 +194,9 @@ export function isTouchIDAvailable(): boolean {
 /**
  * Ensure the Touch ID helper binary is compiled and up to date.
  * Compiles from Swift source on first run or when source changes.
- * Returns the path to the binary, or null if compilation fails.
- */
-export function ensureTouchIdBinary(): string | null {
-  const built = buildTouchIdBinary();
-  return 'binary' in built ? built.binary : null;
-}
-
-/**
- * The same, with what the compiler said when it did not build the helper.
- * `swiftc` comes with the Xcode command line tools, and a Mac without them
- * has no helper.
+ * Returns the path to the binary, or what the compiler said when it did not
+ * build the helper. `swiftc` comes with the Xcode command line tools, and a
+ * Mac without them has no helper.
  */
 export function buildTouchIdBinary(): { binary: string } | { failure: TouchIdFailure } {
   if (!isMacOS()) {
