@@ -164,7 +164,7 @@ secretless-ai backend set local
 
 After it, new entries go to the AES-256-GCM encrypted file. Entries already in the keychain stay there until `secretless-ai migrate --from keychain --to local`, which has to read them and so needs the keychain unlocked once. It changes where every later secret is stored, so it is not the first step for one refused command.
 
-The third way out is for `secretless-ai warm` on a Mac with Touch ID. A remote shell has no screen, so the Touch ID prompt cannot be shown in it. Unlock the keychain in that shell with the command above, then run `warm` in the same shell:
+Neither way out starts a session for `secretless-ai warm` on a Mac with Touch ID. A remote shell has no screen, so the Touch ID prompt cannot be shown in it, and `warm` starts no session without the prompt. It says why, and exits 1:
 
 ```bash
 secretless-ai warm --ttl 8h
@@ -174,34 +174,14 @@ secretless-ai warm --ttl 8h
   Secretless Session
 
   Warming session...
-  Touch ID helper: error: this session has no screen, so no prompt can be shown in it: User interaction required. (com.apple.LocalAuthentication -1004) (exit 3)
-  No prompt can be shown here; the keychain answers in this shell, so its unlock is taken as the authentication.
-  Session is warm.
-
-  TTL:          28800s (8h 0m)
-  Expires at:   2027-01-01T21:33:38.954Z
-  Touch ID:     no prompt shown (keychain unlock taken)
-  Cache:        3 secrets preloaded
-  Broker:       not running (start with: secretless-ai broker start)
-
-  You can now use AI tools without repeated auth prompts.
-  Preloaded 3 values. The session ends at 2027-01-01T21:33:38.954Z.
-```
-
-The words after `Touch ID helper:` in this block are a stand-in's, in the form the helper writes: the compiled helper was not run for this page, and the system's text on your Mac may differ. In your shell the line holds the helper's own words: what it wrote on its error stream, with the system's error text and number, and its exit code. `warm` then asks the keychain one question, whether it answers in this shell, with `security show-keychain-info`. It unlocks nothing and asks for no password. The last line gives the count of values preloaded and the time the session ends, never a name or a value. It is printed by a run that has just warmed the session and exits 0: where the store refuses the preload, `warm` exits 1 without it.
-
-`warm` goes on without the prompt only when all of these hold: the helper says no prompt can be shown, standard input is a terminal, no AI agent runtime is detected (the test `secret get --force` uses), and the keychain answers. Under an AI agent runtime it never goes on, and it does not ask the keychain. Where the keychain does not answer, it writes no session, preloads nothing and exits 1 with the unlock command:
-
-```
-  Warming session...
   Session warming failed.
   Touch ID helper: error: this session has no screen, so no prompt can be shown in it: User interaction required. (com.apple.LocalAuthentication -1004) (exit 3)
-  No prompt can be shown here, and the keychain does not answer in this shell. Unlock it, then run secretless-ai warm: security unlock-keychain ~/Library/Keychains/login.keychain-db
+  No prompt can be shown in this shell. Run it in a terminal at the Mac's own screen: secretless-ai warm
 ```
 
-Here too the words after `Touch ID helper:` are a stand-in's, in the form the helper writes, and the system's text on your Mac may differ.
+The words after `Touch ID helper:` in this block are a stand-in's, in the form the helper writes: the compiled helper was not run for this page, and the system's text on your Mac may differ. In your shell the line holds the helper's own words: what it wrote on its error stream, with the system's error text and number, and its exit code. The line under it says what you can do. No session file is written and nothing is preloaded, whether or not the keychain is unlocked in that shell, whether or not standard input is a terminal, and with or without an AI agent runtime: `warm` does not ask the keychain, and takes nothing else in place of the prompt. Run `warm` in a terminal at the Mac's own screen.
 
-Where a prompt can be shown, the prompt is still required. The helper says no prompt can be shown only in a session that has no screen, as a shell that came in over SSH is; in a session that has a screen it never says so, and `warm` does not go on by the keychain there. A prompt that was dismissed, or not answered within 60 seconds, ends `warm` with exit 1, the helper's line and a line that says which of the two it was; the unlocked keychain is not taken in its place. On a Mac with Touch ID where the helper cannot be built, `warm` exits 1 with what the compiler said and names `xcode-select --install`.
+Every other failure of the helper ends the same way: exit 1, no session, the helper's line and one line under it. A prompt that was dismissed, or not answered within 60 seconds, gets a line that says which of the two it was. On a Mac with Touch ID where the helper cannot be built, the first line holds what the compiler said and the second names `xcode-select --install`. Where the helper ends with an exit code that more than one failure shares, as `not authenticated` (exit 1) and `No authentication method available` (exit 2) do, the second line names no cause and points at the helper's own words above it.
 
 With [telemetry](../README.md#telemetry) on, a run the Keychain refused this way is counted by whether the sign-in was remote. A run that ends in an error sends an `error` event with the fields of every usage event, whose name is the command and the error's class joined by a colon. For this refusal the class is `KEYCHAIN_REFUSED_REMOTE` or `KEYCHAIN_REFUSED_LOCAL`, as in `run:KEYCHAIN_REFUSED_REMOTE`, and a command that prints the refusal and exits 1 sends the event after its command event. No entry name, no path and nothing the Keychain printed is in it. `OPENA2A_TELEMETRY_DEBUG=print` shows each event as it is sent.
 
@@ -331,7 +311,7 @@ Each message below has a page that shows it in full, what it means and the steps
 
 ## How these outputs were captured
 
-Every output block on this page was captured from the CLI built from this repository, version 0.23.1, run in temporary project directories with a temporary `HOME`, `OPENA2A_TELEMETRY=off` so no usage event was sent, and `SECRETLESS_OS_KEYCHAIN=off` so the machine's keychain was not touched. The `warm` blocks under [Over SSH on macOS](#over-ssh-on-macos) were captured from the `warm` command of the same build with stand-ins for the Touch ID helper, for `security` and for the store, because the Mac they were captured on had a screen, where the real helper asks a person for Touch ID, and the real keychain was not touched; the words after `Touch ID helper:` are the stand-in's, in the form the helper writes, and the system's text on your Mac may differ. Most blocks show the part of an output that the entry is about, and a block marked trimmed also leaves out lines between the ones it shows; no line was changed. The page has no entry for a Node.js older than 20.19, because no such version was available to capture its output; [Install](install.md#npm) names the version required.
+Every output block on this page was captured from the CLI built from this repository, version 0.23.1, run in temporary project directories with a temporary `HOME`, `OPENA2A_TELEMETRY=off` so no usage event was sent, and `SECRETLESS_OS_KEYCHAIN=off` so the machine's keychain was not touched. The `warm` block under [Over SSH on macOS](#over-ssh-on-macos) was captured from the `warm` command of the same build with a stand-in for the Touch ID helper, because the Mac it was captured on had a screen, where the real helper asks a person for Touch ID; the words after `Touch ID helper:` are the stand-in's, in the form the helper writes, and the system's text on your Mac may differ. Most blocks show the part of an output that the entry is about, and a block marked trimmed also leaves out lines between the ones it shows; no line was changed. The page has no entry for a Node.js older than 20.19, because no such version was available to capture its output; [Install](install.md#npm) names the version required.
 
 ## If your message is not here
 
