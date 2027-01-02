@@ -37,7 +37,13 @@ both end 8 hours later. The line is printed by a run that starts a session: on
 a session that is warm already `--ttl` is read as it was, starts none, and the
 line is not printed. `docs/troubleshooting.md` shows the two lines under "Over
 SSH on macOS", and `docs/commands.md`, `docs/install.md` and
-`docs/exit-codes.md` say the same.
+`docs/exit-codes.md` say the same. The paragraph of that section that said
+`warm` warms the session in a remote shell now says where it does: on a Mac
+without Touch ID, or on a session that was warmed at the Mac's own screen.
+`src/docs-warm-no-session-without-prompt.test.ts` reads every paragraph of
+`docs/` and of this part of the changelog that names `warm`, and fails on one
+that says a session is warm where the keychain refuses or the shell is remote
+and names neither Touch ID nor the Mac's screen.
 `src/commands/warm-no-session-without-prompt.test.ts` runs `warm` with a
 stand-in helper that ends "no prompt can be shown" while no AI agent runtime
 is set, standard input is a terminal, the keychain may be asked and a stand-in
@@ -211,7 +217,9 @@ the encrypted cache so that the session that follows asks the store for
 nothing. It discarded every error of that read: on a Mac whose login keychain
 refused the process (`security` exit status 36, as in a shell signed in over
 SSH), the store held secrets, none was preloaded, and the command printed
-`Session is warm.` and `Cache:        no secrets to preload`, exit 0. The
+`Session is warm.` and `Cache:        no secrets to preload`, exit 0. In a
+shell signed in over SSH that is a Mac without Touch ID: with Touch ID, `warm`
+starts no session in a shell that has no screen. The
 first `run` or `secret get` then met the refusal with nothing to say `warm`
 had seen it. The `Cache:` line now says how the preload went, one of three:
 `3 secrets preloaded`; `nothing stored (the store answered and holds no
